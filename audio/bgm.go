@@ -21,8 +21,6 @@ import (
 )
 
 const defaultSampleRate = 44100
-const minPCM16 = -32768
-const maxPCM16 = 32767
 
 type BGM struct {
 	resources  *res.Manager
@@ -35,8 +33,9 @@ type BGM struct {
 	enabled    bool
 	bgmVolume  float64
 	sfxVolume  float64
-	sfxPlayers []*oto.Player
+	sfxPlayers []*sfxPlayback
 	sfxCache   sfxCache
+	sfxGate    sfxGate
 	disabled   bool
 }
 
@@ -445,18 +444,6 @@ func gcd(a, b int) int {
 		return 1
 	}
 	return a
-}
-
-func readPCM16(pcm []byte, frame, channel int) int16 {
-	offset := frame*4 + channel*2
-	return int16(uint16(pcm[offset]) | uint16(pcm[offset+1])<<8)
-}
-
-func writePCM16(pcm []byte, frame, channel int, value int16) {
-	offset := frame*4 + channel*2
-	u := uint16(value)
-	pcm[offset] = byte(u)
-	pcm[offset+1] = byte(u >> 8)
 }
 
 func pcm16ToFloat(value int16) float64 {

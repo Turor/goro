@@ -6,11 +6,35 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
-	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/ebitengine/oto/v3"
 
 	"github.com/kivutar/goro/res"
 )
+
+type sfxPlayback struct {
+	player   *oto.Player
+	panner   *sfxPanner
+	path     string
+	relative float64
+	ambient  bool
+}
+
+func (p *sfxPlayback) setOutputVolume(master float64) {
+	if p == nil || p.player == nil {
+		return
+	}
+	p.player.SetVolume(master * clampVolume(p.relative))
+}
+
+func (p *sfxPlayback) setPan(pan float64) {
+	if p == nil || p.panner == nil {
+		return
+	}
+	p.panner.SetPan(pan)
+}
 
 func (b *BGM) SFXVolume() float64 {
 	if b == nil {
@@ -25,10 +49,8 @@ func (b *BGM) SetSFXVolume(volume float64) {
 	}
 	volume = clampVolume(volume)
 	b.sfxVolume = volume
-	for _, player := range b.sfxPlayers {
-		if player != nil {
-			player.SetVolume(volume)
-		}
+	for _, playback := range b.sfxPlayers {
+		playback.setOutputVolume(volume)
 	}
 }
 
@@ -58,11 +80,65 @@ func (b *BGM) sfxSampleRate() int {
 }
 
 func (b *BGM) PlaySFXVolume(path string, volume float64) (string, error) {
+	return b.PlaySFXVolumePan(path, volume, 0)
+}
+
+func (b *BGM) PlaySFXVolumePan(path string, volume, pan float64) (string, error) {
+	return b.playSFX(path, volume, pan, false)
+}
+
+func (b *BGM) PlayAmbientSFX(path string, volume, pan float64) (string, error) {
+	return b.playSFX(path, volume, pan, true)
+}
+
+func (b *BGM) SFXPlaying(path string) bool {
+	if b == nil {
+		return false
+	}
+	b.trimSFXPlayers()
+	return b.sfxGate.isPlaying(path)
+}
+
+func (b *BGM) UpdateSFXVoice(path string, volume, pan float64) {
+	if b == nil {
+		return
+	}
+	b.trimSFXPlayers()
+	key := sfxFileKey(path)
+	if key == "" {
+		return
+	}
+	volume = clampVolume(volume)
+	for _, playback := range b.sfxPlayers {
+		if playback == nil || playback.path != key {
+			continue
+		}
+		playback.relative = volume
+		playback.setOutputVolume(b.sfxVolume)
+		playback.setPan(pan)
+		if playback.ambient {
+			return
+		}
+	}
+}
+
+func (b *BGM) playSFX(path string, volume, pan float64, ambient bool) (string, error) {
 	if b == nil || b.disabled || b.sfxVolume <= 0 || volume <= 0 {
 		return "", nil
 	}
 	path = normalizeSFXPath(path)
 	if path == "" {
+		return "", nil
+	}
+	now := time.Now()
+	b.trimSFXPlayers()
+	if !b.sfxGate.canStart(path, now, ambient) {
+		if ambient {
+			b.UpdateSFXVoice(path, volume, pan)
+			if sound, ok := b.sfxCache.get(sfxCacheKey{path: sfxFileKey(path), sampleRate: b.sfxSampleRate()}); ok {
+				return sound.source, nil
+			}
+		}
 		return "", nil
 	}
 	sampleRate := b.sfxSampleRate()
@@ -74,16 +150,24 @@ func (b *BGM) PlaySFXVolume(path string, volume float64) (string, error) {
 	if context == nil {
 		return sound.source, fmt.Errorf("audio context unavailable")
 	}
-	player := context.NewPlayer(bytes.NewReader(sound.pcm))
-	player.SetVolume(b.sfxVolume * clampVolume(volume))
-	b.trimSFXPlayers()
-	b.sfxPlayers = append(b.sfxPlayers, player)
+	panner := newSFXPanner(bytes.NewReader(sound.pcm), pan)
+	player := context.NewPlayer(panner)
+	playback := &sfxPlayback{
+		player:   player,
+		panner:   panner,
+		path:     sfxFileKey(path),
+		relative: clampVolume(volume),
+		ambient:  ambient,
+	}
+	playback.setOutputVolume(b.sfxVolume)
+	b.sfxPlayers = append(b.sfxPlayers, playback)
+	b.sfxGate.started(path, now, ambient)
 	player.Play()
 	return sound.source, nil
 }
 
 func (b *BGM) loadSFX(path string, sampleRate int) (decodedSFX, error) {
-	key := sfxCacheKey{path: strings.ToLower(normalizeSFXPath(path)), sampleRate: sampleRate}
+	key := sfxCacheKey{path: sfxFileKey(path), sampleRate: sampleRate}
 	if sound, ok := b.sfxCache.get(key); ok {
 		return sound, nil
 	}
@@ -108,36 +192,45 @@ func (b *BGM) loadSFX(path string, sampleRate int) (decodedSFX, error) {
 }
 
 func (b *BGM) trimSFXPlayers() {
-	if len(b.sfxPlayers) == 0 {
+	if b == nil || len(b.sfxPlayers) == 0 {
 		return
 	}
 	active := b.sfxPlayers[:0]
-	for _, player := range b.sfxPlayers {
-		if player == nil {
+	for _, playback := range b.sfxPlayers {
+		if playback == nil || playback.player == nil {
 			continue
 		}
-		if player.IsPlaying() {
-			active = append(active, player)
+		if playback.player.IsPlaying() {
+			active = append(active, playback)
 			continue
+		}
+		if playback.ambient {
+			b.sfxGate.finished(playback.path)
 		}
 	}
 	const maxSFXPlayers = 32
 	for len(active) > maxSFXPlayers {
-		player := active[0]
+		playback := active[0]
 		active = active[1:]
-		if player != nil {
-			player.Pause()
+		if playback != nil && playback.player != nil {
+			playback.player.Pause()
+		}
+		if playback != nil && playback.ambient {
+			b.sfxGate.finished(playback.path)
 		}
 	}
 	b.sfxPlayers = active
 }
 
 func (b *BGM) stopSFX() {
-	for _, player := range b.sfxPlayers {
-		if player == nil {
+	for _, playback := range b.sfxPlayers {
+		if playback == nil || playback.player == nil {
 			continue
 		}
-		player.Pause()
+		playback.player.Pause()
+		if playback.ambient {
+			b.sfxGate.finished(playback.path)
+		}
 	}
 	b.sfxPlayers = nil
 }
@@ -267,21 +360,6 @@ func readSFXFile(manager *res.Manager, path string) ([]byte, string, error) {
 		}
 	}
 	return nil, "", fmt.Errorf("sfx not found: %s", path)
-}
-
-func normalizeSFXPath(path string) string {
-	path = strings.TrimSpace(path)
-	path = strings.Trim(path, "\"")
-	path = strings.ReplaceAll(path, "/", "\\")
-	path = strings.TrimPrefix(path, ".\\")
-	path = strings.TrimPrefix(path, "data\\")
-	if path == "" {
-		return ""
-	}
-	if filepath.Ext(path) == "" {
-		path += ".wav"
-	}
-	return path
 }
 
 func sfxPathCandidates(path string) []string {
