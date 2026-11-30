@@ -154,7 +154,7 @@ func drawAtlas(t *testing.T, atlas *WorldMapWindow) *uitest.MockCanvas {
 	if atlas.board == nil || atlas.scaled == nil || len(atlas.board.entries) == 0 {
 		t.Fatal("world map has no board")
 	}
-	atlas.board.hovered = 0
+	atlas.board.hovered, atlas.board.previewIndex = 0, 0 // a settled hover
 	size := atlas.scaled.Bounds().Size()
 	tight := geometry.Tight(geometry.Sz(float32(size.X), float32(size.Y)))
 	if parent := atlas.board.Parent(); parent != nil {

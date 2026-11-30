@@ -59,3 +59,25 @@ func TestWidgetColorNRGBAKeepsOpaqueText(t *testing.T) {
 		t.Fatalf("color = %+v", got)
 	}
 }
+
+func TestWorldMapNamesSurviveReopenAndFollowStyle(t *testing.T) {
+	ctx := worldMapTestContext(t)
+	w := &WorldMapWindow{showNames: true}
+	if err := w.OpenWindow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first := w.board.atlasImage()
+	w.Close()
+	if err := w.OpenWindow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w.board.atlasImage() != first {
+		t.Fatal("reopening baked the names again")
+	}
+	saved := worldMapNameSize
+	t.Cleanup(func() { worldMapNameSize = saved })
+	worldMapNameSize = saved + 2
+	if w.board.atlasImage() == first {
+		t.Fatal("a new label size kept the old names")
+	}
+}
