@@ -60,3 +60,77 @@ InsertCheckAttendanceReward(20, 512, 1)
 		t.Fatalf("day 20 = %#v", rewards[2])
 	}
 }
+
+func TestAchievementInfoReadsClientTableShape(t *testing.T) {
+	files := fstest.MapFS{
+		"System/achievements.lub": &fstest.MapFile{Data: []byte(`
+achievement_tbl = {
+	[200000] = {
+		UI_Type = 0,
+		group = "GOAL_LEVEL",
+		major = 1,
+		minor = 0,
+		title = "Acquire the first aura!",
+		content = {
+			summary = "Achieve Base Level 99!",
+			details = "Achieve Base Level 99."
+		},
+		resource = { [1] = { text = "Base Level 99" }, [2] = { text = "Stranger", count = 3000 } },
+		reward = { title = 1000, buff = 10, item = 12549 },
+		score = 50
+	},
+	[120001] = {
+		UI_Type = 1,
+		group = "ADVENTURE",
+		major = 2,
+		minor = 3,
+		title = "North Prontera Field Exploration(1)",
+		content = { summary = "Discover hidden treasure", details = "Discover treasure" },
+		resource = { [1] = { text = "Discover treasure in north Prontera field" } },
+		reward = {},
+		score = 10
+	}
+}
+`)},
+		"data/luafiles514/lua files/datainfo/titletable.lub": &fstest.MapFile{Data: []byte(`
+title_tbl = {
+	[1000] = "Junction of life",
+	[1001] = "Specialist",
+}
+`)},
+	}
+	manager, err := NewManagerFS(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, ok := manager.AchievementInfo(200000)
+	if !ok {
+		t.Fatal("missing achievement 200000")
+	}
+	if info.Summary != "Achieve Base Level 99!" || info.Details != "Achieve Base Level 99." {
+		t.Fatalf("content = %q / %q", info.Summary, info.Details)
+	}
+	if info.Group != "GOAL_LEVEL" || info.Major != 1 || info.Minor != 0 || info.Score != 50 {
+		t.Fatalf("meta = %+v", info)
+	}
+	if len(info.Goals) != 2 || info.Goals[0].Text != "Base Level 99" || info.Goals[1].Count != 3000 {
+		t.Fatalf("goals = %+v", info.Goals)
+	}
+	if info.Reward != (AchievementReward{Item: 12549, Buff: 10, Title: 1000}) {
+		t.Fatalf("reward = %+v", info.Reward)
+	}
+	other, _ := manager.AchievementInfo(120001)
+	if other.UIType != 1 || other.Minor != 3 || !other.Reward.Empty() {
+		t.Fatalf("other = %+v", other)
+	}
+	ids := manager.AchievementIDs()
+	if len(ids) != 2 || ids[0] != 120001 || ids[1] != 200000 {
+		t.Fatalf("ids = %v", ids)
+	}
+	if name, ok := manager.TitleName(1000); !ok || name != "Junction of life" {
+		t.Fatalf("title 1000 = %q %v", name, ok)
+	}
+	if _, ok := manager.TitleName(42); ok {
+		t.Fatal("unknown title resolved")
+	}
+}

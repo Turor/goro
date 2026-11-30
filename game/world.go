@@ -876,7 +876,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.attendance.Update(ctx) {
 		return nil, nil
 	}
-	if m.ui.achievements.Update(ctx) {
+	if m.ui.achievements.Update(ctx, &m.ui.itemWindows) {
 		return nil, nil
 	}
 	if m.ui.gradeUI.Update(ctx) {
@@ -1215,7 +1215,7 @@ func (m *WorldMode) basicMenuCallbacks(ctx client.Context) gameui.BasicMenuCallb
 				_ = ctx.Network.SendOpenUI(network.CZUITypeAttendance)
 			}
 		},
-		OnAchievement: func() { m.ui.achievements.Open(ctx) },
+		OnAchievement: func() { m.ui.achievements.Toggle(ctx) },
 		OnEden:        func() { m.ui.eden.Toggle(ctx) },
 		OnSearch:      func() { m.ui.searchStore.Toggle(ctx) },
 		OnSwitch:      func() { m.ui.equipSwitch.Toggle(ctx) },

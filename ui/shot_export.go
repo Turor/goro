@@ -34,3 +34,21 @@ func (w *CharacterWindow) ShotWidget(ctx Context) widget.Widget { return w.widge
 func (w *CharacterWindow) ShotHeight() int { return w.windowHeight() }
 
 func (m *BasicMenu) ShotWidget() widget.Widget { return m.widgetTree() }
+
+func AchievementWindowOuterSize() (int, int) { return achievementWindowW, achievementWindowH }
+
+func (w *AchievementWindow) ShotWidget(ctx Context) widget.Widget {
+	w.loadGroupIcons(ctx)
+	w.rebuildView()
+	if w.itemIconWant != 0 {
+		w.loadItemIcon(ctx, w.itemIconWant)
+		w.itemIconWant = 0
+	}
+	return w.widgetTree(ctx)
+}
+
+func (w *AchievementWindow) ShotSelect(major int, id uint32) {
+	w.major = major
+	w.minorSel = 0
+	w.selectedID = id
+}

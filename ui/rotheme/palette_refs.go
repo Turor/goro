@@ -10,6 +10,14 @@ package rotheme
 //
 // which recomputes the modifiers; new settings are added the same way.
 var paletteRefs = map[string]string{
+	"achievement.announce_color":        "@world_text",
+	"achievement.bar_fill_color":        "@exp",
+	"achievement.complete_color":        "@good",
+	"achievement.count_color":           "@bad",
+	"achievement.pending_color":         "@warning",
+	"achievement.selected_color":        "@accent alpha(0.25)",
+	"achievement.tooltip_color":         "@shadow alpha(0.7)",
+	"achievement.tooltip_text_color":    "@world_text",
 	"actor_bars.cast_fill":              "@good spin(-21.1) saturate(38.6%) lighten(15.5%)",
 	"actor_bars.frame_color":            "@accent spin(25.2) saturate(34.1%) darken(29.8%)",
 	"actor_bars.monster_fill":           "@hp spin(-179) saturate(13%)",

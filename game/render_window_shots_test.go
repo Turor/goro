@@ -18,6 +18,7 @@ import (
 	"github.com/kivutar/goro/db"
 	"github.com/kivutar/goro/game/scene"
 	"github.com/kivutar/goro/game/sprites"
+	"github.com/kivutar/goro/network"
 	"github.com/kivutar/goro/render"
 	"github.com/kivutar/goro/res"
 	"github.com/kivutar/goro/session"
@@ -50,6 +51,8 @@ func TestRenderWindowShots(t *testing.T) {
 	gear.ShowGearLeftTab(gameui.GearLeftTabEquip())
 	gear.ShowGearStatTab(gameui.GearStatTabTrait())
 	writeShot(t, filepath.Join(out, "gear-4th.png"), gear.ShotWidget(ctx), gw+48, gh+48)
+
+	writeAchievementShots(t, out, ctx, manager)
 
 	hud := &gameui.CharacterWindow{}
 	hud.Update(ctx, assets)
@@ -304,4 +307,40 @@ func shotSession() *session.Session {
 			PAtk: 14, SMatk: 9, Res: 22, MRes: 11, HPlus: 7, CRate: 3,
 		},
 	}
+}
+
+func writeAchievementShots(t *testing.T, out string, ctx client.Context, manager *res.Manager) {
+	t.Helper()
+	ids := manager.AchievementIDs()
+	if len(ids) == 0 {
+		t.Fatal("GORO_DATA_DIR has no System/achievement table")
+	}
+	var major1 []uint32
+	for _, id := range ids {
+		if info, ok := manager.AchievementInfo(id); ok && info.Major == 1 {
+			major1 = append(major1, id)
+		}
+	}
+	list := network.AchievementList{Total: 12, Points: 260, Rank: 2, RankPoints: 60, NextPoints: 100}
+	var claim uint32
+	for i, id := range major1 {
+		if i >= 8 {
+			break
+		}
+		a := network.Achievement{ID: id, Completed: i < 5, CompletedAt: uint32(1795000000 + i*86400), Rewarded: i < 2}
+		if info, ok := manager.AchievementInfo(id); ok && claim == 0 && a.Completed && !a.Rewarded && !info.Reward.Empty() {
+			claim = id
+		}
+		list.Items = append(list.Items, a)
+	}
+	if claim == 0 && len(major1) > 0 {
+		claim = major1[0]
+	}
+	w := &gameui.AchievementWindow{}
+	w.Open(ctx)
+	w.SetList(ctx, list)
+	aw, ah := gameui.AchievementWindowOuterSize()
+	writeShot(t, filepath.Join(out, "achieve-summary.png"), w.ShotWidget(ctx), aw+48, ah+48)
+	w.ShotSelect(1, claim)
+	writeShot(t, filepath.Join(out, "achieve-list.png"), w.ShotWidget(ctx), aw+48, ah+48)
 }

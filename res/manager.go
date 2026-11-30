@@ -81,6 +81,9 @@ type Manager struct {
 	questMetadataLoaded      bool
 	achievementInfo          map[uint32]AchievementInfo
 	achievementInfoLoaded    bool
+	achievementIDs           []uint32
+	titleNames               map[int]string
+	titleNamesLoaded         bool
 	attendanceRewards        []AttendanceReward
 	attendanceRewardsLoaded  bool
 	worldMapEntries          []WorldMapEntry
