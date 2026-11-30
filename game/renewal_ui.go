@@ -98,11 +98,7 @@ func (m *WorldMode) handleRenewalUIPacket(ctx client.Context, pkt network.Packet
 		glog.Errorf("parse rodex add 0x%04X: %v", pkt.ID, err)
 		return true
 	} else if ok {
-		if add.Result == 0 {
-			m.ui.rodex.SetMessage(ctx, "Item attached.")
-		} else {
-			m.ui.rodex.SetMessage(ctx, "Could not attach item.")
-		}
+		m.ui.rodex.SetAddAck(ctx, add)
 		return true
 	}
 	if open, ok, err := network.ParseRouletteOpen(pkt); err != nil {
@@ -325,13 +321,8 @@ func (m *WorldMode) handleRodexPacket(ctx client.Context, pkt network.Packet) bo
 		glog.Errorf("parse rodex send 0x%04X: %v", pkt.ID, err)
 		return true
 	} else if ok {
-		if result == 0 {
-			m.ui.rodex.SetMessage(ctx, "Mail sent.")
-			if ctx.Network != nil {
-				_ = ctx.Network.SendRodexRefresh()
-			}
-		} else {
-			m.ui.rodex.SetMessage(ctx, "Mail could not be sent.")
+		if m.ui.rodex.SetSendResult(ctx, result) && ctx.Network != nil {
+			_ = ctx.Network.SendRodexRefresh()
 		}
 		return true
 	}
@@ -339,10 +330,28 @@ func (m *WorldMode) handleRodexPacket(ctx client.Context, pkt network.Packet) bo
 		glog.Errorf("parse rodex ack 0x%04X: %v", pkt.ID, err)
 		return true
 	} else if ok {
-		_ = ack
-		if ctx.Network != nil {
-			_ = ctx.Network.SendRodexRefresh()
-		}
+		m.ui.rodex.MailAck(ctx, ack)
+		return true
+	}
+	if ack, ok, err := network.ParseRodexOpenWriteAck(pkt); err != nil {
+		glog.Errorf("parse rodex open write 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.rodex.SetOpenWrite(ctx, ack)
+		return true
+	}
+	if ack, ok, err := network.ParseRodexRemoveAck(pkt); err != nil {
+		glog.Errorf("parse rodex remove 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.rodex.SetRemoveAck(ctx, ack)
+		return true
+	}
+	if res, ok, err := network.ParseRodexCheckName(pkt); err != nil {
+		glog.Errorf("parse rodex check name 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.rodex.SetCheckName(ctx, res)
 		return true
 	}
 	return false

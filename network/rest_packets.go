@@ -64,6 +64,8 @@ type RodexAddAck struct {
 	Index  uint16
 	Count  uint16
 	ItemID uint32
+	// Weight is the whole mail weight / 10 (ZC_ACK_ADD_ITEM_RODEX.weight).
+	Weight int16
 }
 
 func ParseConfigFlag(p Packet) (ConfigFlag, bool, error) {
@@ -126,12 +128,16 @@ func ParseRodexAddAck(p Packet) (RodexAddAck, bool, error) {
 	if len(p.Data) < 11 {
 		return RodexAddAck{}, false, fmt.Errorf("ZC_ACK_ADD_ITEM_RODEX: invalid length %d", len(p.Data))
 	}
-	return RodexAddAck{
+	ack := RodexAddAck{
 		Result: p.Data[2],
 		Index:  binary.LittleEndian.Uint16(p.Data[3:5]),
 		Count:  binary.LittleEndian.Uint16(p.Data[5:7]),
 		ItemID: binary.LittleEndian.Uint32(p.Data[7:11]),
-	}, true, nil
+	}
+	if len(p.Data) >= rodexAddAckLen {
+		ack.Weight = int16(binary.LittleEndian.Uint16(p.Data[rodexAddAckWeightOff : rodexAddAckWeightOff+2]))
+	}
+	return ack, true, nil
 }
 
 func BuildConfigPacket(typ, value uint32) []byte {
