@@ -111,6 +111,11 @@ func (f *Frame) SetMapLighting(sun SunLight, points []PointLight, viewProj, shad
 	f.enhancedLight = enhanced
 }
 
+// EnhancedLighting reports whether this frame is using the Korangar pipeline.
+func (f *Frame) EnhancedLighting() bool {
+	return f != nil && f.enhancedLight
+}
+
 // SetShadowCascades publishes this frame's sun shadow cascades. Without them
 // Enhanced draws no sun shadow.
 func (f *Frame) SetShadowCascades(c ShadowCascades) {

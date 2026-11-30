@@ -214,7 +214,7 @@ func TestEnhancedShade(t *testing.T) {
 
 func TestLightFacingAxes(t *testing.T) {
 	ray := [3]float32{1, 0, 0}
-	right, up := LightFacingAxes(2, ray)
+	right, up := LightFacingAxes(2, ray, [3]float32{})
 	if absDot(right, ray) > 1e-4 || absDot(up, ray) > 1e-4 || absDot(right, up) > 1e-4 {
 		t.Fatalf("light basis is not perpendicular to +X: right %v up %v", right, up)
 	}
@@ -225,10 +225,47 @@ func TestLightFacingAxes(t *testing.T) {
 	}
 	assertShadowPixelAxes(t, ray, 2, right, up)
 	noon := [3]float32{0, -1, 0}
-	noonRight, noonUp := LightFacingAxes(2, noon)
+	noonRight, noonUp := LightFacingAxes(2, noon, [3]float32{})
 	assertShadowPixelAxes(t, noon, 2, noonRight, noonUp)
-	if zr, zu := LightFacingAxes(2, [3]float32{}); zr != ([3]float32{}) || zu != ([3]float32{}) {
+	if zr, zu := LightFacingAxes(2, [3]float32{}, [3]float32{}); zr != ([3]float32{}) || zu != ([3]float32{}) {
 		t.Fatalf("zero ray returned %v %v", zr, zu)
+	}
+}
+
+func TestShadowSpriteMatchesVisibleOrientation(t *testing.T) {
+	// The visible sprite maps increasing texture x along camera right. The
+	// light-facing shadow card must put that same "right-hand" pixel on the
+	// same side, even when the sun sits in front of the camera (the case
+	// that used to mirror the pose).
+	cameraRight := [3]float32{1, 0, 0}
+	const scale, pixelX float32 = 2, 4
+	suns := []struct {
+		name string
+		ray  [3]float32
+	}{
+		{"behind camera", [3]float32{0.3, -0.7, -0.6}},
+		{"in front of camera", [3]float32{0.3, -0.7, 0.6}},
+		{"noon", [3]float32{0, -1, 0}},
+		{"east of camera", [3]float32{1, -0.4, 0}},
+		{"west of camera", [3]float32{-1, -0.4, 0}},
+	}
+	for _, tc := range suns {
+		t.Run(tc.name, func(t *testing.T) {
+			unaligned, _ := LightFacingAxes(scale, tc.ray, [3]float32{})
+			right, up := LightFacingAxes(scale, tc.ray, cameraRight)
+			if absDot(right, tc.ray) > 1e-3 || absDot(up, tc.ray) > 1e-3 || absDot(right, up) > 1e-3 {
+				t.Fatalf("axes not perpendicular to the sun: right %v up %v", right, up)
+			}
+			shadow := scale3(right, pixelX)
+			if dot3(shadow, cameraRight) < -1e-4 {
+				t.Fatalf("right-hand pixel offset %v is mirrored across the camera", shadow)
+			}
+			// When the unaligned sun-camera right already opposes the
+			// visible sprite, alignment must flip it.
+			if dot3(scale3(unaligned, pixelX), cameraRight) < -1e-4 && close3(right, unaligned) {
+				t.Fatalf("sun %v still uses the mirrored unaligned right %v", tc.ray, unaligned)
+			}
+		})
 	}
 }
 
@@ -283,6 +320,9 @@ func TestEnhancedLightShader(t *testing.T) {
 	if !strings.Contains(worldShaderWGSL, wantWorld) {
 		t.Fatal("world shader does not use clamped enhanced light")
 	}
+	if !strings.Contains(worldShaderWGSL, "fn water_phase(") || !strings.Contains(worldShaderWGSL, "input.water_mode != 0.0") {
+		t.Fatal("world shader is missing Korangar water waves")
+	}
 	if !strings.Contains(worldBillboardShaderWGSL, wantSprite) || !strings.Contains(worldBillboardArrayShaderWGSL, wantSprite) {
 		t.Fatal("sprite shaders still add light or receive billboard shadows")
 	}
@@ -294,6 +334,9 @@ func TestEnhancedLightShader(t *testing.T) {
 	}
 	if !strings.Contains(shadowSpriteShaderWGSL, "color.a < 0.5") || !strings.Contains(shadowSpriteShaderWGSL, "fn light_facing(") {
 		t.Fatal("sprite shadow shader does not alpha-test a light-facing quad")
+	}
+	if !strings.Contains(shadowSpriteShaderWGSL, "dot(right, camera_right)") {
+		t.Fatal("sprite shadow shader does not align its right axis with the visible sprite")
 	}
 }
 

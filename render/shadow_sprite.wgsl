@@ -31,6 +31,8 @@ struct VertexOutput {
 
 // light_facing matches render.LightFacingAxes. The stored sun vector is the
 // downward ray. A zero ray keeps the camera axes so the quad still has area.
+// The right axis is flipped to sit on the same side as the visible sprite's
+// right (camera_right), so a sun in front of the camera does not mirror the pose.
 fn light_facing(axis_scale: f32, camera_right: vec3<f32>, camera_up: vec3<f32>) -> ShadowAxes {
 	var axes: ShadowAxes;
 	let ray = cam.sun_dir.xyz;
@@ -53,9 +55,13 @@ fn light_facing(axis_scale: f32, camera_right: vec3<f32>, camera_up: vec3<f32>) 
 	}
 	let side = normalize(side_raw);
 	let lift = normalize(cross(nray, side));
-	// side is -cameraRight and lift is +cameraUp. Texture y=0 is a negative
-	// pixel (the head), so negate both to match color billboards.
-	axes.right = -side * axis_scale;
+	// Texture y=0 is a negative pixel (the head), so up is negated
+	// shadow-camera up, matching color billboards.
+	var right = -side;
+	if (dot(right, camera_right) < 0.0) {
+		right = -right;
+	}
+	axes.right = right * axis_scale;
 	axes.up = -lift * axis_scale;
 	return axes;
 }

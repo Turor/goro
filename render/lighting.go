@@ -279,11 +279,13 @@ func saturate3(v [3]float32) [3]float32 {
 }
 
 // LightFacingAxes is the shadow-sprite pixel basis. axisScale is the world
-// length of one sprite pixel. sunRay is the stored downward ray. A zero ray
-// or scale returns zero axes so the shader can keep the stored camera basis.
-// Signs match color billboards: shadow-camera right, and negated shadow-camera
-// up, because texture y=0 is a negative pixel and that pixel is the head.
-func LightFacingAxes(axisScale float32, sunRay [3]float32) (right, up [3]float32) {
+// length of one sprite pixel. sunRay is the stored downward ray. cameraRight
+// is the visible sprite's right axis; the shadow right is flipped so it
+// points to the same side. Without that, a sun in front of the camera
+// mirrors the pose. A zero ray or scale returns zero axes so the shader can
+// keep the stored camera basis. Up is negated shadow-camera up, because
+// texture y=0 is a negative pixel and that pixel is the head.
+func LightFacingAxes(axisScale float32, sunRay, cameraRight [3]float32) (right, up [3]float32) {
 	if axisScale == 0 || math.IsNaN(float64(axisScale)) || math.IsInf(float64(axisScale), 0) {
 		return [3]float32{}, [3]float32{}
 	}
@@ -300,7 +302,12 @@ func LightFacingAxes(axisScale float32, sunRay [3]float32) (right, up [3]float32
 		return [3]float32{}, [3]float32{}
 	}
 	lift := normalize3(cross3(ray, side))
-	return scale3(side, -axisScale), scale3(lift, -axisScale)
+	right = scale3(side, -axisScale)
+	up = scale3(lift, -axisScale)
+	if dot3(right, cameraRight) < 0 {
+		right = scale3(right, -1)
+	}
+	return right, up
 }
 
 func normalize3(v [3]float32) [3]float32 {

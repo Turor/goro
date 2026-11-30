@@ -21,6 +21,19 @@ type GND struct {
 	Cells        []GNDCell
 }
 
+// GNDWaterZone is one cell of the GND 1.8/1.9 split-water grid. 1.8 stores
+// only a level and inherits the other fields from the header; 1.9 stores a
+// full six-field record. Level and WaveHeight use the same scale as the
+// header (divided by 5, Y inverted).
+type GNDWaterZone struct {
+	Level      float32
+	Type       int32
+	WaveHeight float32
+	WaveSpeed  float32
+	WavePitch  float32
+	AnimSpeed  int32
+}
+
 type GNDWater struct {
 	Present     bool
 	Level       float32
@@ -31,6 +44,7 @@ type GNDWater struct {
 	AnimSpeed   int32
 	SplitWidth  int32
 	SplitHeight int32
+	Zones       []GNDWaterZone
 }
 
 type GNDLightmap struct {
@@ -239,8 +253,9 @@ func parseGND(data []byte, layout gndLightmapLayout, exact bool) (*GND, error) {
 // readGNDWater reads the water block that GND 1.8+ appends after the cells:
 // level, type, wave height, wave speed, wave pitch and texture animation
 // speed, then the split grid. Each split stores its own level in 1.8 and a
-// full six-field water record in 1.9. With exact set, the block must end the
-// file, which is how the raw lightmap layout is validated.
+// full six-field water record in 1.9 (the 2025 multi-water planes). With
+// exact set, the block must end the file, which is how the raw lightmap
+// layout is validated.
 func readGNDWater(reader *gndReader, minor byte, exact bool) (GNDWater, error) {
 	var water GNDWater
 	if minor < 8 || reader.remaining() < 24 {
@@ -262,11 +277,36 @@ func readGNDWater(reader *gndReader, minor byte, exact bool) (GNDWater, error) {
 		water.SplitWidth = reader.i32()
 		water.SplitHeight = reader.i32()
 		if water.SplitWidth > 0 && water.SplitHeight > 0 && water.SplitWidth <= 4096 && water.SplitHeight <= 4096 {
-			record := 4
-			if minor >= 9 {
-				record = 24
+			n := int(water.SplitWidth) * int(water.SplitHeight)
+			zones := make([]GNDWaterZone, 0, n)
+			for i := 0; i < n; i++ {
+				if minor >= 9 {
+					if reader.remaining() < 24 {
+						break
+					}
+					zones = append(zones, GNDWaterZone{
+						Level:      -reader.f32() / 5,
+						Type:       reader.i32(),
+						WaveHeight: reader.f32() / 5,
+						WaveSpeed:  reader.f32(),
+						WavePitch:  reader.f32(),
+						AnimSpeed:  reader.i32(),
+					})
+					continue
+				}
+				if reader.remaining() < 4 {
+					break
+				}
+				zones = append(zones, GNDWaterZone{
+					Level:      -reader.f32() / 5,
+					Type:       water.Type,
+					WaveHeight: water.WaveHeight,
+					WaveSpeed:  water.WaveSpeed,
+					WavePitch:  water.WavePitch,
+					AnimSpeed:  water.AnimSpeed,
+				})
 			}
-			reader.skip(int(water.SplitWidth) * int(water.SplitHeight) * record)
+			water.Zones = zones
 		}
 	}
 	if reader.err != nil {

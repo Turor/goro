@@ -433,6 +433,9 @@ struct ModelUniforms {
 	model2: vec4<f32>,
 	model3: vec4<f32>,
 	uv_offset: vec4<f32>,
+	// Korangar water (passes/forward/wave.slang): phase (deg), amplitude,
+	// frequency (deg per cell), 1/texture_repeat. Repeat 0 is Classic.
+	water_wave: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> model_uniforms: ModelUniforms;
@@ -440,6 +443,31 @@ struct ModelUniforms {
 fn model_point(pos: vec3<f32>) -> vec3<f32> {
 	let p = model_uniforms.model0 * pos.x + model_uniforms.model1 * pos.y + model_uniforms.model2 * pos.z + model_uniforms.model3;
 	return p.xyz;
+}
+
+// A GND cell is 2 world units. Korangar uses 10, the same tile before the /5 scale.
+const WATER_TILE: f32 = 2.0;
+
+fn water_phase(world_xz: vec2<f32>, params: vec4<f32>) -> f32 {
+	let tile = world_xz / WATER_TILE;
+	let phase_delta = i32(round(tile.x + tile.y - 1.0));
+	let origin = i32(params.x);
+	let freq = i32(params.z);
+	var deg = (origin + phase_delta * freq) % 360;
+	if (deg < 0) {
+		deg = deg + 360;
+	}
+	return radians(f32(deg));
+}
+
+fn water_height(phase: f32, amplitude: f32) -> f32 {
+	return sin(phase) * amplitude;
+}
+
+fn water_normal(phase: f32, params: vec4<f32>) -> vec3<f32> {
+	let dphase = radians(f32(i32(params.z)));
+	let dh = cos(phase) * params.y;
+	return normalize(vec3<f32>(dh * dphase, 1.0, dh * dphase));
 }
 `
 
@@ -477,13 +505,28 @@ struct VertexOutput {
 	@location(3) light_uv: vec2<f32>,
 	@location(4) fog_visibility: vec2<f32>,
 	@location(5) world_pos: vec3<f32>,
+	@location(6) wave_normal: vec3<f32>,
+	@location(7) water_mode: f32,
 }
 
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
 	var out: VertexOutput;
-	let world_pos = model_point(input.pos);
-	let depth_world = model_point(input.depth_pos);
+	var world_pos = model_point(input.pos);
+	var depth_world = model_point(input.depth_pos);
+	var wave_normal = vec3<f32>(0.0, 1.0, 0.0);
+	var water_mode = 0.0;
+	if (model_uniforms.water_wave.w != 0.0) {
+		let phase = water_phase(world_pos.xz, model_uniforms.water_wave);
+		let height = water_height(phase, model_uniforms.water_wave.y);
+		world_pos.y = world_pos.y + height;
+		depth_world.y = depth_world.y + height;
+		wave_normal = water_normal(phase, model_uniforms.water_wave);
+		water_mode = 1.0;
+		out.uv = vec2<f32>(world_pos.x, world_pos.z) / WATER_TILE * model_uniforms.water_wave.w;
+	} else {
+		out.uv = input.uv + model_uniforms.uv_offset.xy;
+	}
 	let clip = uniforms.c0 * world_pos[0] + uniforms.c1 * world_pos[1] + uniforms.c2 * world_pos[2] + uniforms.c3;
 	let depth_clip = uniforms.c0 * depth_world[0] + uniforms.c1 * depth_world[1] + uniforms.c2 * depth_world[2] + uniforms.c3;
 	let clip_z = clip[2] * 0.5 + clip[3] * 0.5;
@@ -491,7 +534,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 	let occlusion_z = min(clip_z, depth_z * clip[3] / max(depth_clip[3], 0.000001));
 	let final_z = max(0.0, occlusion_z - input.depth_bias * clip[3]);
 	out.clip = vec4<f32>(clip[0], clip[1], final_z, clip[3]);
-	out.uv = input.uv + model_uniforms.uv_offset.xy;
 	out.color = input.color;
 	out.fog_enabled = input.fog_enabled;
 	out.light_uv = input.light_uv;
@@ -499,6 +541,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 	// Avoids GLES noperspective and backend differences in fragment position.w.
 	out.fog_visibility = vec2<f32>(fog_visibility(clip[3], uniforms.fog[0], uniforms.fog[1]), 1.0) * clip[3];
 	out.world_pos = world_pos;
+	out.wave_normal = wave_normal;
+	out.water_mode = water_mode;
 	return out;
 }
 
@@ -507,7 +551,13 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 fn world_color(input: VertexOutput) -> vec4<f32> {
 	var color = textureSample(tex, tex_sampler, input.uv) * input.color;
 	var lit: vec3<f32>;
-	if (lighting.sun_dir.w != 0.0) {
+	if (lighting.sun_dir.w != 0.0 && input.water_mode != 0.0) {
+		// Korangar wave.slang calculate_wave_color: ambient + sun N·L, no
+		// point lights, no shadows, no lightmap glow. lit_color keeps the
+		// linear sum and starlight grade the rest of Enhanced uses.
+		let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
+		lit = lit_color(color.rgb, ambient + lighting.sun_color.rgb * sun_ndotl(input.wave_normal), vec3<f32>(0.0));
+	} else if (lighting.sun_dir.w != 0.0) {
 		let n = cross(dpdx(input.world_pos), dpdy(input.world_pos));
 		lit = enhanced_light(color.rgb, n, input.world_pos, input.clip.xy, true);
 		// Classic's baked lamp glow, colour only: the GND lightmap colour

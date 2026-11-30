@@ -147,3 +147,44 @@ func TestDataCheckRealMapFormatsWhenConfigured(t *testing.T) {
 		t.Fatalf("%d of %d files failed", len(report.Failures), report.Files)
 	}
 }
+
+func TestParseGNDWaterZones(t *testing.T) {
+	// 1.8: one split stores only a level and inherits the header waves.
+	data18 := renewalGND(8, 4)
+	var level bytes.Buffer
+	writeF32(&level, 200) // raw 200 -> -40
+	copy(data18[len(data18)-4:], level.Bytes())
+	gnd, err := ParseGND(data18)
+	if err != nil {
+		t.Fatalf("1.8: %v", err)
+	}
+	if len(gnd.Water.Zones) != 1 {
+		t.Fatalf("1.8 zones=%d, want 1", len(gnd.Water.Zones))
+	}
+	z := gnd.Water.Zones[0]
+	if z.Level != -40 || z.Type != 2 || z.WaveHeight != 0.2 || z.AnimSpeed != 3 {
+		t.Fatalf("1.8 zone %+v, want level -40 from 200/5 and header waves", z)
+	}
+
+	// 1.9: a full six-field record, same scale as the header.
+	data19 := renewalGND(9, 24)
+	var rec bytes.Buffer
+	writeF32(&rec, 100) // level raw -> -20
+	writeI32(&rec, 6)   // type 6 (opaque, 16-tile repeat in Enhanced)
+	writeF32(&rec, 2)   // wave height raw -> 0.4
+	writeF32(&rec, 3)   // speed
+	writeF32(&rec, 40)  // pitch
+	writeI32(&rec, 4)   // anim
+	copy(data19[len(data19)-24:], rec.Bytes())
+	gnd, err = ParseGND(data19)
+	if err != nil {
+		t.Fatalf("1.9: %v", err)
+	}
+	if len(gnd.Water.Zones) != 1 {
+		t.Fatalf("1.9 zones=%d, want 1", len(gnd.Water.Zones))
+	}
+	z = gnd.Water.Zones[0]
+	if z.Level != -20 || z.Type != 6 || z.WaveHeight != 0.4 || z.WaveSpeed != 3 || z.WavePitch != 40 || z.AnimSpeed != 4 {
+		t.Fatalf("1.9 zone %+v", z)
+	}
+}
