@@ -247,6 +247,7 @@ These are tutorials on how to setup a development environment.
 - [rAthena server setup](docs/rathena-setup.md)
 - [Hercules server setup](docs/hercules-setup.md)
 - [Client setup](docs/client-setup.md)
+- [Enhanced lighting](docs/enhanced-lighting.md)
 - [Lua bot scripting](docs/bot-scripting.md)
 
 Runtime data is discovered from, in order:
