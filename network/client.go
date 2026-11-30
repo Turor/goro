@@ -221,7 +221,7 @@ func (c *Client) SendSelectCharacter(slot uint8) error {
 }
 
 func (c *Client) SendMakeCharacter(character MakeCharacter) error {
-	packet := BuildMakeCharacterPacket(character)
+	packet := BuildMakeCharacterPacketForClientDate(character, c.clientDate)
 	err := c.Send(packet)
 	if err == nil {
 		glog.Debugf("sent CH_MAKE_CHAR opcode=0x%04X name=%q slot=%d stats=%d/%d/%d/%d/%d/%d hair_color=%d hair_style=%d client_date=%d",
