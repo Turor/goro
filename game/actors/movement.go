@@ -83,44 +83,130 @@ func ApplyWarpPosition(ctx client.Context, x, y int) {
 }
 
 func ApplyActorSetPosition(ctx client.Context, position network.ActorSetPosition) {
+	ApplyActorSetPositionAt(ctx, position, time.Now())
+}
+
+func ApplyActorSetPositionAt(ctx client.Context, position network.ActorSetPosition, now time.Time) {
 	if ctx.World == nil {
 		return
 	}
+	// 0x0088 (fixpos) is a hard snap, except when a slide to the same cell is
+	// already in progress (knockback and Body Relocation send slide then fixpos).
 	if scene.IsLocalActor(ctx, position.ID) {
+		keepSlide := sameCellSlideInProgress(ctx.World.Player, position.X, position.Y, now)
+		slide := ctx.World.Player
 		ctx.World.SetPlayerPosition(position.X, position.Y, ctx.World.Dir)
-		ctx.Session.PlayerX = position.X
-		ctx.Session.PlayerY = position.Y
+		if ctx.Session != nil {
+			ctx.Session.PlayerX = position.X
+			ctx.Session.PlayerY = position.Y
+		}
+		if keepSlide {
+			restoreActorSlide(&ctx.World.Player, slide)
+		}
 		return
 	}
 	// Position updates can also refer to skill units; they never spawn actors.
-	if _, ok := ctx.World.Actors[position.ID]; !ok {
+	existing, ok := ctx.World.Actors[position.ID]
+	if !ok {
 		return
 	}
+	keepSlide := sameCellSlideInProgress(existing, position.X, position.Y, now)
 	UpsertActor(ctx, worldstate.Actor{
 		ID: position.ID,
 		X:  position.X,
 		Y:  position.Y,
 	})
+	if keepSlide {
+		updated := ctx.World.Actors[position.ID]
+		restoreActorSlide(&updated, existing)
+		ctx.World.Actors[position.ID] = updated
+	}
 }
 
 func ApplyActorJumpPosition(ctx client.Context, position network.ActorJumpPosition) {
+	// 0x01FF is clif_slide: knockback, High Jump, and other forced moves.
+	ApplyActorSlidePositionAt(ctx, network.ActorSlidePosition{ID: position.ID, X: position.X, Y: position.Y}, time.Now())
+}
+
+func ApplyActorSlidePosition(ctx client.Context, position network.ActorSlidePosition) {
+	ApplyActorSlidePositionAt(ctx, position, time.Now())
+}
+
+func ApplyActorSlidePositionAt(ctx client.Context, position network.ActorSlidePosition, now time.Time) {
 	if ctx.World == nil {
 		return
 	}
+	if now.IsZero() {
+		now = time.Now()
+	}
 	if scene.IsLocalActor(ctx, position.ID) {
-		ctx.World.SetPlayerPosition(position.X, position.Y, ctx.World.Dir)
-		ctx.Session.PlayerX = position.X
-		ctx.Session.PlayerY = position.Y
+		startActorSlide(&ctx.World.Player, position.X, position.Y, now)
+		if ctx.Session != nil {
+			ctx.Session.PlayerX = position.X
+			ctx.Session.PlayerY = position.Y
+		}
 		return
 	}
-	if _, ok := ctx.World.Actors[position.ID]; !ok {
+	existing, ok := ctx.World.Actors[position.ID]
+	if !ok {
 		return
 	}
-	UpsertActor(ctx, worldstate.Actor{
-		ID: position.ID,
-		X:  position.X,
-		Y:  position.Y,
-	})
+	startActorSlide(&existing, position.X, position.Y, now)
+	ctx.World.UpsertActor(existing)
+}
+
+// theme:ok slide duration in milliseconds per cell
+const (
+	actorSlideMSPerCell = 80
+	actorSlideMinMS     = 80
+	actorSlideMaxMS     = 400
+)
+
+func startActorSlide(actor *worldstate.Actor, x, y int, now time.Time) {
+	fromX, fromY := scene.ActorRenderPosition(*actor, now)
+	dir := DirectionFromDelta(int(math.Round(fromX)), int(math.Round(fromY)), x, y, actor.Dir)
+	ClearActorMovement(actor)
+	actor.X = x
+	actor.Y = y
+	actor.Dir = dir
+	actor.HeadDir = 0
+	dist := math.Hypot(float64(x)-fromX, float64(y)-fromY)
+	if dist < 0.01 {
+		ClearActorSlide(actor)
+		return
+	}
+	ms := dist * float64(actorSlideMSPerCell)
+	if ms < float64(actorSlideMinMS) {
+		ms = float64(actorSlideMinMS)
+	}
+	if ms > float64(actorSlideMaxMS) {
+		ms = float64(actorSlideMaxMS)
+	}
+	actor.HasSlide = true
+	actor.SlideFromX = fromX
+	actor.SlideFromY = fromY
+	actor.SlideStarted = now
+	actor.SlideDuration = time.Duration(math.Round(ms)) * time.Millisecond
+}
+
+func sameCellSlideInProgress(actor worldstate.Actor, x, y int, now time.Time) bool {
+	return scene.ActorHasSlideAt(actor, now) && actor.X == x && actor.Y == y
+}
+
+func restoreActorSlide(dst *worldstate.Actor, src worldstate.Actor) {
+	dst.HasSlide = src.HasSlide
+	dst.SlideFromX = src.SlideFromX
+	dst.SlideFromY = src.SlideFromY
+	dst.SlideStarted = src.SlideStarted
+	dst.SlideDuration = src.SlideDuration
+}
+
+func ClearActorSlide(actor *worldstate.Actor) {
+	actor.HasSlide = false
+	actor.SlideFromX = 0
+	actor.SlideFromY = 0
+	actor.SlideStarted = time.Time{}
+	actor.SlideDuration = 0
 }
 
 func StopLocalPlayerMovementAt(ctx client.Context, at time.Time) {

@@ -983,6 +983,29 @@ func ParseActorSetPosition(packet Packet) (ActorSetPosition, bool, error) {
 	}, true, nil
 }
 
+// PacketZCActorSlide is ZC_FASTMOVE / clif_snap (0x08d2): 10 bytes, id.L x.W y.W.
+const PacketZCActorSlide uint16 = 0x08D2
+
+type ActorSlidePosition struct {
+	ID uint32
+	X  int
+	Y  int
+}
+
+func ParseActorSlidePosition(packet Packet) (ActorSlidePosition, bool, error) {
+	if packet.ID != PacketZCActorSlide {
+		return ActorSlidePosition{}, false, nil
+	}
+	if len(packet.Data) < 10 {
+		return ActorSlidePosition{}, false, fmt.Errorf("ZC_FASTMOVE too short: %d", len(packet.Data))
+	}
+	return ActorSlidePosition{
+		ID: binary.LittleEndian.Uint32(packet.Data[2:6]),
+		X:  int(int16(binary.LittleEndian.Uint16(packet.Data[6:8]))),
+		Y:  int(int16(binary.LittleEndian.Uint16(packet.Data[8:10]))),
+	}, true, nil
+}
+
 func ParseActorJumpPosition(packet Packet) (ActorJumpPosition, bool, error) {
 	if packet.ID != 0x01FF {
 		return ActorJumpPosition{}, false, nil

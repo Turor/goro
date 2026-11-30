@@ -12,7 +12,20 @@ func ActorIsMovingAt(actor worldstate.Actor, now time.Time) bool {
 	return actor.Moving && !actor.MoveStarted.IsZero() && now.Before(actor.MoveStarted.Add(actor.MoveDuration))
 }
 
+func ActorHasSlideAt(actor worldstate.Actor, now time.Time) bool {
+	return actor.HasSlide && !actor.SlideStarted.IsZero() && actor.SlideDuration > 0 && now.Before(actor.SlideStarted.Add(actor.SlideDuration))
+}
+
 func ActorRenderPosition(actor worldstate.Actor, now time.Time) (float64, float64) {
+	if ActorHasSlideAt(actor, now) {
+		t := float64(now.Sub(actor.SlideStarted)) / float64(actor.SlideDuration)
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+		return actor.SlideFromX + (float64(actor.X)-actor.SlideFromX)*t, actor.SlideFromY + (float64(actor.Y)-actor.SlideFromY)*t
+	}
 	if !ActorIsMovingAt(actor, now) || actor.MoveDuration <= 0 {
 		return float64(actor.X), float64(actor.Y)
 	}
@@ -32,6 +45,12 @@ func ActorRenderPosition(actor worldstate.Actor, now time.Time) (float64, float6
 }
 
 func ActorRenderDirection(actor worldstate.Actor, now time.Time) int {
+	if ActorHasSlideAt(actor, now) {
+		if math.Abs(actor.SlideFromX-float64(actor.X)) < 0.001 && math.Abs(actor.SlideFromY-float64(actor.Y)) < 0.001 {
+			return actor.Dir
+		}
+		return DirectionFromFloatDelta(actor.SlideFromX, actor.SlideFromY, float64(actor.X), float64(actor.Y), actor.Dir)
+	}
 	if !ActorIsMovingAt(actor, now) || len(actor.MovePath) < 2 {
 		return actor.Dir
 	}

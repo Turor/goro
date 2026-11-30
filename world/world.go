@@ -124,6 +124,11 @@ type Actor struct {
 	MoveStartY       float64
 	HasMoveStart     bool
 	WalkDistance     float64
+	HasSlide         bool
+	SlideFromX       float64
+	SlideFromY       float64
+	SlideStarted     time.Time
+	SlideDuration    time.Duration
 	ObjectType       uint8
 	HasObjectType    bool
 	Speed            int
@@ -190,6 +195,11 @@ func (w *World) SetPlayerPosition(x, y, dir int) {
 	w.Player.ToY = y
 	w.Player.MovePath = nil
 	w.Player.HasMoveStart = false
+	w.Player.HasSlide = false
+	w.Player.SlideFromX = 0
+	w.Player.SlideFromY = 0
+	w.Player.SlideStarted = time.Time{}
+	w.Player.SlideDuration = 0
 }
 
 func (w *World) UpsertActor(actor Actor) {
@@ -295,6 +305,13 @@ func (w *World) UpsertActor(actor Actor) {
 		}
 		if existing.HeadDir != 0 && actor.HeadDir == 0 && !actor.Moving {
 			actor.HeadDir = existing.HeadDir
+		}
+		if !actor.HasSlide && !actor.Moving && actor.X == existing.X && actor.Y == existing.Y && existing.HasSlide {
+			actor.HasSlide = existing.HasSlide
+			actor.SlideFromX = existing.SlideFromX
+			actor.SlideFromY = existing.SlideFromY
+			actor.SlideStarted = existing.SlideStarted
+			actor.SlideDuration = existing.SlideDuration
 		}
 	}
 	if actor.Moving {

@@ -109,6 +109,7 @@ type worldUI struct {
 	pvpCounter           gameui.PvPCounter
 	levelUpNotifications gameui.LevelUpNotifications
 	announcement         gameui.Announcement
+	specialPopup         gameui.SpecialPopup
 	poptips              gameui.Poptips
 	console              gameui.ChatConsole
 
@@ -1557,6 +1558,7 @@ func (m *WorldMode) DrawUIOverlay(ctx client.Context, screen *render.Frame) {
 	}
 	m.npc().DrawShowDigit(screen, ctx, now)
 	m.ui.announcement.Draw(screen, now)
+	m.ui.specialPopup.Draw(screen, now)
 	m.drawPendingTargetBanner(screen, ctx)
 	m.ui.poptips.Draw(screen, now)
 	m.ui.equipmentWindow.DrawTooltip(ctx, screen)

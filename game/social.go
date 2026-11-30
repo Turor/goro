@@ -27,6 +27,15 @@ func (m *WorldMode) handleChatMessage(ctx client.Context, chat network.ChatMessa
 		social.AddConsoleMessage(&m.ui.console, ctx.Resources, chat)
 		return
 	}
+	if chat.OverlayOnly {
+		text := social.FormatConsoleMessage(ctx.Resources, chat)
+		if text == "" {
+			return
+		}
+		// ZC_DEBUGMSG is "not logged in chat": show a short colored overlay.
+		m.ui.announcement.ShowFor(text, social.ROClientColor(chat.Color), gameui.AnnouncementStyle{}, now, gameui.ServiceMessageLife())
+		return
+	}
 	if m.ui.social.ChatRoom.IsOpen() && !chat.HasColor {
 		m.social().AddChatRoomMessage(ctx, chat)
 		return
