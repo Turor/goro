@@ -195,3 +195,38 @@ func TestActorOverlayCastBarIsBelowSpeechBubble(t *testing.T) {
 		t.Fatalf("cast bar y = %.1f, bubble bottom y = %.1f; want cast bar below bubble", barY, bubbleBottomY)
 	}
 }
+
+func TestActorBlobShadowSkippedInEnhancedLighting(t *testing.T) {
+	ctx := testutil.ArcherEffectContext()
+	m := &actors.System{ShadowView: testutil.EffectRenderTestSprite()}
+	m.Bind(actors.Bindings{Effects: &effects.System{}})
+	projection := testutil.Projection(800, 600, 10.5, 20.5, 0)
+	cases := []struct {
+		name     string
+		actor    worldstate.Actor
+		isPlayer bool
+	}{
+		{"monster", worldstate.Actor{ID: 1, Job: 1002, X: 10, Y: 20}, false},
+		{"player", worldstate.Actor{ID: 2, Job: 0, X: 10, Y: 20}, true},
+		{"npc", worldstate.Actor{ID: 3, Job: 117, X: 10, Y: 20}, false},
+	}
+	for _, tc := range cases {
+		entries := actors.AppendActorDrawEntry(nil, ctx.World, projection, tc.actor, tc.isPlayer, time.Now(), 800, 600)
+		if len(entries) != 1 || !entries[0].CastShadow {
+			t.Fatalf("%s: entries=%d cast=%v", tc.name, len(entries), len(entries) > 0 && entries[0].CastShadow)
+		}
+
+		classic := render.NewFrame(800, 600)
+		m.DrawActorShadowEntry(classic, ctx, projection, entries[0])
+		if reflect.ValueOf(classic).Elem().FieldByName("worldBillboards").Len() == 0 {
+			t.Fatalf("%s: classic did not draw the blob shadow", tc.name)
+		}
+
+		enhanced := render.NewFrame(800, 600)
+		enhanced.SetMapLighting(render.SunLight{}, nil, render.IdentityViewProjection(), render.IdentityViewProjection(), true)
+		m.DrawActorShadowEntry(enhanced, ctx, projection, entries[0])
+		if reflect.ValueOf(enhanced).Elem().FieldByName("worldBillboards").Len() != 0 {
+			t.Fatalf("%s: enhanced still drew the blob shadow", tc.name)
+		}
+	}
+}

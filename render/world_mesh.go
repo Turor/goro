@@ -1,5 +1,14 @@
 package render
 
+// WaterWaveParams is Korangar's WaterWaveUniforms, packed into the model
+// uniform after uv_offset. RepeatRcp is 0 for Classic (no shader waves).
+type WaterWaveParams struct {
+	PhaseShift float32
+	Amplitude  float32
+	Frequency  float32
+	RepeatRcp  float32
+}
+
 type WorldMesh struct {
 	vertices     []Vertex3D
 	indices      []uint16
@@ -9,6 +18,7 @@ type WorldMesh struct {
 	version      uint64
 	model        [16]float32
 	uvOffset     [2]float32
+	waterWave    WaterWaveParams
 	// Model-space box of the vertex positions, for frustum culling.
 	boundsMin [3]float32
 	boundsMax [3]float32
@@ -110,4 +120,35 @@ func (m *WorldMesh) SetModel(model [16]float32) {
 		return
 	}
 	m.model = model
+}
+
+func (m *WorldMesh) hasModelUniforms() bool {
+	if m == nil {
+		return false
+	}
+	return !m.modelIsIdentity() || m.uvOffset != [2]float32{} || m.waterWave != (WaterWaveParams{})
+}
+
+func (m *WorldMesh) WaterWave() WaterWaveParams {
+	if m == nil {
+		return WaterWaveParams{}
+	}
+	return m.waterWave
+}
+
+func (m *WorldMesh) SetWaterWave(params WaterWaveParams) {
+	if m == nil {
+		return
+	}
+	m.waterWave = params
+}
+
+// InflateBoundsY grows the frustum box up and down so shader wave
+// displacement does not pop in at the edge of the baked mesh.
+func (m *WorldMesh) InflateBoundsY(pad float32) {
+	if m == nil || !m.boundsOK || pad <= 0 {
+		return
+	}
+	m.boundsMin[1] -= pad
+	m.boundsMax[1] += pad
 }

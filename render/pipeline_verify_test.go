@@ -320,6 +320,9 @@ func TestEnhancedLightShader(t *testing.T) {
 	if !strings.Contains(worldShaderWGSL, wantWorld) {
 		t.Fatal("world shader does not use clamped enhanced light")
 	}
+	if !strings.Contains(worldShaderWGSL, "fn water_phase(") || !strings.Contains(worldShaderWGSL, "input.water_mode != 0.0") {
+		t.Fatal("world shader is missing Korangar water waves")
+	}
 	if !strings.Contains(worldBillboardShaderWGSL, wantSprite) || !strings.Contains(worldBillboardArrayShaderWGSL, wantSprite) {
 		t.Fatal("sprite shaders still add light or receive billboard shadows")
 	}

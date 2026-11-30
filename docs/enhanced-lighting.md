@@ -56,7 +56,9 @@ their lamp colour comes back, as the lightmap glow below.
   readable in caves. They receive the sun shadow at a point just above the
   ground, moved toward the sun so their own shadow does not darken them.
 - Sprites cast the sun shadow, as Korangar entities do. The Classic drop
-  shadow (the ellipse under the feet) is drawn as well, in both modes.
+  shadow (the ellipse under the feet) is drawn only in Classic. Enhanced
+  leaves it off, because the real-time sun shadow already grounds the
+  sprite.
 - Point lights use Korangar's falloff, `(1 - (d/r)^2)^2`, at intensity 10.
   Maps that use their RSW lights as dense decorative fill get a per-map
   scale (`game/map/lamp_scale.go`): Comodo's 393 lights run at 0.1 by day
@@ -78,6 +80,26 @@ their lamp colour comes back, as the lightmap glow below.
 
 The old `korangar_lighting` setting and `--korangar-lighting` flag are
 accepted and ignored.
+
+## Water
+
+Enhanced uses Korangar's water (its `forward/wave.slang` pass), driven by
+the map's RSW water block or, on GND 1.8/1.9 maps, the 2025 multi-water
+planes. Classic is unchanged: a retained mesh with a static wave baked in
+and a scrolling, cycling texture.
+
+- Wave height, speed and pitch move in the vertex shader, with analytic
+  normals. The texture cycles through the 32 water frames at the map's
+  animation speed.
+- Texture repeat is 4 cells, or 16 for water types 4 and 6, as in
+  Korangar. Opacity is 144/255, or fully opaque for types 4 and 6.
+- Lighting is Korangar's water term: `albedo * (ambient + sun · N·L)`.
+  Water does not receive point lights, sun shadows, or the lightmap glow.
+  It still goes through WBOIT and the scene fog (and starlight grading at
+  night).
+
+Korangar's water has no reflection, no specular highlight, and no
+depth-based tint; Enhanced does not invent them.
 
 ## Starlight nights
 

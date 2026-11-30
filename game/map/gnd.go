@@ -33,43 +33,53 @@ func (m *System) DrawGNDWater(screen *render.Frame, manager *res.Manager, gnd *r
 	if m == nil || screen == nil {
 		return
 	}
+	enhanced := screen.EnhancedLighting()
 	width := screen.Bounds().Dx()
 	height := screen.Bounds().Dy()
-	chunks := m.BuildWaterChunks(gnd, rsw, projection, now, width, height)
-	if len(chunks) == 0 || m.waterRetain == nil || len(m.waterRetain.vertices) == 0 {
+	if !m.prepareWaterRetain(gnd, rsw, projection, width, height, enhanced) {
 		return
 	}
-	chunk := chunks[0]
-	water, ok := mapWater(gnd, rsw)
-	if !ok {
-		return
-	}
-	texture := m.WhitePixel
-	if manager != nil && m.Textures != nil {
-		if loaded := m.waterTexture(manager, int(water.Type), chunk.Anim.Frame); loaded != nil {
-			texture = loaded
+	for i := range m.waterRetain.parts {
+		part := &m.waterRetain.parts[i]
+		if len(part.vertices) == 0 {
+			continue
 		}
-	}
-	if texture == nil {
-		if m.WhitePixel == nil {
-			m.WhitePixel = render.NewImage(1, 1)
-			m.WhitePixel.Fill(color.White)
+		texture := m.WhitePixel
+		frame := waterFrameForTime(part.water, now)
+		if manager != nil && m.Textures != nil {
+			if loaded := m.waterTexture(manager, int(part.water.Type), frame); loaded != nil {
+				texture = loaded
+			}
 		}
-		texture = m.WhitePixel
-	}
-	cache := m.waterRetain
-	if cache.mesh == nil {
-		options := render.DrawTrianglesOptions{
-			Filter:     render.FilterLinear,
-			Address:    render.AddressRepeat,
-			DepthTest:  true,
-			DepthWrite: false,
+		if texture == nil {
+			if m.WhitePixel == nil {
+				m.WhitePixel = render.NewImage(1, 1)
+				m.WhitePixel.Fill(color.White)
+			}
+			texture = m.WhitePixel
 		}
-		cache.mesh = render.NewWorldMeshWithLightmap(chunk.Vertices, chunk.Indices, texture, nil, &options)
+		if part.mesh == nil {
+			options := render.DrawTrianglesOptions{
+				Filter:     render.FilterLinear,
+				Address:    render.AddressRepeat,
+				DepthTest:  true,
+				DepthWrite: false,
+			}
+			part.mesh = render.NewWorldMeshWithLightmap(part.vertices, part.indices, texture, nil, &options)
+			if enhanced {
+				part.mesh.InflateBoundsY(part.water.WaveHeight)
+			}
+		}
+		part.mesh.SetTexture(texture)
+		if enhanced {
+			part.mesh.SetUVOffset([2]float32{})
+			part.mesh.SetWaterWave(WaterWaveUniforms(part.water, now))
+		} else {
+			part.mesh.SetWaterWave(render.WaterWaveParams{})
+			part.mesh.SetUVOffset([2]float32{float32(waterOffsetForTime(part.water, now) / 360), 0})
+		}
+		screen.DrawWorldMesh(part.mesh)
 	}
-	cache.mesh.SetTexture(texture)
-	cache.mesh.SetUVOffset([2]float32{float32(chunk.Anim.UVOffset / 360), 0})
-	screen.DrawWorldMesh(cache.mesh)
 }
 
 func gndDrawBounds(gnd *res.GND, projection scene.Projection, screenWidth, screenHeight int) (int, int, int, int, bool) {
@@ -509,10 +519,11 @@ func waterSin(degrees float64) float32 {
 	return float32(math.Sin(scene.DegreesToRadians(degrees)))
 }
 
-func waterTint(water res.RSWWater, rsw *res.RSW) color.RGBA {
-	alpha := uint8(204)
-	if water.Type == 4 || water.Type == 6 {
-		alpha = 255
+func waterTint(water res.RSWWater, rsw *res.RSW, enhanced bool) color.RGBA {
+	alpha := uint8(WaterOpacity(water.Type, enhanced)*255 + 0.5)
+	if enhanced {
+		// Korangar applies ambient in the water shader, not as a vertex tint.
+		return color.RGBA{R: 255, G: 255, B: 255, A: alpha}
 	}
 	if rsw != nil && water.Type == 4 {
 		return color.RGBA{
