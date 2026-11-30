@@ -4,10 +4,11 @@ import (
 	"testing"
 )
 
-// TestAuditMapModelsRealData checks every town model and texture resolves.
+// TestAuditMapModelsRealData checks every model and texture of two towns resolves.
+// goro-datacheck --map-models towns covers the rest.
 func TestAuditMapModelsRealData(t *testing.T) {
 	manager := realDataManager(t)
-	for _, name := range []string{"prontera", "geffen", "payon", "morocc", "alberta", "izlude", "aldebaran", "yuno"} {
+	for _, name := range []string{"prontera", "geffen"} {
 		audit, err := AuditMapModels(manager, name)
 		if err != nil {
 			t.Logf("%s skipped: %v", name, err)
