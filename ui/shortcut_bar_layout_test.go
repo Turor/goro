@@ -111,6 +111,7 @@ func TestHotbarRowsGrowAndShrinkTheBarAtTheSameButtonSize(t *testing.T) {
 		}
 		scale := bar.barScale()
 		width := bar.window.width
+		top := bar.window.y
 		heights := []int{bar.window.height}
 		for rows := 2; rows <= shortcutMaxRows; rows++ {
 			bar.setVisibleRows(ctx, rows)
@@ -119,6 +120,9 @@ func TestHotbarRowsGrowAndShrinkTheBarAtTheSameButtonSize(t *testing.T) {
 				t.Fatalf("adding row %d changed the button size: scale %.3f->%.3f width %d->%d", rows, scale, bar.barScale(), width, bar.window.width)
 			}
 			assertHotbarAspect(t, bar)
+			if bar.window.y != top {
+				t.Fatalf("adding row %d moved the top edge %d -> %d", rows, top, bar.window.y)
+			}
 			grew := bar.window.height - heights[len(heights)-1]
 			want := float64(shortcutCellHeight()+shortcutRowGap) * float64(scale)
 			if math.Abs(float64(grew)-want) > 1.5 {
@@ -217,11 +221,11 @@ func TestHotbarSlotButtonsFollowTheScale(t *testing.T) {
 			t.Fatalf("slot %d hit (%d,%v)", slot, got, ok)
 		}
 	}
-	// The F-key row is the bottom row; the number row sits above it.
+	// The F-key row is the top row; the number row sits below it.
 	_, fy := bar.slotBounds(ctx, 0)
 	_, ny := bar.slotBounds(ctx, shortcutCols)
-	if ny >= fy {
-		t.Fatalf("number row y %d is not above the F row y %d", ny, fy)
+	if ny <= fy {
+		t.Fatalf("number row y %d is not below the F row y %d", ny, fy)
 	}
 }
 
@@ -342,5 +346,40 @@ func TestHotbarRightClickOpensInfoAndKeepsTheSlot(t *testing.T) {
 func TestHotbarShowsLevelOnlyForMultiLevelSkills(t *testing.T) {
 	if shortcutShowsSkillLevel(1) || shortcutShowsSkillLevel(0) || !shortcutShowsSkillLevel(10) {
 		t.Fatal("skill level visibility is wrong")
+	}
+}
+
+func TestHotbarRowsRunTopToBottom(t *testing.T) {
+	ctx := hotbarTestContext()
+	bar := &ShortcutBar{}
+	bar.setVisibleRows(ctx, shortcutMaxRows)
+	bar.Update(ctx, nil)
+	prev := -1
+	for row := 0; row < shortcutMaxRows; row++ {
+		_, y := bar.slotBounds(ctx, row*shortcutCols)
+		if y <= prev {
+			t.Fatalf("row %d (y %d) is not below row %d (y %d)", row, y, row-1, prev)
+		}
+		prev = y
+	}
+	_, fy := bar.slotBounds(ctx, 0)
+	if fy-bar.window.y > shortcutPad+1 {
+		t.Fatalf("F row is not the top row: y %d, bar top %d", fy, bar.window.y)
+	}
+	// - removes the bottom-most row: the A row disappears, F stays on top.
+	bar.setVisibleRows(ctx, shortcutMaxRows-1)
+	bar.Update(ctx, nil)
+	x, y := bar.slotBounds(ctx, 3*shortcutCols)
+	if got, ok := bar.slotAt(ctx, x+2, y+2); ok && got == 3*shortcutCols {
+		t.Fatal("removed A row still takes hits")
+	}
+	if _, y0 := bar.slotBounds(ctx, 0); y0 != fy {
+		t.Fatal("removing a row moved the F row")
+	}
+}
+
+func TestHotbarLevelTextHasAnOutline(t *testing.T) {
+	if len(shortcutLevelOffsets()) == 0 || shortcutLevelText == shortcutLevelOutlineCol {
+		t.Fatal("skill level text has no contrasting outline")
 	}
 }

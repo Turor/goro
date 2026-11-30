@@ -626,14 +626,14 @@ func (b *ShortcutBar) slotBounds(ctx Context, slot int) (int, int) {
 	return x + scaleInt(ox, scale), y + scaleInt(oy, scale)
 }
 
-// widgetTree lays the rows out top to bottom: the newest added row on top,
-// the F-key row at the bottom with the stacked + and - beside it. The tree
+// widgetTree lays the rows out top to bottom: the F-key row on top with the
+// stacked + and - beside it, then 1-9, Q-O and A-L below. The top edge stays
+// put, so + extends the bar downward. The tree
 // is the token size; the frame scales it uniformly after a corner drag.
 func (b *ShortcutBar) widgetTree() widget.Widget {
 	visibleRows := b.visibleRowCount()
 	rows := make([]widget.Widget, 0, visibleRows)
-	for visual := 0; visual < visibleRows; visual++ {
-		row := visibleRows - 1 - visual
+	for row := 0; row < visibleRows; row++ {
 		columns := make([]widget.Widget, 0, shortcutCols)
 		for col := 0; col < shortcutCols; col++ {
 			columns = append(columns, b.slotColumn(row*shortcutCols+col))
@@ -762,15 +762,8 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 		if item.Amount > 1 {
 			inset := bounds.Width() * float32(shortcutAmountInset) / float32(shortcutSlot)
 			bottom := bounds.Height() * float32(shortcutAmountBottom) / float32(shortcutSlot)
-			rotheme.DrawText(
-				canvas,
-				fmt.Sprintf("%d", item.Amount),
-				geometry.NewRect(bounds.Min.X+inset, bounds.Max.Y-bottom, bounds.Width()-inset*2, labelH),
-				rotheme.Default.Typography.TextSize,
-				rotheme.Default.Colors.Text,
-				false,
-				widget.TextAlignRight,
-			)
+			drawShortcutOutlinedText(canvas, fmt.Sprintf("%d", item.Amount),
+				geometry.NewRect(bounds.Min.X+inset, bounds.Max.Y-bottom, bounds.Width()-inset*2, labelH), widget.TextAlignRight)
 		}
 	case shortcutSkill:
 		skill, _ := skillForShortcut(w.bar.ctx.Session, entry)
@@ -785,17 +778,20 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 		if skill.Level > 0 && shortcutShowsSkillLevel(shortcutSkillMaxLevel(w.bar.ctx.Resources, skill)) {
 			labelX := bounds.Width() * float32(shortcutSkillLabelX) / float32(shortcutSlot)
 			labelInset := bounds.Width() * float32(shortcutSkillLabelInset) / float32(shortcutSlot)
-			rotheme.DrawText(
-				canvas,
-				fmt.Sprintf("Lv%d", skill.Level),
-				geometry.NewRect(bounds.Min.X+labelX, bounds.Min.Y, bounds.Width()-labelInset, labelH),
-				rotheme.Default.Typography.TextSize,
-				Color(TitleTextColor),
-				false,
-				widget.TextAlignLeft,
-			)
+			drawShortcutOutlinedText(canvas, fmt.Sprintf("Lv%d", skill.Level),
+				geometry.NewRect(bounds.Min.X+labelX, bounds.Min.Y, bounds.Width()-labelInset, labelH), widget.TextAlignLeft)
 		}
 	}
+}
+
+// drawShortcutOutlinedText draws light text with a dark outline (skill level
+// and item amount) so it reads over any icon.
+func drawShortcutOutlinedText(canvas widget.Canvas, text string, rect geometry.Rect, align widget.TextAlign) {
+	for _, off := range shortcutLevelOffsets() {
+		shifted := geometry.NewRect(rect.Min.X+off[0], rect.Min.Y+off[1], rect.Width(), rect.Height())
+		rotheme.DrawText(canvas, text, shifted, rotheme.Default.Typography.TextSize, shortcutLevelOutlineCol, true, align)
+	}
+	rotheme.DrawText(canvas, text, rect, rotheme.Default.Typography.TextSize, shortcutLevelText, true, align)
 }
 
 // shortcutShowsSkillLevel hides the level on single-level skills.

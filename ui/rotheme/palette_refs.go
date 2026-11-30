@@ -82,6 +82,8 @@ var paletteRefs = map[string]string{
 	"guild.tab_frame_background":        "@background",
 	"homunculus_info.bar_background":    "@shadow lighten(26%)",
 	"homunculus_info.exp_color":         "@exp",
+	"hotbar.level_outline_color":        "@shadow alpha(0.863)",
+	"hotbar.level_text":                 "@background",
 	"inventory.equipped_color":          "@good spin(-3.3) desaturate(20.7%) lighten(1.2%)",
 	"item_labels.marker_border":         "@shadow spin(30) saturate(66.7%) lighten(18.8%) alpha(0.902)",
 	"item_labels.marker_fill":           "@highlight spin(-10.1) desaturate(11.8%) lighten(16.9%)",
