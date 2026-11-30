@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ type CharacterWindow struct {
 	compact  bool
 	title    state.Signal[string]
 	body     *characterInfoBody
+	portrait image.Image
 }
 
 func (w *CharacterWindow) Update(ctx Context) bool {
@@ -159,34 +161,37 @@ func characterWindowTitle(s *session.Session, compact bool) string {
 
 func (w *CharacterWindow) bodyTree(ctx Context) *primitives.BoxWidget {
 	character, vitals, progress, inventory := characterWindowData(ctx.Session)
+	contentWidth := float32(characterWindowWidth) - characterBodyPadX*2
 	if w.compact {
-		// Classic BasicInfo's small view keeps numeric vitals and a level/EXP
-		// summary, without the bars, weight, or zeny.
 		jobName := strings.TrimSpace(db.JobDisplayName(int(character.Job)))
 		baseEXP := math.Floor(ratioInt64(progress.BaseExp, progress.NextBaseExp)*1000) / 10
 		compactRows := []widget.Widget{
 			rotheme.Text(fmt.Sprintf("Lv. %d / %s / Lv. %d / Exp. %.1f%%", progress.BaseLevel, jobName, progress.JobLevel, baseEXP)).
 				MaxLines(1).Ellipsis(),
-			primitives.HBox(
-				characterTextCell(fmt.Sprintf("HP %d / %d", vitals.HP, vitals.MaxHP), characterStatCellW, rotheme.Default.Colors.MutedText),
-				characterTextCell(fmt.Sprintf("SP %d / %d", vitals.SP, vitals.MaxSP), characterStatCellW, rotheme.Default.Colors.MutedText),
-			).Gap(characterBodyGap),
 		}
-		if text := characterAPText(vitals); text != "" {
-			compactRows = append(compactRows, rotheme.Text(text).MaxLines(1))
-		}
+		compactRows = append(compactRows, characterResourceBars(vitals, contentWidth)...)
 		return primitives.Box(compactRows...).PaddingXY(characterBodyPadX, characterBodyPadY).Gap(characterVitalsGap).CrossAlign(primitives.CrossAxisStretch)
 	}
-	weightColor := rotheme.Default.Colors.Text
-	if inventory.MaxWeight > 0 && inventory.Weight*100 >= inventory.MaxWeight*50 {
-		weightColor = Color(ErrorTextColor)
+	name := strings.TrimSpace(character.Name)
+	if name == "" {
+		name = "Player"
 	}
-	contentWidth := float32(characterWindowWidth) - characterBodyPadX*2
+	resourceCol := append([]widget.Widget{
+		rotheme.Text(name).MaxLines(1).Ellipsis(),
+	}, characterResourceBars(vitals, contentWidth-float32(characterPortraitSize)-characterHeaderGap)...)
 	return primitives.Box(
-		primitives.Box(characterVitalRows(vitals, contentWidth)...).Gap(characterVitalsGap),
+		primitives.HBox(
+			characterPortraitFrame(w.portrait),
+			primitives.Box(resourceCol...).Gap(characterVitalsGap).CrossAlign(primitives.CrossAxisStretch),
+		).Gap(characterHeaderGap).CrossAlign(primitives.CrossAxisStart),
 		characterEXPPanel(progress, contentWidth),
 		primitives.HBox(
-			characterAlignedTextCell(fmt.Sprintf("Weight : %d / %d", displayWeight(inventory.Weight), displayWeight(inventory.MaxWeight)), characterStatCellW, weightColor, primitives.TextAlignStart),
+			characterAlignedTextCell(
+				fmt.Sprintf("Weight : %d / %d", displayWeight(inventory.Weight), displayWeight(inventory.MaxWeight)),
+				characterStatCellW,
+				weightPressureColor(inventory.Weight, inventory.MaxWeight),
+				primitives.TextAlignStart,
+			),
 			characterAlignedTextCell(fmt.Sprintf("Zeny : %s", formatHUDNumber(inventory.Zeny)), characterStatCellW, rotheme.Default.Colors.Text, primitives.TextAlignEnd),
 		),
 	).PaddingXY(characterBodyPadX, characterBodyPadY).Gap(characterBodyGap)
@@ -302,18 +307,12 @@ func characterWindowSnapshot(s *session.Session) string {
 	)
 }
 
+func characterEXPLabel(kind string, level int, current, next int64) string {
+	return fmt.Sprintf("%s Lv. %d · %s", kind, level, formatEXPPercent(current, next))
+}
+
 func characterLevelProgressRow(label string, level int, current, next int64, fill widget.Color, width float32) widget.Widget {
-	barWidth := max(float32(0), width-characterEXPLabelWidth-characterEXPLabelBarGap)
-	textHeight := rotheme.Default.Typography.TextSize * characterTextLineHeight
-	barTop := max(float32(0), (textHeight-characterEXPBarHeight)/2)
-	return primitives.HBox(
-		characterTextCell(fmt.Sprintf("%s Lv. %d", label, level), characterEXPLabelWidth, rotheme.Default.Colors.Text),
-		primitives.Box(
-			newCharacterBarWidgetWithBackground(ratioInt64(current, next), fill, widget.ColorWhite, barWidth, characterEXPBarHeight),
-		).PaddingTop(barTop),
-	).
-		Width(width).
-		Gap(characterEXPLabelBarGap)
+	return newCharacterResourceBar(ratioInt64(current, next), fill, characterEXPLabel(label, level, current, next), width, characterEXPBarHeight, false)
 }
 
 func characterEXPPanel(progress session.Progress, width float32) widget.Widget {
@@ -329,20 +328,73 @@ func characterEXPPanel(progress session.Progress, width float32) widget.Widget {
 		Rounded(characterEXPPanelRadius)
 }
 
+func characterResourceBars(vitals session.Vitals, width float32) []widget.Widget {
+	rows := []widget.Widget{
+		newCharacterResourceBar(ratioInt(vitals.HP, vitals.MaxHP), Color(characterHPBarColor), fmt.Sprintf("HP %d / %d", vitals.HP, vitals.MaxHP), width, characterResourceBarH, true),
+		newCharacterResourceBar(ratioInt(vitals.SP, vitals.MaxSP), Color(characterSPBarColor), fmt.Sprintf("SP %d / %d", vitals.SP, vitals.MaxSP), width, characterResourceBarH, true),
+	}
+	if vitals.MaxAP > 0 {
+		rows = append(rows, newCharacterResourceBar(ratioInt(vitals.AP, vitals.MaxAP), Color(characterAPBarColor), fmt.Sprintf("AP %d / %d", vitals.AP, vitals.MaxAP), width, characterResourceBarH, false))
+	}
+	return rows
+}
+
+func characterPortraitFrame(img image.Image) widget.Widget {
+	inner := newStaticImageWidget(img, characterPortraitSize, characterPortraitSize)
+	return primitives.Box(inner).
+		Width(float32(characterPortraitSize)).
+		Height(float32(characterPortraitSize)).
+		Background(Color(characterBarTrackColor)).
+		Rounded(characterPortraitRadius)
+}
+
+func weightPressureColor(weight, maxWeight int) widget.Color {
+	if maxWeight > 0 && weight*100 >= maxWeight*characterWeightOverweightPct {
+		return Color(characterWeightOverweightColor)
+	}
+	if maxWeight > 0 && weight*100 >= maxWeight*characterWeightCautionPct {
+		return Color(characterWeightCautionColor)
+	}
+	return rotheme.Default.Colors.Text
+}
+
 type characterBarWidget struct {
 	widget.WidgetBase
 	ratio      float64
 	fill       widget.Color
 	background widget.Color
+	label      string
+	warnLow    bool
 	width      float32
 	height     float32
 }
 
 func newCharacterBarWidgetWithBackground(ratio float64, fill, background widget.Color, width, height float32) *characterBarWidget {
-	w := &characterBarWidget{ratio: ratio, fill: fill, background: background, width: width, height: height}
+	return newCharacterResourceBar(ratio, fill, "", width, height, false).withBackground(background)
+}
+
+func newCharacterResourceBar(ratio float64, fill widget.Color, label string, width, height float32, warnLow bool) *characterBarWidget {
+	w := &characterBarWidget{
+		ratio:      ratio,
+		fill:       fill,
+		background: Color(characterBarTrackColor),
+		label:      label,
+		warnLow:    warnLow,
+		width:      width,
+		height:     height,
+	}
 	w.SetVisible(true)
 	w.SetEnabled(false)
 	return w
+}
+
+func (w *characterBarWidget) withBackground(background widget.Color) *characterBarWidget {
+	w.background = background
+	return w
+}
+
+func (w *characterBarWidget) Content() string {
+	return w.label
 }
 
 func (w *characterBarWidget) Layout(ctx widget.Context, constraints geometry.Constraints) geometry.Size {
@@ -356,18 +408,36 @@ func (w *characterBarWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 		return
 	}
 	bounds := w.Bounds()
-	canvas.DrawRect(bounds, w.background)
+	radius := characterBarRadius * rotheme.ContentScale()
+	fill := w.fill
+	if w.warnLow && w.ratio > 0 && w.ratio < float64(characterVitalLowRatio) {
+		fill = Color(characterWeightOverweightColor)
+	}
+	canvas.DrawRoundRect(bounds, w.background, radius)
 	if w.ratio > 0 {
-		fillW := float32(math.Round(float64(bounds.Width()) * w.ratio))
+		inset := characterBarInset * rotheme.ContentScale()
+		inner := geometry.NewRect(bounds.Min.X+inset, bounds.Min.Y+inset, max(float32(0), bounds.Width()-inset*2), max(float32(0), bounds.Height()-inset*2))
+		fillW := float32(math.Round(float64(inner.Width()) * w.ratio))
 		if fillW < 1 {
 			fillW = 1
 		}
-		if fillW > bounds.Width() {
-			fillW = bounds.Width()
+		if fillW > inner.Width() {
+			fillW = inner.Width()
 		}
-		canvas.DrawRect(geometry.NewRect(bounds.Min.X, bounds.Min.Y, fillW, bounds.Height()), w.fill)
+		canvas.PushClipRoundRect(inner, radius)
+		canvas.DrawRect(geometry.NewRect(inner.Min.X, inner.Min.Y, fillW, inner.Height()), fill)
+		canvas.PopClip()
 	}
-	canvas.StrokeRect(bounds, rotheme.Default.Colors.WindowBorder, 1)
+	canvas.StrokeRoundRect(bounds, rotheme.Default.Colors.WindowBorder, radius, 1)
+	if w.label == "" {
+		return
+	}
+	shadow := characterBarTextShadow * rotheme.ContentScale()
+	if shadow > 0 {
+		shifted := geometry.NewRect(bounds.Min.X+shadow, bounds.Min.Y+shadow, bounds.Width(), bounds.Height())
+		rotheme.DrawText(canvas, w.label, shifted, rotheme.Default.Typography.TextSize, Color(characterBarTextShadowColor), false, widget.TextAlignCenter)
+	}
+	rotheme.DrawText(canvas, w.label, bounds, rotheme.Default.Typography.TextSize, Color(characterBarTextColor), false, widget.TextAlignCenter)
 }
 
 func (w *characterBarWidget) Event(ctx widget.Context, e event.Event) bool {

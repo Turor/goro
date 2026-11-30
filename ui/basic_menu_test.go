@@ -168,7 +168,7 @@ func testCharacterDragKeepsAttachedBasicMenuOnScreen(t *testing.T, collapsed, co
 		UIApp:     app,
 		UIManager: manager,
 		ScreenW:   800,
-		ScreenH:   300,
+		ScreenH:   600,
 	}
 	var character CharacterWindow
 	var menu BasicMenu
@@ -410,7 +410,7 @@ func TestBasicMenuCollapseToggleAndClickBounds(t *testing.T) {
 
 func TestBasicMenuExpandingKeepsGroupOnScreen(t *testing.T) {
 	ctx := client.Context{Input: input.NewState(), UIManager: NewManager(),
-		Session: &session.Session{}, ScreenW: 800, ScreenH: 300}
+		Session: &session.Session{}, ScreenW: 800, ScreenH: 600}
 	var character CharacterWindow
 	var menu BasicMenu
 	character.Update(ctx)

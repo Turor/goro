@@ -104,14 +104,20 @@ func TestCharacterGroupLayoutReload(t *testing.T) {
 }
 
 func findCharacterBar(root widget.Widget) *characterBarWidget {
+	return findCharacterBarLabel(root, "Base Lv.")
+}
+
+func findCharacterBarLabel(root widget.Widget, prefix string) *characterBarWidget {
 	if root == nil {
 		return nil
 	}
 	if bar, ok := root.(*characterBarWidget); ok {
-		return bar
+		if prefix == "" || len(bar.label) >= len(prefix) && bar.label[:len(prefix)] == prefix {
+			return bar
+		}
 	}
 	for _, child := range root.Children() {
-		if bar := findCharacterBar(child); bar != nil {
+		if bar := findCharacterBarLabel(child, prefix); bar != nil {
 			return bar
 		}
 	}
