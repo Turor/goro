@@ -99,6 +99,22 @@ type Pair struct {
 	Residual  float64
 	TreeEdge  bool
 	LoopError float64 // closure error of the fundamental cycle this edge closes
+	Link      string  // plan entry id when the pair comes from an edit plan link (no portals)
+}
+
+// Link is a planned walkable connection between two maps that have no
+// portal pair (or whose portal pair is kept); world(B) = world(A) + Offset.
+type Link struct {
+	ID     string
+	A, B   string
+	Offset Pt
+}
+
+// Options changes how BuildWorld stitches: Keep pairs stay classic portals,
+// Links add planned connections to the placement solve.
+type Options struct {
+	Keep  map[[2]string]string
+	Links []Link
 }
 
 // World is the result of a scan.
@@ -142,6 +158,11 @@ func pairKey(a, b string) [2]string {
 
 // BuildWorld turns warps into crossings, solves placement and finds conflicts.
 func BuildWorld(maps map[string]*MapInfo, warps []Warp, thresh int, anchor string) *World {
+	return BuildWorldOpts(maps, warps, thresh, anchor, Options{})
+}
+
+// BuildWorldOpts is BuildWorld with an edit plan applied.
+func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor string, opt Options) *World {
 	w := &World{Maps: maps, Warps: warps, Pos: map[string]Pt{}, Component: map[string]int{}, SideNbrs: map[string]map[Side][]string{}, Thresh: thresh}
 	type cand struct {
 		w     Warp
@@ -170,6 +191,9 @@ func BuildWorld(maps map[string]*MapInfo, warps []Warp, thresh int, anchor strin
 			continue
 		case wp.Kind == "script-multi":
 			w.Keep = append(w.Keep, KeepPortal{wp.ID, wp.Src, wp.Dst, "script with several destinations"})
+			continue
+		case opt.Keep[pairKey(wp.Src, wp.Dst)] != "":
+			w.Keep = append(w.Keep, KeepPortal{wp.ID, wp.Src, wp.Dst, opt.Keep[pairKey(wp.Src, wp.Dst)]})
 			continue
 		}
 		// nearest edge, however deep; deep portals are matched first and
@@ -256,11 +280,33 @@ func BuildWorld(maps map[string]*MapInfo, warps []Warp, thresh int, anchor strin
 			addNbr(w.SideNbrs, c.B, c.SideB, c.A)
 		}
 	}
+	w.addLinks(opt.Links)
 	w.solve(anchor)
 	w.measureSeams()
 	w.findOverlaps()
 	w.score()
 	return w
+}
+
+// addLinks adds plan links as portal-less pairs. A link between maps that
+// already have a portal pair adds nothing: the pair already places them.
+func (w *World) addLinks(links []Link) {
+	have := map[[2]string]bool{}
+	for _, p := range w.Pairs {
+		have[pairKey(p.A, p.B)] = true
+	}
+	for _, l := range links {
+		k := pairKey(l.A, l.B)
+		if have[k] || l.A == l.B || w.Maps[l.A] == nil || w.Maps[l.B] == nil {
+			continue
+		}
+		have[k] = true
+		off := l.Offset
+		if k[0] != l.A {
+			off = Pt{-off.X, -off.Y}
+		}
+		w.Pairs = append(w.Pairs, &Pair{A: k[0], B: k[1], Offset: off, Link: l.ID})
+	}
 }
 
 func unmatchedReason(depth, thresh int) string {
@@ -360,7 +406,7 @@ func (w *World) solve(anchor string) {
 			var sx, sy, sw float64
 			for _, pi := range adj[n] {
 				p := w.Pairs[pi]
-				wt := float64(len(p.Crossings))
+				wt := float64(max(1, len(p.Crossings)))
 				if n == p.B {
 					o := px[p.A]
 					sx += wt * (o[0] + float64(p.Offset.X))

@@ -5,6 +5,7 @@
 //
 //	go run ./tools/seamless scan -herc <hercules root> -data <dir with DATA.INI> -out <dir>
 //	go run ./tools/seamless seam -herc ... -data ... -a prontera -b prt_fild08 -out <dir>
+//	go run ./tools/seamless plan -herc ... -data ... -plan tools/seamless/plan.yaml -out <dir> [-export <viewer data dir>]
 //
 // Nothing here writes to the Hercules tree or the GRFs.
 package main
@@ -32,6 +33,15 @@ func (c *common) flags(fs *flag.FlagSet) {
 }
 
 func (c *common) load() (*World, func(), *Archive, error) {
+	maps, warps, a, err := c.loadMaps()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return BuildWorld(maps, warps, c.thresh, c.anchor), a.Close, a, nil
+}
+
+// loadMaps reads warps and classified maps without building the world.
+func (c *common) loadMaps() (map[string]*MapInfo, []Warp, *Archive, error) {
 	if c.herc == "" || c.data == "" {
 		return nil, nil, nil, fmt.Errorf("-herc and -data are required")
 	}
@@ -51,12 +61,12 @@ func (c *common) load() (*World, func(), *Archive, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return BuildWorld(maps, h.Warps, c.thresh, c.anchor), a.Close, a, nil
+	return maps, h.Warps, a, nil
 }
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: seamless scan|seam [flags]")
+		fmt.Fprintln(os.Stderr, "usage: seamless scan|seam|plan [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -65,6 +75,8 @@ func main() {
 		err = runScan(os.Args[2:])
 	case "seam":
 		err = runSeam(os.Args[2:])
+	case "plan":
+		err = runPlan(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

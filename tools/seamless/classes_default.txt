@@ -1,0 +1,18 @@
+# Built-in class overrides, applied before -classes (which wins).
+# Towns whose renewal npc/mapflag/town.txt entry is missing, so the town
+# flag cannot classify them.
+morocc      town      # renewal Morroc after the Satan Morroc event; only moc_ruins has the flag
+mora        town      # Bifrost village (New World)
+dicastes01  town      # El Dicastes (New World, beyond the dimensional rift)
+splendide   town      # Laphine town (New World)
+manuk       town      # Sapha town (New World)
+mid_camp    town      # Midgard expedition camp (New World)
+niflheim    town
+moscovia    town
+# Dimensional rift: the Dimensional Gap is a portal hub (transport devices
+# to moc_fild22b, bif_fild01, dic_fild02, mid_camp); it stays a portal.
+dali        interior
+dali02      interior
+# moc_fild22b is the rift-state copy of moc_fild22 (same ground, after the
+# event); it overlaps moc_fild22 and is reached only by transport device.
+moc_fild22b variant

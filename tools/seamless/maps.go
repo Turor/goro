@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -143,9 +144,14 @@ func classify(name string, town bool, overrides map[string]string) string {
 
 func isOverworld(class string) bool { return class == "town" || class == "field" }
 
-// loadOverrides reads "map class" lines (# comments allowed).
+//go:embed classes_default.txt
+var defaultClasses string
+
+// loadOverrides returns the built-in class overrides plus "map class" lines
+// from path (# comments allowed); the file wins.
 func loadOverrides(path string) (map[string]string, error) {
 	out := map[string]string{}
+	parseOverrides(defaultClasses, out)
 	if path == "" {
 		return out, nil
 	}
@@ -153,7 +159,12 @@ func loadOverrides(path string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, l := range strings.Split(string(raw), "\n") {
+	parseOverrides(string(raw), out)
+	return out, nil
+}
+
+func parseOverrides(raw string, out map[string]string) {
+	for _, l := range strings.Split(raw, "\n") {
 		if i := strings.IndexByte(l, '#'); i >= 0 {
 			l = l[:i]
 		}
@@ -162,7 +173,6 @@ func loadOverrides(path string) (map[string]string, error) {
 			out[f[0]] = f[1]
 		}
 	}
-	return out, nil
 }
 
 // LoadMaps classifies every map that appears in a warp or the map list and
