@@ -272,6 +272,7 @@ type Guild struct {
 	NoticeSubject    string
 	Notice           string
 	Relations        []GuildRelation
+	Castles          []GuildCastle
 }
 
 const (
@@ -283,6 +284,15 @@ type GuildRelation struct {
 	Relation uint32
 	GuildID  uint32
 	Name     string
+}
+
+// GuildCastle is one owned agit/castle from ZC_GUILD_AGIT_INFO (0x0B27),
+// with optional economy/defense from ZC_REQ_ACK_AGIT_INVESTMENT (0x0B2D).
+type GuildCastle struct {
+	ID            uint8
+	Economy       int32
+	Defense       int32
+	HasInvestment bool
 }
 
 type GuildMember struct {

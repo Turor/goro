@@ -79,6 +79,11 @@ const (
 	PacketZCAckLeaveGuild2       uint16 = 0x0A83 // ZC_ACK_LEAVE_GUILD by char id
 	PacketZCAckExpelGuildMember3 uint16 = 0x0A82 // ZC_ACK_BAN_GUILD reason + char id
 	PacketZCGuildPositionTitle   uint16 = 0x0AFD // ZC_GUILD_POSITION title over a player
+	PacketZCGuildAgitInfo        uint16 = 0x0B27 // ZC_GUILD_AGIT_INFO castle id list
+	PacketCZReqMoveGuildAgit     uint16 = 0x0B28 // CZ_REQ_MOVE_GUILD_AGIT
+	PacketCZReqAgitInvestment    uint16 = 0x0B2C // CZ_REQ_AGIT_INVESTMENT
+	PacketZCAgitInvestmentAck    uint16 = 0x0B2D // ZC_REQ_ACK_AGIT_INVESTMENT
+	PacketZCMoveGuildAgitAck     uint16 = 0x0B2E // ZC_REQ_ACK_MOVE_GUILD_AGIT
 )
 
 // ZC_GUILD_EMBLEM_IMG (0x0B36) result values.
@@ -252,6 +257,27 @@ type GuildRelationDeleted struct {
 	Relation uint32
 }
 
+// Move-to-castle (0x0B2E) results from Hercules enum siege_teleport_result.
+const (
+	MoveGuildAgitSuccess       int16 = 0
+	MoveGuildAgitNotEnoughZeny int16 = 1
+	MoveGuildAgitInvalidMode   int16 = 2
+)
+
+type GuildAgitInfo struct {
+	CastleIDs []uint8
+}
+
+type AgitInvestment struct {
+	CastleID uint8
+	Economy  int32
+	Defense  int32
+}
+
+type MoveGuildAgitResult struct {
+	Result int16
+}
+
 type GuildMemberState struct {
 	AccountID     uint32
 	CharID        uint32
@@ -350,6 +376,47 @@ func ParseGuildRelationAdded(packet Packet) (GuildRelation, bool, error) {
 		GuildID:  binary.LittleEndian.Uint32(packet.Data[6:10]),
 		Name:     decodeROFixedString(packet.Data[10:34]),
 	}, true, nil
+}
+
+func ParseGuildAgitInfo(packet Packet) (GuildAgitInfo, bool, error) {
+	if packet.ID != PacketZCGuildAgitInfo {
+		return GuildAgitInfo{}, false, nil
+	}
+	if len(packet.Data) < 4 {
+		return GuildAgitInfo{}, true, fmt.Errorf("ZC_GUILD_AGIT_INFO too short: %d", len(packet.Data))
+	}
+	ids := make([]uint8, 0, len(packet.Data)-4)
+	for _, id := range packet.Data[4:] {
+		if id == 0 {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return GuildAgitInfo{CastleIDs: ids}, true, nil
+}
+
+func ParseAgitInvestment(packet Packet) (AgitInvestment, bool, error) {
+	if packet.ID != PacketZCAgitInvestmentAck {
+		return AgitInvestment{}, false, nil
+	}
+	if len(packet.Data) < 11 {
+		return AgitInvestment{}, true, fmt.Errorf("ZC_REQ_ACK_AGIT_INVESTMENT too short: %d", len(packet.Data))
+	}
+	return AgitInvestment{
+		CastleID: packet.Data[2],
+		Economy:  int32(binary.LittleEndian.Uint32(packet.Data[3:7])),
+		Defense:  int32(binary.LittleEndian.Uint32(packet.Data[7:11])),
+	}, true, nil
+}
+
+func ParseMoveGuildAgitResult(packet Packet) (MoveGuildAgitResult, bool, error) {
+	if packet.ID != PacketZCMoveGuildAgitAck {
+		return MoveGuildAgitResult{}, false, nil
+	}
+	if len(packet.Data) < 4 {
+		return MoveGuildAgitResult{}, true, fmt.Errorf("ZC_REQ_ACK_MOVE_GUILD_AGIT too short: %d", len(packet.Data))
+	}
+	return MoveGuildAgitResult{Result: int16(binary.LittleEndian.Uint16(packet.Data[2:4]))}, true, nil
 }
 
 func ParseGuildMemberState(packet Packet) (GuildMemberState, bool, error) {
@@ -985,6 +1052,20 @@ func BuildDeleteGuildRelationPacket(guildID, relation uint32) []byte {
 	return packet
 }
 
+func BuildAgitInvestmentRequestPacket(castleID uint8) []byte {
+	packet := make([]byte, 3)
+	binary.LittleEndian.PutUint16(packet[0:2], PacketCZReqAgitInvestment)
+	packet[2] = castleID
+	return packet
+}
+
+func BuildMoveGuildAgitPacket(castleID uint8) []byte {
+	packet := make([]byte, 3)
+	binary.LittleEndian.PutUint16(packet[0:2], PacketCZReqMoveGuildAgit)
+	packet[2] = castleID
+	return packet
+}
+
 func BuildChangeGuildMemberPositionPacket(members []GuildMemberPosition) []byte {
 	packet := make([]byte, 4+len(members)*12)
 	binary.LittleEndian.PutUint16(packet[0:2], PacketCZReqChangeMember)
@@ -1218,6 +1299,28 @@ func (c *Client) SendDeleteGuildRelation(guildID, relation uint32) error {
 		glog.Debugf("sent CZ_REQ_DELETE_RELATED_GUILD opcode=0x%04X guild=%d relation=%d client_date=%d", ID(packet), guildID, relation, c.clientDate)
 	} else {
 		glog.Warnf("send CZ_REQ_DELETE_RELATED_GUILD failed opcode=0x%04X guild=%d relation=%d client_date=%d: %v", ID(packet), guildID, relation, c.clientDate, err)
+	}
+	return err
+}
+
+func (c *Client) SendAgitInvestmentRequest(castleID uint8) error {
+	packet := BuildAgitInvestmentRequestPacket(castleID)
+	err := c.Send(packet)
+	if err == nil {
+		glog.Debugf("sent CZ_REQ_AGIT_INVESTMENT opcode=0x%04X castle=%d client_date=%d", ID(packet), castleID, c.clientDate)
+	} else {
+		glog.Warnf("send CZ_REQ_AGIT_INVESTMENT failed opcode=0x%04X castle=%d client_date=%d: %v", ID(packet), castleID, c.clientDate, err)
+	}
+	return err
+}
+
+func (c *Client) SendMoveGuildAgit(castleID uint8) error {
+	packet := BuildMoveGuildAgitPacket(castleID)
+	err := c.Send(packet)
+	if err == nil {
+		glog.Debugf("sent CZ_REQ_MOVE_GUILD_AGIT opcode=0x%04X castle=%d client_date=%d", ID(packet), castleID, c.clientDate)
+	} else {
+		glog.Warnf("send CZ_REQ_MOVE_GUILD_AGIT failed opcode=0x%04X castle=%d client_date=%d: %v", ID(packet), castleID, c.clientDate, err)
 	}
 	return err
 }

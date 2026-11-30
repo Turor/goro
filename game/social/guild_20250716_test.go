@@ -100,3 +100,66 @@ func TestGuildLeaveUnknownCharIDKeepsNamelessMembers(t *testing.T) {
 		t.Fatalf("unknown char id removed a member: %+v", s.Guild.Members)
 	}
 }
+
+func TestGuildCastleNameTable(t *testing.T) {
+	if got := GuildCastleName(1); got != "Kriemhild" {
+		t.Fatalf("castle 1 = %q", got)
+	}
+	if got := GuildCastleName(44); got != "Gloria 5" {
+		t.Fatalf("castle 44 = %q", got)
+	}
+	if got := GuildCastleName(99); got != "Castle 99" {
+		t.Fatalf("unknown castle = %q", got)
+	}
+}
+
+func TestApplyLocalGuildCastlesPreservesInvestmentAndDropsMissing(t *testing.T) {
+	s := &session.Session{Guild: session.Guild{
+		Castles: []session.GuildCastle{
+			{ID: 1, Economy: 10, Defense: 8, HasInvestment: true},
+			{ID: 2, Economy: 1, Defense: 1, HasInvestment: true},
+		},
+	}}
+	ctx := client.Context{Session: s}
+	ApplyLocalGuildCastles(ctx, network.GuildAgitInfo{CastleIDs: []uint8{1, 16}})
+	if len(s.Guild.Castles) != 2 {
+		t.Fatalf("castles = %+v", s.Guild.Castles)
+	}
+	if s.Guild.Castles[0] != (session.GuildCastle{ID: 1, Economy: 10, Defense: 8, HasInvestment: true}) {
+		t.Fatalf("preserved = %+v", s.Guild.Castles[0])
+	}
+	if s.Guild.Castles[1] != (session.GuildCastle{ID: 16}) {
+		t.Fatalf("added = %+v", s.Guild.Castles[1])
+	}
+}
+
+func TestApplyLocalGuildCastleInvestmentUpdatesOrAppends(t *testing.T) {
+	s := &session.Session{Guild: session.Guild{Castles: []session.GuildCastle{{ID: 1}}}}
+	ctx := client.Context{Session: s}
+	ApplyLocalGuildCastleInvestment(ctx, network.AgitInvestment{CastleID: 1, Economy: 32, Defense: 18})
+	if s.Guild.Castles[0] != (session.GuildCastle{ID: 1, Economy: 32, Defense: 18, HasInvestment: true}) {
+		t.Fatalf("updated = %+v", s.Guild.Castles[0])
+	}
+	ApplyLocalGuildCastleInvestment(ctx, network.AgitInvestment{CastleID: 5, Economy: 4, Defense: 7})
+	if len(s.Guild.Castles) != 2 || s.Guild.Castles[1].ID != 5 || !s.Guild.Castles[1].HasInvestment {
+		t.Fatalf("appended = %+v", s.Guild.Castles)
+	}
+}
+
+func TestApplyLocalGuildDetailsPreservesCastlesUnlessGuildChanges(t *testing.T) {
+	s := &session.Session{
+		CharID: 9,
+		Guild: session.Guild{
+			ID:      4,
+			Castles: []session.GuildCastle{{ID: 1, Economy: 3, HasInvestment: true}},
+		},
+	}
+	ApplyLocalGuildDetails(client.Context{Session: s}, network.GuildInfo{GuildID: 4, GuildName: "Same", MasterCharID: 9})
+	if len(s.Guild.Castles) != 1 || s.Guild.Castles[0].ID != 1 || !s.Guild.Castles[0].HasInvestment {
+		t.Fatalf("preserved = %+v", s.Guild.Castles)
+	}
+	ApplyLocalGuildDetails(client.Context{Session: s}, network.GuildInfo{GuildID: 8, GuildName: "Other", MasterCharID: 9})
+	if len(s.Guild.Castles) != 0 {
+		t.Fatalf("cleared on guild change = %+v", s.Guild.Castles)
+	}
+}

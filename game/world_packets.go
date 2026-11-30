@@ -1011,6 +1011,29 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.ui.social.GuildWindow.Refresh(ctx)
 		return nil, false
 	}
+	if agitInfo, ok, err := network.ParseGuildAgitInfo(pkt); err != nil {
+		glog.Errorf("parse guild agit info 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		social.ApplyLocalGuildCastles(ctx, agitInfo)
+		m.ui.social.GuildWindow.Refresh(ctx)
+		if len(agitInfo.CastleIDs) > 0 {
+			m.social().RequestGuildCastleInvestment(ctx, agitInfo.CastleIDs[0])
+		}
+		return nil, false
+	}
+	if investment, ok, err := network.ParseAgitInvestment(pkt); err != nil {
+		glog.Errorf("parse agit investment 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		social.ApplyLocalGuildCastleInvestment(ctx, investment)
+		m.ui.social.GuildWindow.Refresh(ctx)
+		return nil, false
+	}
+	if moveResult, ok, err := network.ParseMoveGuildAgitResult(pkt); err != nil {
+		glog.Errorf("parse move guild agit 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		m.social().HandleMoveGuildAgitResult(moveResult)
+		return nil, false
+	}
 	if partyMember, ok, err := network.ParsePartyMemberJoin(pkt); err != nil {
 		glog.Errorf("parse party member join 0x%04X: %v", pkt.ID, err)
 	} else if ok {

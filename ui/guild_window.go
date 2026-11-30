@@ -74,6 +74,7 @@ type GuildWindow struct {
 	tooltipScroll   float32
 	actions         GameActions
 	memberContext   GuildMemberContextMenu
+	selectedCastle  uint8
 }
 
 type GuildWindowAction struct {
@@ -88,6 +89,8 @@ type GuildWindowAction struct {
 	NoticeSubject      string
 	Notice             string
 	DeleteRelation     *GuildRelationDelete
+	RequestCastleID    uint8
+	TeleportCastleID   uint8
 	MemberAction       *GuildMemberAction
 }
 
@@ -282,6 +285,8 @@ func (a GuildWindowAction) hasAction() bool {
 		a.UpdatePositions ||
 		a.UpdateNotice ||
 		a.DeleteRelation != nil ||
+		a.RequestCastleID != 0 ||
+		a.TeleportCastleID != 0 ||
 		a.MemberAction != nil
 }
 
@@ -1547,6 +1552,8 @@ func (w *GuildWindow) infoTab(ctx Context) widget.Widget {
 		guildInfoRow("Guildsmen", guildMembers(guild.UserNum, guild.MaxUserNum)),
 		guildInfoRow("Avg.lvl of Guildsmen", guildNumber(guild.UserAverageLevel)),
 		guildInfoRow("Territory", guildText(guild.ManageLand)),
+		guildInfoSection("Castles"),
+		w.guildCastleList(guild),
 		guildInfoSection("Tendency"),
 		guildTendencyBox(guild.Honor, guild.Virtue),
 	}
@@ -1690,6 +1697,91 @@ func (w *GuildWindow) guildEmblemBox(ctx Context, version uint32) widget.Widget 
 	}
 	return guildFramedBox(float32(guildEmblemSize), float32(guildEmblemSize), text)
 }
+
+func (w *GuildWindow) guildCastleList(guild session.Guild) widget.Widget {
+	rows := make([]widget.Widget, 0, guildCastleRows)
+	for _, castle := range guild.Castles {
+		if castle.ID == 0 || len(rows) == guildCastleRows {
+			continue
+		}
+		id := castle.ID
+		selected := w.selectedCastle == id
+		rows = append(rows, &guildCastleRowWidget{
+			castle:   castle,
+			selected: selected,
+			onSelect: func() {
+				w.selectedCastle = id
+				w.action.RequestCastleID = id
+			},
+			onTeleport: func() {
+				w.action.TeleportCastleID = id
+			},
+		})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, primitives.Box(rotheme.Text("No castles.")).Height(float32(guildCastleRowH)))
+	}
+	return primitives.Box(rows...).
+		Width(float32(guildCastleW)).
+		Height(float32(guildCastleH)).
+		PaddingXY(float32(guildCastlePadX), float32(guildCastlePadY)).
+		CrossAlign(primitives.CrossAxisStretch).
+		Background(rotheme.Default.Colors.WindowFooter).
+		BorderStyle(1, rotheme.Default.Colors.FooterLine)
+}
+
+type guildCastleRowWidget struct {
+	widget.WidgetBase
+	castle     session.GuildCastle
+	selected   bool
+	hovered    bool
+	onSelect   func()
+	onTeleport func()
+}
+
+func (w *guildCastleRowWidget) Layout(_ widget.Context, constraints geometry.Constraints) geometry.Size {
+	size := constraints.Constrain(geometry.Sz(float32(guildCastleRowW)*rotheme.ContentScale(), float32(guildCastleRowH)*rotheme.ContentScale()))
+	w.SetBounds(geometry.FromPointSize(w.Position(), size))
+	return size
+}
+
+func (w *guildCastleRowWidget) Draw(_ widget.Context, canvas widget.Canvas) {
+	bounds := w.Bounds()
+	if w.selected {
+		canvas.DrawRect(bounds, rotheme.Default.Colors.ButtonHover)
+	} else if w.hovered {
+		canvas.DrawRect(bounds, rotheme.Default.Colors.WindowBody)
+	}
+	label := session.GuildCastleLabel(w.castle)
+	rotheme.DrawText(canvas, trimRunes(label, 28), geometry.NewRect(bounds.Min.X+float32(guildCastleTextX), bounds.Min.Y, bounds.Width()-float32(guildCastleTextW), bounds.Height()), rotheme.Default.Typography.TextSize, rotheme.Default.Colors.Text, false, widget.TextAlignLeft)
+}
+
+func (w *guildCastleRowWidget) Event(ctx widget.Context, e event.Event) bool {
+	mouse, ok := e.(*event.MouseEvent)
+	if !ok {
+		return false
+	}
+	switch mouse.MouseType {
+	case event.MouseEnter, event.MouseMove:
+		w.hovered = true
+		ctx.SetCursor(widget.CursorPointer)
+		return true
+	case event.MouseLeave:
+		w.hovered = false
+		ctx.SetCursor(widget.CursorDefault)
+		return true
+	case event.MousePress:
+		if mouse.Button == event.ButtonRight && w.onTeleport != nil {
+			w.onTeleport()
+		} else if w.onSelect != nil {
+			w.onSelect()
+		}
+		return true
+	}
+	return true
+}
+
+func (w *guildCastleRowWidget) Children() []widget.Widget { return nil }
 
 func (w *GuildWindow) guildRelationList(guild session.Guild, kind uint32) widget.Widget {
 	rows := make([]widget.Widget, 0, guildRelationRows)
@@ -1861,7 +1953,11 @@ func guildWindowSnapshot(s *session.Session) string {
 	for _, relation := range s.Guild.Relations {
 		fmt.Fprintf(&relationSnapshot, "|%d:%d:%s", relation.Relation, relation.GuildID, relation.Name)
 	}
-	return fmt.Sprintf("%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d|%s|%s%s%s%s%s%s",
+	castleSnapshot := strings.Builder{}
+	for _, castle := range s.Guild.Castles {
+		fmt.Fprintf(&castleSnapshot, "|%d:%d:%d:%d", castle.ID, castle.Economy, castle.Defense, boolSnapshot(castle.HasInvestment))
+	}
+	return fmt.Sprintf("%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%d|%d|%s|%s%s%s%s%s%s%s",
 		s.GuildID,
 		s.EmblemVersion,
 		s.GuildName,
@@ -1889,6 +1985,7 @@ func guildWindowSnapshot(s *session.Session) string {
 		skillSnapshot.String(),
 		historySnapshot.String(),
 		relationSnapshot.String(),
+		castleSnapshot.String(),
 	)
 }
 
