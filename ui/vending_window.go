@@ -35,6 +35,8 @@ type VendingWindow struct {
 	mode        int
 	maxItems    int
 	ownerAID    uint32
+	venderID    uint32
+	hasVenderID bool
 	shopName    string
 	leftWindow  Window
 	rightWindow Window
@@ -85,6 +87,8 @@ func (w *VendingWindow) OpenSetup(ctx Context, req network.VendingOpenRequest) {
 		w.maxItems = 1
 	}
 	w.ownerAID = 0
+	w.venderID = 0
+	w.hasVenderID = false
 	w.setupItems = nil
 	w.buyItems = nil
 	w.buyCart = nil
@@ -103,6 +107,8 @@ func (w *VendingWindow) OpenSetup(ctx Context, req network.VendingOpenRequest) {
 func (w *VendingWindow) OpenBuy(ctx Context, list network.VendingItemList) {
 	w.mode = vendingModeBuy
 	w.ownerAID = list.OwnerAID
+	w.venderID = list.VenderID
+	w.hasVenderID = list.HasVenderID
 	w.buyItems = append(w.buyItems[:0], list.Items...)
 	w.buyCart = nil
 	w.setupItems = nil
@@ -116,6 +122,8 @@ func (w *VendingWindow) OpenBuy(ctx Context, list network.VendingItemList) {
 func (w *VendingWindow) ApplyOwnList(ctx Context, list network.VendingItemList) {
 	w.mode = vendingModeOwn
 	w.ownerAID = list.OwnerAID
+	w.venderID = 0
+	w.hasVenderID = false
 	w.ownItems = append(w.ownItems[:0], list.Items...)
 	w.buyItems = nil
 	w.buyCart = nil
@@ -149,6 +157,43 @@ func (w *VendingWindow) ApplySoldItem(ctx Context, sold network.VendingSoldItem)
 		break
 	}
 	w.refresh(ctx)
+}
+
+// OwnItem returns the merchant's own shop entry for a cart index (+2 offset,
+// as sent in 0x0B40 and 0x09E5), so a sale report can name the item before
+// ApplySoldItem drops it.
+func (w *VendingWindow) OwnItem(index uint16) (network.VendingItem, bool) {
+	for _, item := range w.ownItems {
+		if item.Index == index {
+			return item, true
+		}
+	}
+	return network.VendingItem{}, false
+}
+
+// SoldMessage is the chat line for a 0x09E5 sale report.
+func (w *VendingWindow) SoldMessage(ctx Context, sold network.VendingSoldItem) string {
+	// The 0x09E5 zeny field is the whole purchase total, so a multi-line
+	// purchase repeats it; price the line from the shop list instead.
+	item, ok := w.OwnItem(sold.Index)
+	if !ok {
+		return fmt.Sprintf("Sold item #%d x%d.", sold.Index, sold.Amount)
+	}
+	name := vendingItemName(ctx.Resources, item)
+	return fmt.Sprintf("Sold %s x%d for %d zeny.", name, sold.Amount, int64(item.Price)*int64(sold.Amount))
+}
+
+// ApplyOpenAck handles ZC_ACK_OPENSTORE2. A failure leaves no shop open.
+func (w *VendingWindow) ApplyOpenAck(ctx Context, ack network.VendingOpenAck) {
+	if ack.Result == 0 {
+		return
+	}
+	glog.Warnf("vending open rejected result=%d", ack.Result)
+	if w.mode == vendingModeOwn {
+		w.mode = vendingModeNone
+		w.ownItems = nil
+		w.closeBoth(ctx)
+	}
 }
 
 func (w *VendingWindow) Update(ctx Context, itemInfo *ItemWindows) bool {
@@ -820,7 +865,13 @@ func (w *VendingWindow) submitBuy(ctx Context) {
 	for _, item := range w.buyCart {
 		items = append(items, network.VendingPurchaseItem{Index: item.item.Index, Amount: item.amount})
 	}
-	if err := ctx.Network.SendVendingPurchase(w.ownerAID, items); err != nil {
+	send := ctx.Network.SendVendingPurchase
+	if w.hasVenderID {
+		send = func(owner uint32, list []network.VendingPurchaseItem) error {
+			return ctx.Network.SendVendingPurchaseUID(owner, w.venderID, list)
+		}
+	}
+	if err := send(w.ownerAID, items); err != nil {
 		glog.Warnf("vending purchase failed: %v", err)
 		return
 	}
