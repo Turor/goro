@@ -206,6 +206,9 @@ func (m *WorldMode) handleRenewalUIPacket(ctx client.Context, pkt network.Packet
 		return true
 	} else if ok {
 		m.ui.eden.SetResult(ctx, res)
+		if msg := network.EdenResultMessage(res.Result); msg != "" {
+			m.ui.console.AddErrorMessage("%s", msg)
+		}
 		return true
 	}
 	return false
