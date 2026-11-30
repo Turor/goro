@@ -21,10 +21,12 @@ type PlanFile struct {
 	// FillVoids fills every black void between placed zones (holes in a
 	// group, and gaps up to VoidGap cells between joined maps) with
 	// interpolated terrain; VoidGap defaults to 64.
-	FillVoids bool        `yaml:"fill_voids"`
-	VoidGap   int         `yaml:"void_gap"`
-	Entries   []PlanEntry `yaml:"entries"`
-	Focus     []PlanFocus `yaml:"focus"`
+	FillVoids bool `yaml:"fill_voids"`
+	VoidGap   int  `yaml:"void_gap"`
+	// MatchCliffs joins the cliffs on both sides of every crossing (t427u).
+	MatchCliffs bool        `yaml:"match_cliffs"`
+	Entries     []PlanEntry `yaml:"entries"`
+	Focus       []PlanFocus `yaml:"focus"`
 }
 
 // PlanEntry is one requested edit.

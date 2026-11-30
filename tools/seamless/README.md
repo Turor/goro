@@ -86,6 +86,8 @@ the maps (real map names). Types:
 
 Every model a feature adds is in `<out>/decor.json` (map -> model, cell x/y, base height, rotation) for the client RSW edits, and in the viewer as boxes.
 
+Cliff matching (`cliffs.go`, plan option `match_cliffs: true`): at every crossing, the walls that run toward the shared border on both maps are paired and joined. A profile row is read on each side of the seam, at a depth chosen per side from 4 to 36 cells. Walls on a row are the edges between walkable floor and blocked ground, plus the steep ramps inside either. Walls are sorted outward from the entrance on each side and paired in that order, so the nearest pairs with the nearest and the lower tier with the lower. A pair needs the same kind, the same facing and the same rise. The band between the rows is rebuilt as a 1D morph through the paired wall edges and the entrance. Every paired wall's step is then held at the value interpolated between its ends, so it never fades out mid-band. The entrance corridor stays walkable, and the crossing is A*-checked before and after; a seam whose walk gets worse tries the next depth and is put back after 4 tries. The plan report has a per-seam table (`## Cliff matching`) with pairs, continuity and unmatched walls.
+
 Tile painting (`paint.go`): the export paints every new or opened tile with real GND tiles from the maps around it (see the comment at the top of `paint.go`); `paint/summary.json` and one record per painted map give the source map, tile and texture of each tile for the client GND edits.
 
 `plan` writes `plan-report.md`/`.json` (per entry: offset source, anchors,

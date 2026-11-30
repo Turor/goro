@@ -81,8 +81,9 @@ type PlanReport struct {
 	EstCellsTotal  int             `json:"est_cells_total"`
 	Alternatives   []Alternative   `json:"alternatives,omitempty"`
 	// Voids between placed zones before and after the fill patches
-	VoidsBefore *VoidStats `json:"voids_before,omitempty"`
-	VoidsAfter  *VoidStats `json:"voids_after,omitempty"`
+	VoidsBefore *VoidStats   `json:"voids_before,omitempty"`
+	VoidsAfter  *VoidStats   `json:"voids_after,omitempty"`
+	Cliffs      *CliffReport `json:"cliffs,omitempty"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -332,6 +333,13 @@ func runPlan(args []string) error {
 		hw = *after
 		hw.Z = zb
 	}
+	// t427u: join the cliffs on both sides of every crossing
+	var cliffs *CliffReport
+	if p.MatchCliffs {
+		cr := matchCliffs(&hw, zb)
+		cliffs = &cr
+		fmt.Println("cliffs: " + cr.summary())
+	}
 	// re-assert crops over the seam blend, then the models and walls
 	applyCrops(p, res, &hw, false)
 	finishDesigns(p, res, &hw)
@@ -382,7 +390,7 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -555,6 +563,9 @@ func (r PlanReport) markdown() string {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %.0f | %s | %d | %s | %s |\n", e.ID, e.Type, strings.Join(e.Maps, ", "), e.OffsetSource, e.Gap, gg, e.EstCells, strings.Join(regs, "; "), strings.ReplaceAll(st, "|", "/"))
 	}
 	fmt.Fprintf(&b, "\nEstimated cells to edit in total: %d\n\n", r.EstCellsTotal)
+	if r.Cliffs != nil {
+		b.WriteString(r.Cliffs.markdown())
+	}
 	b.WriteString("## Before / after\n\n| metric | before | after |\n|---|---|---|\n")
 	row := func(n string, x, y any) { fmt.Fprintf(&b, "| %s | %v | %v |\n", n, x, y) }
 	row("placed maps", r.Before.Placed, r.After.Placed)
