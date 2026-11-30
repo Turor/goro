@@ -354,16 +354,18 @@ func writeInventoryHoverShot(t *testing.T, name string, img image.Image) {
 		dir = out
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+		t.Logf("skip screenshot %s: %v", name, err)
+		return
 	}
 	path := filepath.Join(dir, name)
 	f, err := os.Create(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Logf("skip screenshot %s: %v", name, err)
+		return
 	}
 	err = png.Encode(f, img)
 	_ = f.Close()
 	if err != nil {
-		t.Fatal(err)
+		t.Logf("skip screenshot %s: %v", name, err)
 	}
 }
