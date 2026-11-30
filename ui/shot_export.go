@@ -104,3 +104,27 @@ func (w *SkillWindow) ShotWidget(ctx Context, assets AssetProvider, actions Game
 
 // ShotSize is the skill window size.
 func (w *SkillWindow) ShotSize() (int, int) { return w.width, w.height }
+
+func StylingWindowOuterSize() (int, int) { return stylingWindowW, stylingWindowH }
+
+// ShotPick picks row index of a Styling Shop tab, as a click would.
+func (w *StylingWindow) ShotPick(ctx Context, tab, row int) {
+	rows := w.rows(tab)
+	if row >= 0 && row < len(rows) {
+		w.toggle(ctx, rows[row])
+	}
+	w.tab = tab
+}
+
+func (w *StylingWindow) ShotWidget(ctx Context) widget.Widget {
+	if w.wantKey != w.previewKey {
+		w.renderPreview(ctx)
+	}
+	return w.widgetTree(ctx)
+}
+
+func StylingTabHairStyle() int { return stylingTabHairStyle }
+
+func StylingTabHairColor() int { return stylingTabHairColor }
+
+func StylingTabHeadgear() int { return stylingTabHeadgear }

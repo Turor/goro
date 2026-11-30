@@ -88,6 +88,8 @@ type Manager struct {
 	titleNamesLoaded         bool
 	attendanceRewards        []AttendanceReward
 	attendanceRewardsLoaded  bool
+	stylingShop              StylingShopInfo
+	stylingShopLoaded        bool
 	worldMapEntries          []WorldMapEntry
 	worldMapEntriesLoaded    bool
 	worldMapAtlases          []WorldMapAtlas
