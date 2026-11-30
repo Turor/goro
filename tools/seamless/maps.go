@@ -1,0 +1,230 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/kivutar/goro/res"
+)
+
+// Archive is a first-wins stack of GRFs (DATA.INI order) plus an optional
+// loose directory that is checked first.
+type Archive struct {
+	loose string
+	grfs  []*res.GRF
+}
+
+func OpenArchive(dataDir, loose string) (*Archive, error) {
+	order, err := readDataINI(filepath.Join(dataDir, "DATA.INI"))
+	if err != nil {
+		return nil, fmt.Errorf("DATA.INI: %w", err)
+	}
+	a := &Archive{loose: loose}
+	for _, name := range order {
+		g, err := res.OpenGRF(filepath.Join(dataDir, name))
+		if err != nil {
+			continue
+		}
+		a.grfs = append(a.grfs, g)
+	}
+	if len(a.grfs) == 0 {
+		return nil, fmt.Errorf("no GRF opened from %s", dataDir)
+	}
+	return a, nil
+}
+
+func (a *Archive) Has(name string) bool {
+	if a.loose != "" {
+		if _, err := os.Stat(filepath.Join(a.loose, name)); err == nil {
+			return true
+		}
+	}
+	for _, g := range a.grfs {
+		if g.Has(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Archive) Read(name string) ([]byte, error) {
+	if a.loose != "" {
+		if b, err := os.ReadFile(filepath.Join(a.loose, name)); err == nil {
+			return b, nil
+		}
+	}
+	for _, g := range a.grfs {
+		if g.Has(name) {
+			return g.ReadFile(name)
+		}
+	}
+	return nil, os.ErrNotExist
+}
+
+func (a *Archive) Close() {
+	for _, g := range a.grfs {
+		g.Close()
+	}
+}
+
+// Rect is an inclusive cell rectangle.
+type Rect struct{ X0, Y0, X1, Y1 int }
+
+func (r Rect) Empty() bool { return r.X1 < r.X0 || r.Y1 < r.Y0 }
+func (r Rect) Add(dx, dy int) Rect {
+	return Rect{r.X0 + dx, r.Y0 + dy, r.X1 + dx, r.Y1 + dy}
+}
+func (r Rect) Intersect(o Rect) Rect {
+	return Rect{max(r.X0, o.X0), max(r.Y0, o.Y0), min(r.X1, o.X1), min(r.Y1, o.Y1)}
+}
+
+// MapInfo is one map's classification and (for overworld maps) its cells.
+type MapInfo struct {
+	Name     string    `json:"name"`
+	Class    string    `json:"class"` // town, field, dungeon, interior, instance, other
+	W        int       `json:"w"`
+	H        int       `json:"h"`
+	HasGAT   bool      `json:"has_gat"`
+	HasRSW   bool      `json:"has_rsw"`
+	HasGND   bool      `json:"has_gnd"`
+	InList   bool      `json:"in_map_list"`
+	Mobs     int       `json:"mobs"`
+	Walkable int       `json:"walkable_cells"`
+	BBox     Rect      `json:"walk_bbox"`
+	Walk     []byte    `json:"-"` // 1 = walkable
+	Height   []float32 `json:"-"` // mean of the 4 corner heights (up is positive)
+	Models   int       `json:"rsw_models"`
+}
+
+func (m *MapInfo) walk(x, y int) bool {
+	return x >= 0 && y >= 0 && x < m.W && y < m.H && m.Walk[y*m.W+x] != 0
+}
+
+func (m *MapInfo) height(x, y int) float32 {
+	if x < 0 || y < 0 || x >= m.W || y >= m.H {
+		return 0
+	}
+	return m.Height[y*m.W+x]
+}
+
+var (
+	reField    = regexp.MustCompile(`(fild\d*|^mjolnir_\d+$|^izlu2dun$|^pay_arche$|^prt_monk$|^nameless_i$|^xmas_fild\d+$)`)
+	reInstance = regexp.MustCompile(`(^\d@|@)`)
+	reVariant  = regexp.MustCompile(`fild\d+[a-z]$`) // prt_fild08a..d: per-player copies of a field
+	reInterior = regexp.MustCompile(`(_in\d*$|_in_\d+|^in_|_cas\d+|castle|church|_ship|_room|house|_inn|^que_|^job_|^job\d|arena|^gld|^guild_|_alde$|^gef_tower$|_jail|^sec_|^turbo_|^force_|^pvp_|^bat_|^evt_|^poring_|^ordeal|_bath|^tha_scene|^gm_)`)
+	reDungeon  = regexp.MustCompile(`(dun\d*|pryd|tower|sewb|maze|cave|tem\d*$|_san\d|sanctu|abyss|^gl_|^glast|^ice_|juperos_|^kh_|thor_v|^lhz_dun|^odin|^anthell|^orcsdun|^treasure|^c_tower|^alde_alch|^ein_dun|^mag_dun|^ra_san|^abbey|^nyd_|^dic_dun|^ecl_tdun|^mosk_dun|^moc_pryd|^iz_dun|^beach_dun|^man_|^spl_|^ama_dun|^gon_dun|^lou_dun|^ayo_dun|^tur_dun|^xmas_dun|^dew_dun|^mal_dun|^bra_dun|^jupe_)`)
+)
+
+// classify decides whether a map is part of the seamless overworld.
+func classify(name string, town bool, overrides map[string]string) string {
+	if c, ok := overrides[name]; ok {
+		return c
+	}
+	switch {
+	case reInstance.MatchString(name):
+		return "instance"
+	case reVariant.MatchString(name):
+		return "variant"
+	case town && !reInterior.MatchString(name):
+		return "town"
+	case reField.MatchString(name) && !reInterior.MatchString(name):
+		return "field"
+	case reInterior.MatchString(name):
+		return "interior"
+	case reDungeon.MatchString(name):
+		return "dungeon"
+	}
+	return "other"
+}
+
+func isOverworld(class string) bool { return class == "town" || class == "field" }
+
+// loadOverrides reads "map class" lines (# comments allowed).
+func loadOverrides(path string) (map[string]string, error) {
+	out := map[string]string{}
+	if path == "" {
+		return out, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range strings.Split(string(raw), "\n") {
+		if i := strings.IndexByte(l, '#'); i >= 0 {
+			l = l[:i]
+		}
+		f := strings.Fields(l)
+		if len(f) >= 2 {
+			out[f[0]] = f[1]
+		}
+	}
+	return out, nil
+}
+
+// LoadMaps classifies every map that appears in a warp or the map list and
+// loads GAT cells for the overworld ones.
+func LoadMaps(a *Archive, h *HercData, overrides map[string]string) (map[string]*MapInfo, error) {
+	names := map[string]bool{}
+	for _, w := range h.Warps {
+		names[w.Src] = true
+		names[w.Dst] = true
+	}
+	for m := range h.Maps {
+		names[m] = true
+	}
+	out := map[string]*MapInfo{}
+	keys := sortedKeys(names)
+	sort.Strings(keys)
+	for _, n := range keys {
+		mi := &MapInfo{Name: n, InList: h.Maps[n], Mobs: h.MobsOn[n]}
+		mi.Class = classify(n, h.Towns[n], overrides)
+		gatName := "data/" + n + ".gat"
+		mi.HasGAT = a.Has(gatName)
+		mi.HasRSW = a.Has("data/" + n + ".rsw")
+		mi.HasGND = a.Has("data/" + n + ".gnd")
+		if isOverworld(mi.Class) && mi.HasGAT {
+			if err := loadCells(a, mi); err != nil {
+				return nil, fmt.Errorf("%s: %w", n, err)
+			}
+		}
+		out[n] = mi
+	}
+	return out, nil
+}
+
+func loadCells(a *Archive, mi *MapInfo) error {
+	raw, err := a.Read("data/" + mi.Name + ".gat")
+	if err != nil {
+		return err
+	}
+	gat, err := res.ParseGAT(raw)
+	if err != nil {
+		return err
+	}
+	mi.W, mi.H = gat.Width, gat.Height
+	mi.Walk = make([]byte, mi.W*mi.H)
+	mi.Height = make([]float32, mi.W*mi.H)
+	mi.BBox = Rect{mi.W, mi.H, -1, -1}
+	for i, c := range gat.Cells {
+		mi.Height[i] = (c.Heights[0] + c.Heights[1] + c.Heights[2] + c.Heights[3]) / 4
+		if c.Type&res.GATTypeWalkable != 0 {
+			mi.Walk[i] = 1
+			mi.Walkable++
+			x, y := i%mi.W, i/mi.W
+			mi.BBox.X0 = min(mi.BBox.X0, x)
+			mi.BBox.Y0 = min(mi.BBox.Y0, y)
+			mi.BBox.X1 = max(mi.BBox.X1, x)
+			mi.BBox.Y1 = max(mi.BBox.Y1, y)
+		}
+	}
+	if raw, err := a.Read("data/" + mi.Name + ".rsw"); err == nil {
+		if rsw, err := res.ParseRSW(raw); err == nil {
+			mi.Models = len(rsw.Models)
+		}
+	}
+	return nil
+}
