@@ -912,7 +912,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.laphine.Update(ctx) {
 		return nil, nil
 	}
-	if m.ui.styling.Update(ctx) {
+	if m.ui.styling.IsOpen() && m.ui.styling.Update(ctx, actors.LocalPlayerVisualCharacter(ctx)) {
 		return nil, nil
 	}
 	if m.ui.eden.Update(ctx) {
