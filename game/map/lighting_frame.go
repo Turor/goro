@@ -21,7 +21,7 @@ type LightStats struct {
 }
 
 // SubmitMapLighting publishes the map sun, the on-screen point-light set, and
-// the directional shadow matrix for this frame. enhanced false keeps
+// the sun shadow cascades for this frame. enhanced false keeps
 // lightmap-only shading.
 func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.RSW, projection scene.Projection, enhanced bool) {
 	if m == nil || screen == nil {
@@ -46,8 +46,9 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 	}
 	m.lightStats = LightStats{MapLights: len(raw), OnScreen: visible, Shaded: len(shaded)}
 	center := [3]float32{float32(projection.PlayerX), float32(projection.PlayerZ), float32(projection.PlayerY)}
-	shadow := render.DirectionalShadowMatrix(center, sun.Direction, 64)
-	screen.SetMapLighting(sun, render.VisibleLights(shaded), viewProj, shadow, enhanced)
+	cascades := render.DirectionalShadowCascades(center, sun.Direction)
+	screen.SetMapLighting(sun, render.VisibleLights(shaded), viewProj, cascades.ViewProj[render.ShadowCascadeCount-1], enhanced)
+	screen.SetShadowCascades(cascades)
 }
 
 // LastLightStats returns the map light set of the last submitted frame.

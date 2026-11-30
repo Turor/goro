@@ -13,16 +13,20 @@ import (
 //	0    sun_dir        xyz downward ray, w enhanced flag
 //	16   sun_color      rgb, w ambient blue
 //	32   screen_tile    framebuffer w/h, tiles x/y
-//	48   shadow rows    4 x vec4
-//	112  shadow_params  x light count, y bias, zw ambient red/green
-//	128  debug          x tile heatmap flag, y lights-per-tile scale
-//	144  lights         MaxPointLights x 2 vec4 (pos+range, color+intensity)
+//	48   shadow rows    ShadowCascadeCount x 4 vec4 (one matrix per cascade)
+//	240  shadow_params  x light count, y bias, zw ambient red/green
+//	256  shadow_cascade xyz texel width per cascade, w cascade count
+//	272  debug          x tile heatmap flag, y lights-per-tile scale
+//	288  lights         MaxPointLights x 2 vec4 (pos+range, color+intensity)
 //
 // Per-tile light lists are not in the uniform: they live in the light tile
 // texture (gpu_light_tiles.go), filled by compute or by the CPU.
 const (
-	lightingDebugOffset  = 128
-	lightingLightsOffset = 144
+	lightingShadowOffset  = 48
+	lightingParamsOffset  = lightingShadowOffset + ShadowCascadeCount*64
+	lightingCascadeOffset = lightingParamsOffset + 16
+	lightingDebugOffset   = lightingCascadeOffset + 16
+	lightingLightsOffset  = lightingDebugOffset + 16
 	// LightingUniformBytes is the size of LightingUniforms. It stays under
 	// 16 KiB, the smallest uniform block OpenGL ES must support.
 	LightingUniformBytes = lightingLightsOffset + MaxPointLights*32
@@ -115,10 +119,12 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 	putF32(buf, 4, sun.Direction[1])
 	putF32(buf, 8, sun.Direction[2])
 	putF32(buf, 12, enabled)
-	putF32(buf, 16, sun.Color[0])
-	putF32(buf, 20, sun.Color[1])
-	putF32(buf, 24, sun.Color[2])
-	putF32(buf, 28, sun.Ambient[2])
+	// Colours are uploaded linear, as Korangar does (components_linear);
+	// the shader sums light in linear space (E2).
+	putF32(buf, 16, srgbToLinear(sun.Color[0]))
+	putF32(buf, 20, srgbToLinear(sun.Color[1]))
+	putF32(buf, 24, srgbToLinear(sun.Color[2]))
+	putF32(buf, 28, srgbToLinear(sun.Ambient[2]))
 	screenW, screenH := float32(width), float32(height)
 	if screenW < 1 {
 		screenW = 1
@@ -131,12 +137,12 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 	putF32(buf, 40, float32(tilesX))
 	putF32(buf, 44, float32(tilesY))
 	for i, value := range shadowVP {
-		putF32(buf, 48+i*4, value)
+		putF32(buf, lightingShadowOffset+i*4, value)
 	}
-	putF32(buf, 112, float32(len(selected)))
-	putF32(buf, 116, ShadowBias)
-	putF32(buf, 120, sun.Ambient[0])
-	putF32(buf, 124, sun.Ambient[1])
+	putF32(buf, lightingParamsOffset, float32(len(selected)))
+	putF32(buf, lightingParamsOffset+4, shadowCascadeBias)
+	putF32(buf, lightingParamsOffset+8, srgbToLinear(sun.Ambient[0]))
+	putF32(buf, lightingParamsOffset+12, srgbToLinear(sun.Ambient[1]))
 	if debug {
 		putF32(buf, lightingDebugOffset, 1)
 	}
@@ -147,9 +153,9 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 		putF32(buf, base+4, light.Position[1])
 		putF32(buf, base+8, light.Position[2])
 		putF32(buf, base+12, light.Range)
-		putF32(buf, base+16, light.Color[0])
-		putF32(buf, base+20, light.Color[1])
-		putF32(buf, base+24, light.Color[2])
+		putF32(buf, base+16, srgbToLinear(light.Color[0]))
+		putF32(buf, base+20, srgbToLinear(light.Color[1]))
+		putF32(buf, base+24, srgbToLinear(light.Color[2]))
 		putF32(buf, base+28, light.Intensity)
 	}
 	busiest := 0
@@ -175,6 +181,32 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 		Enhanced:     enhanced,
 		DebugHeatmap: debug,
 	}}
+}
+
+// putShadowCascades writes the cascade matrices and texel sizes into an
+// encoded lighting uniform and turns the sun shadow on (cascade count).
+func putShadowCascades(buf []byte, c ShadowCascades) {
+	if len(buf) < LightingUniformBytes {
+		return
+	}
+	for i, m := range c.ViewProj {
+		for j, value := range m {
+			putF32(buf, lightingShadowOffset+i*64+j*4, value)
+		}
+		putF32(buf, lightingCascadeOffset+i*4, c.TexelWorld[i])
+	}
+	putF32(buf, lightingCascadeOffset+12, ShadowCascadeCount)
+}
+
+// srgbToLinear decodes one sRGB channel (0-1) to linear light.
+func srgbToLinear(v float32) float32 {
+	if v <= 0 {
+		return 0
+	}
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return float32(math.Pow((float64(v)+0.055)/1.055, 2.4))
 }
 
 func putF32(buf []byte, offset int, value float32) {

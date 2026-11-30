@@ -16,11 +16,9 @@ struct LightingUniforms {
 	sun_dir: vec4<f32>,
 	sun_color: vec4<f32>,
 	screen_tile: vec4<f32>,
-	shadow_row0: vec4<f32>,
-	shadow_row1: vec4<f32>,
-	shadow_row2: vec4<f32>,
-	shadow_row3: vec4<f32>,
+	shadow_rows: array<vec4<f32>, 12>,
 	shadow_params: vec4<f32>,
+	shadow_cascade: vec4<f32>,
 	debug: vec4<f32>,
 	lights: array<vec4<f32>, 128>,
 }

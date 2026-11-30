@@ -90,29 +90,31 @@ type gpuRenderer struct {
 	worldDebugLast         time.Time
 	damageSource           gpucontext.DamageReporter
 
-	fxaaEnabled             bool
-	enhancedEnabled         bool
-	fxaa                    *gpuFXAA
-	textureArrays           bool
-	arrayFrame              bool
-	billboardArrayFrame     bool
-	meshesPacked            bool
-	batchedAsArray          bool
-	framePasses             []Pass
-	worldVertexSlots        [2]dynamicGPUBuffer
-	worldIndexSlots         [2]dynamicGPUBuffer
-	billboardInstanceSlots  [2]dynamicGPUBuffer
-	dynamicUploads          DynamicBufferSet
-	frameSerial             uint64
-	billboardSlot           int
-	triangleSlot            int
-	activeBillboard         *dynamicGPUBuffer
-	billboardStride         uint64
-	modelBGL                *wgpu.BindGroupLayout
-	modelBuf                *wgpu.Buffer
-	modelGroup              *wgpu.BindGroup
-	modelOffset             map[*WorldMesh]uint32
-	lightingBuf             *wgpu.Buffer
+	fxaaEnabled            bool
+	enhancedEnabled        bool
+	fxaa                   *gpuFXAA
+	textureArrays          bool
+	arrayFrame             bool
+	billboardArrayFrame    bool
+	meshesPacked           bool
+	batchedAsArray         bool
+	framePasses            []Pass
+	worldVertexSlots       [2]dynamicGPUBuffer
+	worldIndexSlots        [2]dynamicGPUBuffer
+	billboardInstanceSlots [2]dynamicGPUBuffer
+	dynamicUploads         DynamicBufferSet
+	frameSerial            uint64
+	billboardSlot          int
+	triangleSlot           int
+	activeBillboard        *dynamicGPUBuffer
+	billboardStride        uint64
+	modelBGL               *wgpu.BindGroupLayout
+	modelBuf               *wgpu.Buffer
+	modelGroup             *wgpu.BindGroup
+	modelOffset            map[*WorldMesh]uint32
+	lightingBuf            *wgpu.Buffer
+	// shadowTex, shadowView, shadowUniform and shadowGroup are the cascade
+	// being drawn (useShadowCascade); shadowCascades owns them.
 	shadowTex               *wgpu.Texture
 	shadowView              *wgpu.TextureView
 	shadowColorTex          *wgpu.Texture
@@ -121,6 +123,9 @@ type gpuRenderer struct {
 	shadowBGL               *wgpu.BindGroupLayout
 	shadowLayout            *wgpu.PipelineLayout
 	shadowGroup             *wgpu.BindGroup
+	shadowCascades          [ShadowCascadeCount]shadowCascadeTarget
+	frameCascades           ShadowCascades
+	frameCascadesValid      bool
 	shadowPipeline          *wgpu.RenderPipeline
 	lightTiles              gpuLightTiles
 	shadowPackedPipeline    *wgpu.RenderPipeline
@@ -383,6 +388,8 @@ func (r *gpuRenderer) init(_ *gogpu.Context) error {
 			{Binding: 5, Visibility: wgpu.ShaderStageVertex | wgpu.ShaderStageFragment, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform, MinBindingSize: LightingUniformBytes}},
 			{Binding: 6, Visibility: wgpu.ShaderStageFragment, Texture: &gputypes.TextureBindingLayout{SampleType: gputypes.TextureSampleTypeDepth, ViewDimension: gputypes.TextureViewDimension2D}},
 			lightTilesLayoutEntry(),
+			shadowCascadeLayoutEntry(8),
+			shadowCascadeLayoutEntry(9),
 		},
 	})
 	if err != nil {
@@ -1134,7 +1141,7 @@ func (r *gpuRenderer) bindGroup(layout *wgpu.BindGroupLayout, uniform *wgpu.Buff
 }
 
 func (r *gpuRenderer) bindWorldGroup(uniform *wgpu.Buffer, uniformSize uint64, tex, lightTex *gpuImageTexture, sampler *wgpu.Sampler) (*wgpu.BindGroup, error) {
-	key := bindGroupKey{texture: tex, lightTexture: lightTex, sampler: sampler, layout: r.worldBGL, shadow: r.shadowView, lightTiles: r.lightTiles.view}
+	key := bindGroupKey{texture: tex, lightTexture: lightTex, sampler: sampler, layout: r.worldBGL, shadow: r.shadowCascades[0].view, lightTiles: r.lightTiles.view}
 	if bg := r.bindGroups[key]; bg != nil {
 		return bg, nil
 	}
@@ -1148,8 +1155,10 @@ func (r *gpuRenderer) bindWorldGroup(uniform *wgpu.Buffer, uniformSize uint64, t
 			{Binding: 3, TextureView: lightTex.view},
 			{Binding: 4, Sampler: r.lightmapSampler},
 			{Binding: 5, Buffer: r.lightingBuf, Size: LightingUniformBytes},
-			{Binding: 6, TextureView: r.shadowView},
+			{Binding: 6, TextureView: r.shadowCascades[0].view},
 			{Binding: 7, TextureView: r.lightTiles.view},
+			{Binding: 8, TextureView: r.shadowCascades[1].view},
+			{Binding: 9, TextureView: r.shadowCascades[2].view},
 		},
 	})
 	if err != nil {
