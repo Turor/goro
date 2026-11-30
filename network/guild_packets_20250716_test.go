@@ -115,7 +115,6 @@ func TestParseGuildMembers0B7D(t *testing.T) {
 	}
 }
 
-
 // GUILD_MEMBER_INFO 0x0AA5 (lastLoginTime, no name), 34-byte entries.
 func TestParseGuildMembers0AA5(t *testing.T) {
 	f := &guildFixture{}
