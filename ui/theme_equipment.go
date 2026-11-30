@@ -25,7 +25,7 @@ var (
 	equipmentCenterColH     int
 	equipmentWindowContentH int
 	equipmentWindowHeight   int
-	equipmentLoadoutH       = 20
+	equipmentLoadoutH       = 24
 	equipmentShadowRows     = 2
 )
 

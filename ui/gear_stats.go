@@ -37,12 +37,20 @@ func gearStatsColumnWidth() int {
 }
 
 func gearStatsContentHeight() int {
-	rows := gearStatChromeRows + statsPrimaryRows
-	gaps := rows - 1
-	if gaps < 0 {
-		gaps = 0
+	// Tab buttons are taller than a compact stat row; size that chrome
+	// row to the loadout/button height so the last allocation row is
+	// not clipped.
+	tabH := statsRowH
+	if equipmentLoadoutH > tabH {
+		tabH = equipmentLoadoutH
 	}
-	return int(statsWindowPad*2) + rows*statsRowH + int(float32(gaps)*rotheme.TableGap)
+	rows := gearStatChromeRows + statsPrimaryRows
+	if rows < 1 {
+		rows = 1
+	}
+	gaps := rows - 1
+	bodyRows := rows - 1
+	return int(statsWindowPad*2) + tabH + bodyRows*statsRowH + int(float32(gaps)*rotheme.TableGap)
 }
 
 func gearContentHeight() int {
