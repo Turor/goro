@@ -140,9 +140,10 @@ func TestEnhancedShade(t *testing.T) {
 	for i := range points {
 		points[i] = PointLight{Position: [3]float32{float32(i), 0, 0}, Color: [3]float32{1, 1, 1}, Range: 4, Intensity: float32(i + 1)}
 	}
-	selected := SelectPointLights(points, MaxPointLights)
-	if len(selected) != MaxPointLights {
-		t.Fatalf("selected %d lights, cap %d", len(selected), MaxPointLights)
+	const strongestCap = 8
+	selected := SelectPointLights(points, strongestCap)
+	if len(selected) != strongestCap {
+		t.Fatalf("selected %d lights, cap %d", len(selected), strongestCap)
 	}
 	if !pointLightIn(selected, points[len(points)-1]) || pointLightIn(selected, points[0]) {
 		t.Fatalf("selection kept a weak light or dropped the strongest: %#v", selected)
@@ -163,20 +164,20 @@ func TestEnhancedShade(t *testing.T) {
 	if lightmapOnly[0] <= base[0] {
 		t.Fatalf("lightmap did not contribute: %#v", lightmapOnly)
 	}
-	rawOff := EncodeLightingUniform(sun, points, IdentityViewProjection(), IdentityViewProjection(), 64, 64, false)
-	rawOn := EncodeLightingUniform(sun, points, IdentityViewProjection(), IdentityViewProjection(), 64, 64, true)
+	rawOff := EncodeLightingUniform(sun, points, IdentityViewProjection(), IdentityViewProjection(), 1024, 1024, false, false)
+	rawOn := EncodeLightingUniform(sun, points, IdentityViewProjection(), IdentityViewProjection(), 1024, 1024, true, false)
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOff[12:16])) != 0 {
 		t.Fatal("enhanced off still sets the sun enable flag")
 	}
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[12:16])) != 1 {
 		t.Fatal("enhanced on does not set the sun enable flag")
 	}
-	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[112:116])) != float32(MaxPointLights) {
+	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[112:116])) != float32(len(points)) {
 		t.Fatal("uniform light count exceeds or misses the cap")
 	}
 	encodedTiles := AssignTileLights(SelectPointLights(points, MaxPointLights), IdentityViewProjection(), LightTileCount, LightTileCount)
-	if binary.LittleEndian.Uint32(rawOn[384:388]) != uint32(len(encodedTiles[0])) {
-		t.Fatalf("uniform tile 0 count %d does not match AssignTileLights %d", binary.LittleEndian.Uint32(rawOn[384:388]), len(encodedTiles[0]))
+	if uniformTileCount(rawOn, 0) != uint32(len(encodedTiles[0])) {
+		t.Fatalf("uniform tile 0 count %d does not match AssignTileLights %d", uniformTileCount(rawOn, 0), len(encodedTiles[0]))
 	}
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[28:32])) != sun.Ambient[2] {
 		t.Fatal("ambient blue is not packed in sun_color.w")
@@ -290,7 +291,7 @@ func TestEnhancedLightShader(t *testing.T) {
 }
 
 func TestTileRowMatchesShader(t *testing.T) {
-	const screen = float32(64)
+	const screen = float32(LightTileCount * LightTilePixels)
 	bottom := PointLight{Position: [3]float32{0, -1, 0}, Color: [3]float32{1, 1, 1}, Range: 0.05, Intensity: 1}
 	if !strings.Contains(lightingShaderWGSL, "pixel.y / screen.y * tiles.y") {
 		t.Fatal("shader tile row does not read framebuffer y from the top")
@@ -310,7 +311,7 @@ func TestTileRowMatchesShader(t *testing.T) {
 	if tileRowHas(tiles, 0) {
 		t.Fatal("light at NDC y=-1 was assigned to the top tile row")
 	}
-	raw := EncodeLightingUniform(SunLight{}, []PointLight{bottom}, IdentityViewProjection(), IdentityViewProjection(), int(screen), int(screen), true)
+	raw := EncodeLightingUniform(SunLight{}, []PointLight{bottom}, IdentityViewProjection(), IdentityViewProjection(), int(screen), int(screen), true, false)
 	tile := row*LightTileCount + col
 	if uniformTileCount(raw, tile) == 0 {
 		t.Fatalf("uniform tile %d (row %d) does not carry the bottom light", tile, row)
@@ -329,11 +330,6 @@ func tileRowHas(tiles [][]int, row int) bool {
 		}
 	}
 	return false
-}
-
-func uniformTileCount(buf []byte, tile int) uint32 {
-	offset := 384 + (tile/4)*16 + (tile%4)*4
-	return binary.LittleEndian.Uint32(buf[offset : offset+4])
 }
 
 func fillSubmissionFrame(screen *Frame, red, blue *Image, triX float32) {

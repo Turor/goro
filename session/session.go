@@ -28,6 +28,7 @@ type Session struct {
 	LessEffects          bool
 	NoEffects            bool
 	FogEnabled           bool
+	LightDebug           bool
 	SimpleAura           bool
 	HomunculusCustomAI   bool
 	HomunculusAggressive bool

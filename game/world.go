@@ -1458,6 +1458,7 @@ func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
 	if ctx.Runtime != nil {
 		enhanced = ctx.Runtime.EnhancedLighting()
 	}
+	screen.SetLightDebug(ctx.Session != nil && ctx.Session.LightDebug)
 	m.mapScene.SubmitMapLighting(screen, ctx.World.GND, ctx.World.RSW, projection, enhanced)
 	vertexFog := scene.SceneFog{}
 
@@ -1513,6 +1514,9 @@ func (m *WorldMode) DrawOverlay(ctx client.Context, screen *render.Frame) {
 	width, height := screen.Bounds().Dx(), screen.Bounds().Dy()
 	now := time.Now()
 	projection := m.sceneProjection(ctx, width, height, now)
+	if ctx.Session != nil && ctx.Session.LightDebug {
+		m.mapScene.DrawLightDebug(screen, projection)
+	}
 	m.mapFade.Draw(screen, now)
 	if !ctx.Config.Render.NoUI {
 		m.drawUIDragGhosts(screen, ctx)

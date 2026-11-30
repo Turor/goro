@@ -508,6 +508,18 @@ func (c *ChatConsole) submitCommand(ctx client.Context, text string) bool {
 	case "/mineffect":
 		c.submitLessEffects(ctx)
 		return true
+	case "/lightdebug":
+		if ctx.Session == nil {
+			c.AddErrorMessage("lightdebug failed: no session")
+			return true
+		}
+		ctx.Session.LightDebug = !ctx.Session.LightDebug
+		if ctx.Session.LightDebug {
+			c.AddSystemMessage("Light debug: On")
+		} else {
+			c.AddSystemMessage("Light debug: Off")
+		}
+		return true
 	case "/fog", "/aura", "/effect":
 		c.submitVisualSetting(ctx, command)
 		return true

@@ -3,9 +3,10 @@ package render
 import "math"
 
 const (
-	// MaxPointLights is the strongest point-light set enhanced shading keeps.
-	MaxPointLights = 8
-	// LightTileCount is the screen-space tile grid along each axis.
+	// MaxPointLights is how many on-screen point lights one frame uploads.
+	MaxPointLights = 64
+	// LightTileCount is the default tile grid along each axis when no
+	// framebuffer size is known. Frames use LightTileGrid.
 	LightTileCount = 16
 	// MaxLightsPerTile is how many lights one tile's shade loop may see.
 	MaxLightsPerTile = 8
@@ -116,12 +117,11 @@ func AssignTileLights(lights []PointLight, viewProj [16]float32, tilesX, tilesY 
 		if !ok {
 			continue
 		}
-		radius := float32(0)
-		if clipW > 0.0001 {
-			radius = light.Range / clipW
-		}
-		minX, maxX, okX := ndcSpanTiles(ndcX, radius, tilesX, false)
-		minY, maxY, okY := ndcSpanTiles(ndcY, radius, tilesY, true)
+		radiusX, radiusY := lightClipRadius(viewProj, light.Range)
+		radiusX /= clipW
+		radiusY /= clipW
+		minX, maxX, okX := ndcSpanTiles(ndcX, radiusX, tilesX, false)
+		minY, maxY, okY := ndcSpanTiles(ndcY, radiusY, tilesY, true)
 		if !okX || !okY {
 			continue
 		}

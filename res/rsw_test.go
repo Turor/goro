@@ -54,9 +54,9 @@ func TestParseRSW(t *testing.T) {
 	writeI32(&buf, 2)
 	writeFixedRSWString(&buf, "light-a", 80)
 	writeVector3(&buf, 15, 25, 35)
-	writeI32(&buf, 300)
-	writeI32(&buf, 64)
-	writeI32(&buf, -1)
+	writeF32(&buf, 1.5)
+	writeF32(&buf, 0.25)
+	writeF32(&buf, -1)
 	writeF32(&buf, 12.5)
 
 	writeI32(&buf, 3)
@@ -97,7 +97,8 @@ func TestParseRSW(t *testing.T) {
 	if len(rsw.Models) != 1 || rsw.Models[0].Filename != "building.rsm" || rsw.Models[0].Position.X != 2 || rsw.Models[0].Position.Y != -4 || rsw.Models[0].Scale.Z != 3 {
 		t.Fatalf("unexpected models: %+v", rsw.Models)
 	}
-	if len(rsw.Lights) != 1 || rsw.Lights[0].Position.Y != -5 || rsw.Lights[0].Color.R != 255 || rsw.Lights[0].Color.B != 0 {
+	if len(rsw.Lights) != 1 || rsw.Lights[0].Position.Y != -5 || rsw.Lights[0].Color.R != 255 || rsw.Lights[0].Color.G != 64 || rsw.Lights[0].Color.B != 0 ||
+		rsw.Lights[0].ColorF != [3]float32{1, 0.25, 0} || rsw.Lights[0].Range != 12.5 {
 		t.Fatalf("unexpected lights: %+v", rsw.Lights)
 	}
 	if len(rsw.Sounds) != 1 || rsw.Sounds[0].File != "amb.wav" || rsw.Sounds[0].Position.Y != -2 || rsw.Sounds[0].Cycle != 3.5 {

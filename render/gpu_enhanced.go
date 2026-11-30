@@ -3,6 +3,7 @@ package render
 import (
 	_ "embed"
 	"encoding/binary"
+	"time"
 
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
@@ -528,7 +529,9 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 	var points []PointLight
 	vp := IdentityViewProjection()
 	shadow := IdentityViewProjection()
+	start := time.Now()
 	enhanced := r.enhancedEnabled && screen != nil && screen.enhancedLight
+	debug := screen != nil && screen.lightDebug
 	if screen != nil {
 		sun = screen.sunLight
 		points = screen.pointLights
@@ -539,9 +542,16 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 			vp = screen.camera.ViewProjection
 		}
 	}
-	if err := r.queue.WriteBuffer(r.lightingBuf, 0, EncodeLightingUniform(sun, points, vp, shadow, width, height, enhanced)); err != nil {
+	lightRaw, stats := encodeLightingUniform(sun, points, vp, shadow, width, height, enhanced, debug)
+	if err := r.queue.WriteBuffer(r.lightingBuf, 0, lightRaw); err != nil {
 		return err
 	}
+	stats.UploadTime = time.Since(start)
+	updateLightingStats(func(s *LightingStats) {
+		seq := s.FrameSequence + 1
+		*s = stats
+		s.FrameSequence = seq
+	})
 	if r.shadowUniform == nil {
 		return nil
 	}
@@ -608,13 +618,24 @@ func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Fr
 }
 
 func (r *gpuRenderer) drawWorldScene(enc *wgpu.CommandEncoder, screen *Frame, worldTarget *wgpu.TextureView, clear gputypes.Color, meshBatches []worldMeshBatch, world worldFrame, worldVertexBuf, worldIndexBuf *wgpu.Buffer, ssaoActive bool) error {
-	if _, ok := PassByName(r.framePasses, "directional-shadow"); ok {
+	shadowStart := time.Now()
+	_, shadowPass := PassByName(r.framePasses, "directional-shadow")
+	if shadowPass {
 		if err := r.drawDirectionalShadow(enc, screen); err != nil {
 			return err
 		}
 	} else {
 		r.releaseShadowSpriteGroups()
 	}
+	worldStart := time.Now()
+	defer func() {
+		shadowTime, worldTime := worldStart.Sub(shadowStart), time.Since(worldStart)
+		updateLightingStats(func(s *LightingStats) {
+			s.ShadowPass = shadowPass
+			s.ShadowTime = shadowTime
+			s.WorldTime = worldTime
+		})
+	}()
 	splitAO := ssaoActive && r.sampleCount == 1
 	if _, ok := PassByName(r.framePasses, "ssao-estimate"); ok && r.sampleCount != 1 {
 		splitAO = false
