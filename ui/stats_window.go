@@ -275,6 +275,8 @@ func (w *StatsWindow) traitRowsWidget(ctx Context) widget.Widget {
 					Height(float32(statsRowH)).
 					Background(rotheme.Default.Colors.ButtonHover),
 				statsTextCell(formatStatValue(row.value, row.bonus), statsDerivedValueWidth, rotheme.Default.Colors.Text),
+				statsTextCell(fmt.Sprintf("%d", statCost(row)), statsPrimaryCostWidth, rotheme.Default.Colors.MutedText),
+				primitives.Expanded(primitives.Box()),
 				rotheme.IconButtonDisabled(rotheme.IconButtonPlus, !canIncreaseStat(ctx.Session, row), func() {
 					w.requestStatIncrease(ctx, row)
 				}),
@@ -474,7 +476,11 @@ func displayASPD(raw int) int {
 	if raw <= 0 {
 		return 0
 	}
-	return raw / 4
+	const amotionCap = 2000 // theme:ok ASPD amotion cap
+	if raw > amotionCap {
+		raw = amotionCap
+	}
+	return (amotionCap - raw) / 10 // theme:ok ASPD display formula
 }
 
 func (w *StatsWindow) ApplyStatusChangeAck(ctx Context, ack network.StatusChangeAck) {

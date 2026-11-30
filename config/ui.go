@@ -58,6 +58,7 @@ type UISettings struct {
 	BasicInfoPosition        WindowPosition
 	MinimapPosition          WindowPosition
 	CameraZoom               float64
+	EquipLoadoutsJSON        string
 }
 
 // An unset position keeps the window's automatic placement.
@@ -162,6 +163,9 @@ func (s *UISettings) positionFields() map[string]*WindowPosition {
 
 func (s *UISettings) apply(key, value string) error {
 	switch key {
+	case "equiploadouts":
+		s.EquipLoadoutsJSON = value
+		return nil
 	case "camerazoom":
 		zoom, err := strconv.ParseFloat(value, 64)
 		if err != nil || zoom < 0 || math.IsNaN(zoom) || math.IsInf(zoom, 0) {
@@ -223,9 +227,10 @@ func (cfg Config) SaveUISettings(settings UISettings) (string, error) {
 		return "", fmt.Errorf("camera_zoom must be finite and non-negative")
 	}
 	values := map[string]string{
-		"shortcut_rows": strconv.Itoa(settings.ShortcutRows),
-		"companion_tab": strconv.Itoa(settings.CompanionTab),
-		"camera_zoom":   strconv.FormatFloat(settings.CameraZoom, 'f', -1, 64),
+		"shortcut_rows":  strconv.Itoa(settings.ShortcutRows),
+		"companion_tab":  strconv.Itoa(settings.CompanionTab),
+		"camera_zoom":    strconv.FormatFloat(settings.CameraZoom, 'f', -1, 64),
+		"equip_loadouts": settings.EquipLoadoutsJSON,
 	}
 	for key, value := range settings.boolFields() {
 		values[key] = formatINIValueBool(*value)
