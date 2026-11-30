@@ -276,7 +276,7 @@ func TestEnhancedLightShader(t *testing.T) {
 	wantWorld := "enhanced_light(color.rgb, n, input.world_pos, input.clip.xy, true)"
 	// Sprites go through billboard_light: the default model is the
 	// unshadowed enhanced_light, the Korangar one is sprite_light.
-	wantSprite := "billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy)"
+	wantSprite := "billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy, input.feet)"
 	if !strings.Contains(lightingShaderWGSL, "return enhanced_light(base, normal, world_pos, pixel, false);") {
 		t.Fatal("default sprite lighting receives billboard shadows")
 	}

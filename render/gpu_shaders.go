@@ -378,10 +378,37 @@ fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel:
 	return lit_color(base, max(lit, floor_light), points);
 }
 
+// sprite_lightmap_glow is the lamp colour the GND lightmap bakes under a
+// sprite's feet. light_tex holds one texel per GND cell (the cell's mean
+// lightmap colour); a manual bilinear blend between cell centres keeps the
+// glow smooth as the actor walks. It only adds colour: baked shadows never
+// darken a sprite. Without a glow map light_tex is the black 1x1 neutral.
+fn sprite_lightmap_glow(feet: vec3<f32>) -> vec3<f32> {
+	if (lighting.debug.y <= 0.0) {
+		return vec3<f32>(0.0);
+	}
+	let size = vec2<i32>(textureDimensions(light_tex));
+	if (size.x < 2 || size.y < 2) {
+		return vec3<f32>(0.0);
+	}
+	let p = feet.xz * 0.5 - vec2<f32>(0.5);
+	let cell = floor(p);
+	let f = clamp(p - cell, vec2<f32>(0.0), vec2<f32>(1.0));
+	let last = size - vec2<i32>(1);
+	let c0 = clamp(vec2<i32>(cell), vec2<i32>(0), last);
+	let c1 = clamp(vec2<i32>(cell) + vec2<i32>(1), vec2<i32>(0), last);
+	let a = textureLoad(light_tex, vec2<i32>(c0.x, c0.y), 0).rgb;
+	let b = textureLoad(light_tex, vec2<i32>(c1.x, c0.y), 0).rgb;
+	let c = textureLoad(light_tex, vec2<i32>(c0.x, c1.y), 0).rgb;
+	let d = textureLoad(light_tex, vec2<i32>(c1.x, c1.y), 0).rgb;
+	let glow = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+	return lighting.debug.y * clamp(glow, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 // billboard_light picks the sprite lighting model.
-fn billboard_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, sprite_normal: vec3<f32>, sprite_pos: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+fn billboard_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, sprite_normal: vec3<f32>, sprite_pos: vec3<f32>, pixel: vec2<f32>, feet: vec3<f32>) -> vec3<f32> {
 	if (lighting.debug.z > 0.5) {
-		return sprite_light(base, sprite_normal, sprite_pos, pixel);
+		return sprite_light(base, sprite_normal, sprite_pos, pixel) + sprite_lightmap_glow(feet);
 	}
 	return enhanced_light(base, normal, world_pos, pixel, false);
 }
@@ -575,6 +602,7 @@ struct VertexOutput {
 	@location(5) normal: vec3<f32>,
 	@location(6) sprite_pos: vec3<f32>,
 	@location(7) sprite_normal: vec3<f32>,
+	@location(8) feet: vec3<f32>,
 }
 
 fn billboard_vertex(input: VertexInput, depth_only: bool) -> VertexOutput {
@@ -604,6 +632,7 @@ fn billboard_vertex(input: VertexInput, depth_only: bool) -> VertexOutput {
 	out.normal = cross(input.right_axis, input.up_axis);
 	out.sprite_pos = depth_pos;
 	out.sprite_normal = sprite_cylinder_normal(input.local[0]);
+	out.feet = input.center;
 	return out;
 }
 
@@ -621,7 +650,7 @@ fn vs_depth_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 	var color = textureSample(tex, tex_sampler, input.uv) * input.color;
 	if (lighting.sun_dir.w != 0.0) {
-		color = vec4<f32>(billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy), color.a);
+		color = vec4<f32>(billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy, input.feet), color.a);
 	}
 	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {
@@ -679,6 +708,7 @@ struct VertexOutput {
 	@location(6) layer_uv: vec4<f32>,
 	@location(7) sprite_pos: vec3<f32>,
 	@location(8) sprite_normal: vec3<f32>,
+	@location(9) feet: vec3<f32>,
 }
 
 @vertex
@@ -705,6 +735,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 	out.normal = cross(input.right_axis, input.up_axis);
 	out.sprite_pos = depth_pos;
 	out.sprite_normal = sprite_cylinder_normal(input.local[0]);
+	out.feet = input.center;
 	out.layer_uv = input.layer_uv;
 	return out;
 }
@@ -714,7 +745,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 	let uv = input.uv * max(input.layer_uv.yz, vec2<f32>(0.000001));
 	var color = textureSample(tex, tex_sampler, uv, i32(input.layer_uv.x)) * input.color;
 	if (lighting.sun_dir.w != 0.0) {
-		color = vec4<f32>(billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy), color.a);
+		color = vec4<f32>(billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy, input.feet), color.a);
 	}
 	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {

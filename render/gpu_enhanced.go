@@ -469,6 +469,7 @@ func (r *gpuRenderer) prepareFrameResources(screen *Frame, world worldFrame, wid
 	if screen != nil {
 		commands = screen.worldBillboards
 	}
+	r.billboardGlow = billboardGlowMap(screen)
 	return r.prepareWorldBillboards(commands)
 }
 
