@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"math"
 	"strings"
 	"testing"
 
+	"github.com/gogpu/ui/geometry"
+	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/db"
 	"github.com/kivutar/goro/input"
 	"github.com/kivutar/goro/network"
@@ -276,4 +279,130 @@ func TestGearWindowHeightFitsPaperdollAndCompositeBand(t *testing.T) {
 	if height != want {
 		t.Fatalf("gear height = %d, want tight content height %d", height, want)
 	}
+}
+
+func TestGearWindowSectionGapsFollowTheBand(t *testing.T) {
+	ctx := Context{Session: &session.Session{}, ScreenW: 1280, ScreenH: 720}
+	window := &EquipmentWindow{}
+	window.Toggle(ctx)
+
+	setsBottom, compositeTop, lastRowBottom, footerTop, treeH := gearSectionGapLayout(t, ctx, window)
+	if math.Abs(float64(treeH-float32(mustGearHeight()))) > 1 {
+		t.Fatalf("laid-out gear height = %.1f, want the content-fit size %d", treeH, mustGearHeight())
+	}
+	gapAbove := compositeTop - setsBottom
+	if math.Abs(float64(gapAbove-float32(equipmentWindowPad))) > 1 {
+		t.Fatalf("gap from Sets to Composite = %.1f, want one section gap %d", gapAbove, equipmentWindowPad)
+	}
+	gapBelow := footerTop - lastRowBottom
+	if math.Abs(float64(gapBelow-statsWindowPad)) > 1.5 {
+		t.Fatalf("gap from last composite row to the footer = %.1f, want the band's bottom padding %.0f", gapBelow, statsWindowPad)
+	}
+
+	window.showStatTab(gearStatTabTrait)
+	_, compositeTop, _, _, _ = gearSectionGapLayout(t, ctx, window)
+	tree := layoutGearTree(t, ctx, window)
+	var crtBottom float32
+	var foundCRT bool
+	walkAbs(tree, geometry.Point{}, func(current widget.Widget, abs geometry.Rect) {
+		text, ok := current.(interface{ Content() string })
+		if !ok || text.Content() != "CRT" {
+			return
+		}
+		crtBottom = abs.Max.Y
+		foundCRT = true
+	})
+	if !foundCRT {
+		t.Fatal("4th-tab CRT row was not in the tree")
+	}
+	if crtBottom > compositeTop+1 {
+		t.Fatalf("4th-tab CRT row bottom %.1f is clipped by the Composite band at %.1f", crtBottom, compositeTop)
+	}
+}
+
+func mustGearHeight() int {
+	_, h := gearWindowSize()
+	return h
+}
+
+func layoutGearTree(t *testing.T, ctx Context, window *EquipmentWindow) widget.Widget {
+	t.Helper()
+	tree := window.widgetTree(ctx, nil, nil)
+	w, h := gearWindowSize()
+	tree.Layout(widget.NewContext(), geometry.Tight(geometry.Sz(float32(w), float32(h))))
+	return tree
+}
+
+func widgetBounds(w widget.Widget) (geometry.Rect, bool) {
+	b, ok := w.(interface{ Bounds() geometry.Rect })
+	if !ok {
+		return geometry.Rect{}, false
+	}
+	return b.Bounds(), true
+}
+
+func walkAbs(root widget.Widget, origin geometry.Point, fn func(widget.Widget, geometry.Rect)) {
+	var walk func(widget.Widget, geometry.Point)
+	walk = func(current widget.Widget, origin geometry.Point) {
+		if current == nil {
+			return
+		}
+		b, ok := widgetBounds(current)
+		if !ok {
+			for _, child := range current.Children() {
+				walk(child, origin)
+			}
+			return
+		}
+		abs := geometry.NewRect(origin.X+b.Min.X, origin.Y+b.Min.Y, b.Width(), b.Height())
+		fn(current, abs)
+		childOrigin := geometry.Pt(origin.X+b.Min.X, origin.Y+b.Min.Y)
+		for _, child := range current.Children() {
+			walk(child, childOrigin)
+		}
+	}
+	walk(root, origin)
+}
+
+func gearSectionGapLayout(t *testing.T, ctx Context, window *EquipmentWindow) (setsBottom, compositeTop, lastRowBottom, footerTop, treeH float32) {
+	t.Helper()
+	tree := layoutGearTree(t, ctx, window)
+	if b, ok := widgetBounds(tree); ok {
+		treeH = b.Height()
+	}
+	var foundComposite bool
+	walkAbs(tree, geometry.Point{}, func(current widget.Widget, abs geometry.Rect) {
+		text, ok := current.(interface{ Content() string })
+		if !ok || text.Content() != "Composite" {
+			return
+		}
+		compositeTop = abs.Min.Y
+		foundComposite = true
+	})
+	var foundLast bool
+	walkAbs(tree, geometry.Point{}, func(current widget.Widget, abs geometry.Rect) {
+		if math.Abs(float64(abs.Height()-float32(statsRowH))) > 1 {
+			return
+		}
+		if abs.Min.Y >= compositeTop-1 && abs.Max.Y > lastRowBottom {
+			lastRowBottom = abs.Max.Y
+			foundLast = true
+		}
+	})
+	var foundSets bool
+	walkAbs(tree, geometry.Point{}, func(current widget.Widget, abs geometry.Rect) {
+		if math.Abs(float64(abs.Height()-float32(equipmentLoadoutH))) > 1 {
+			return
+		}
+		if abs.Max.Y <= compositeTop+1 && abs.Max.Y >= setsBottom {
+			setsBottom = abs.Max.Y
+			foundSets = true
+		}
+	})
+	if !foundSets || !foundComposite || !foundLast {
+		t.Fatalf("missing laid-out widgets: sets=%t composite=%t last=%t", foundSets, foundComposite, foundLast)
+	}
+	_, height := gearWindowSize()
+	footerTop = float32(height - ROWindowFooterHeight)
+	return setsBottom, compositeTop, lastRowBottom, footerTop, treeH
 }

@@ -42,7 +42,9 @@ func equipmentSlotStripHeight() int {
 }
 
 func equipmentPaperdollColumnHeight(includeLoadout bool) int {
-	height := equipmentCenterColH + equipmentSlotStripHeight() + equipmentWindowPad*2
+	// Top padding only: the section gap below Sets is owned by gearWindowSize,
+	// not by a second pad on this column.
+	height := equipmentWindowPad + equipmentCenterColH + equipmentSlotStripHeight()
 	if includeLoadout {
 		height += equipmentLoadoutH
 	}

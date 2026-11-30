@@ -111,7 +111,9 @@ func gearCompositeBandHeight() int {
 	if gaps < 0 {
 		gaps = 0
 	}
-	return int(statsWindowPad*2) + rows*statsRowH + int(float32(gaps)*rotheme.TableGap)
+	// Bottom padding only: the section gap above the band is counted in
+	// gearWindowSize, not again here.
+	return int(statsWindowPad) + rows*statsRowH + int(float32(gaps)*rotheme.TableGap)
 }
 
 func gearCompositeDataRows() int {
@@ -156,7 +158,7 @@ func gearCompositeBand(stats session.Stats) widget.Widget {
 		cols = 1
 	}
 	children := make([]widget.Widget, 0, 1+gearCompositeDataRows())
-	children = append(children, rotheme.Label("Composite"))
+	children = append(children, primitives.Box(rotheme.Label("Composite")).Height(float32(statsRowH)))
 	for start := 0; start < len(all); start += cols {
 		end := start + cols
 		if end > len(all) {
@@ -164,7 +166,11 @@ func gearCompositeBand(stats session.Stats) widget.Widget {
 		}
 		children = append(children, gearCompositeRow(all[start:end], cols))
 	}
-	return primitives.Box(children...).Gap(rotheme.TableGap).Padding(statsWindowPad)
+	return primitives.Box(children...).
+		Gap(rotheme.TableGap).
+		PaddingLeft(statsWindowPad).
+		PaddingRight(statsWindowPad).
+		PaddingBottom(statsWindowPad)
 }
 
 func gearCompositeRow(stats []gearCompositeStat, cols int) widget.Widget {

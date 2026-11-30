@@ -225,7 +225,9 @@ func (w *EquipmentWindow) widgetTree(ctx Context, itemInfo *ItemWindows, cart *C
 						w.loadoutBar(ctx),
 					).
 						Width(float32(equipmentWindowWidth)).
-						Padding(float32(equipmentWindowPad)).
+						PaddingLeft(float32(equipmentWindowPad)).
+						PaddingRight(float32(equipmentWindowPad)).
+						PaddingTop(float32(equipmentWindowPad)).
 						Gap(0),
 					gearStatsColumn(ctx, w.statTab, w.showStatTab),
 				).
