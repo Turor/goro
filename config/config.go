@@ -221,6 +221,7 @@ type RenderConfig struct {
 	SSAO               bool
 	FXAA               bool
 	EnhancedLighting   bool
+	KorangarLighting   bool
 	VSync              bool
 	MaxFPS             int
 	FPS                bool
@@ -317,6 +318,7 @@ type UserSettings struct {
 	SSAO             bool
 	FXAA             bool
 	EnhancedLighting bool
+	KorangarLighting bool
 	BGMVolume        float64
 	SFXVolume        float64
 	NoShift          bool
@@ -394,6 +396,7 @@ func (cfg Config) SaveUserSettings(settings UserSettings) (string, error) {
 			"ssao":              formatINIValueBool(settings.SSAO),
 			"fxaa":              formatINIValueBool(settings.FXAA),
 			"enhanced_lighting": formatINIValueBool(settings.EnhancedLighting),
+			"korangar_lighting": formatINIValueBool(settings.KorangarLighting),
 			"vsync":             formatINIValueBool(settings.VSync),
 			"max_fps":           strconv.Itoa(settings.MaxFPS),
 			"fps":               formatINIValueBool(settings.FPS),
@@ -619,6 +622,7 @@ func parseCLI(cfg *Config, args []string) error {
 	fs.BoolVar(&cfg.Render.SSAO, "ssao", cfg.Render.SSAO, "enable subtle ambient occlusion for terrain and models")
 	fs.BoolVar(&cfg.Render.FXAA, "fxaa", cfg.Render.FXAA, "enable FXAA on the resolved world color")
 	fs.BoolVar(&cfg.Render.EnhancedLighting, "enhanced-lighting", cfg.Render.EnhancedLighting, "shade the world from the map sun, tiled point lights, and a directional shadow")
+	fs.BoolVar(&cfg.Render.KorangarLighting, "korangar-lighting", cfg.Render.KorangarLighting, "with enhanced lighting, light the world only on the GPU as Korangar does (no baked CPU shading)")
 	fs.BoolVar(&cfg.Render.Bloom, "bloom", cfg.Render.Bloom, "enable subtle bloom for bright world pixels")
 	fs.BoolVar(&cfg.Render.MSAA, "msaa", cfg.Render.MSAA, "enable 4x multisample anti-aliasing for the world")
 	fs.BoolVar(&cfg.Render.SmoothSprites, "smooth-sprites", cfg.Render.SmoothSprites, "smooth world sprites (false uses nearest-neighbor filtering)")
@@ -800,6 +804,8 @@ func applyConfigValue(cfg *Config, section, key, value string) error {
 		return setBool(value, &cfg.Render.FXAA)
 	case "render.enhancedlighting":
 		return setBool(value, &cfg.Render.EnhancedLighting)
+	case "render.korangarlighting":
+		return setBool(value, &cfg.Render.KorangarLighting)
 	case "render.bloom":
 		return setBool(value, &cfg.Render.Bloom)
 	case "render.msaa":

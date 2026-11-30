@@ -18,6 +18,7 @@ type runtimeSettings struct {
 	ssao             atomic.Bool
 	fxaa             atomic.Bool
 	enhancedLighting atomic.Bool
+	korangarLighting atomic.Bool
 }
 
 func newRuntimeSettings(cfg config.Config) *runtimeSettings {
@@ -33,6 +34,7 @@ func newRuntimeSettings(cfg config.Config) *runtimeSettings {
 	settings.SetSSAO(cfg.Render.SSAO)
 	settings.SetFXAA(cfg.Render.FXAA)
 	settings.SetEnhancedLighting(cfg.Render.EnhancedLighting)
+	settings.SetKorangarLighting(cfg.Render.KorangarLighting)
 	return settings
 }
 
@@ -155,5 +157,15 @@ func (s *runtimeSettings) EnhancedLighting() bool {
 func (s *runtimeSettings) SetEnhancedLighting(value bool) {
 	if s != nil {
 		s.enhancedLighting.Store(value)
+	}
+}
+
+func (s *runtimeSettings) KorangarLighting() bool {
+	return s != nil && s.korangarLighting.Load()
+}
+
+func (s *runtimeSettings) SetKorangarLighting(value bool) {
+	if s != nil {
+		s.korangarLighting.Store(value)
 	}
 }

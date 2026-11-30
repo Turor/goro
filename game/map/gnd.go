@@ -527,7 +527,7 @@ func waterTint(water res.RSWWater, rsw *res.RSW) color.RGBA {
 
 func surfaceTint(base color.RGBA, height float32, normal scene.Point3, lighting Lighting) color.RGBA {
 	scale := lighting.groundScale(normal)
-	heightShade := groundHeightShadeAt(height)
+	heightShade := lighting.heightShade(height)
 	return color.RGBA{
 		R: scene.ClampColor(float64(base.R) * scale.X * heightShade),
 		G: scene.ClampColor(float64(base.G) * scale.Y * heightShade),
@@ -579,7 +579,7 @@ func groundSurfaceVertexColors(textureName string, surfaceColor color.RGBA, heig
 	var colors [4]color.RGBA
 	for i := range colors {
 		scale := lighting.groundScale(normals[i])
-		heightShade := groundHeightShadeAt(heights[i])
+		heightShade := lighting.heightShade(heights[i])
 		colors[i] = color.RGBA{
 			R: scene.ClampColor(float64(base.R) * scale.X * heightShade),
 			G: scene.ClampColor(float64(base.G) * scale.Y * heightShade),

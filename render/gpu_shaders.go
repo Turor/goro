@@ -267,6 +267,36 @@ fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixe
 	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
 	return linear_to_srgb(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
+
+// sprite_light is the Korangar entity model (debug.z): the sprite is an
+// upright cylinder facing the camera, and it takes the sun shadow at a point
+// lifted off the ground so the feet do not shadow themselves.
+fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
+	let visibility = shadow_visibility(world_pos + vec3<f32>(0.0, 0.35, 0.0), vec3<f32>(0.0));
+	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
+	return linear_to_srgb(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0)));
+}
+
+// billboard_light picks the sprite lighting model.
+fn billboard_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, sprite_normal: vec3<f32>, sprite_pos: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+	if (lighting.debug.z > 0.5) {
+		return sprite_light(base, sprite_normal, sprite_pos, pixel);
+	}
+	return enhanced_light(base, normal, world_pos, pixel, false);
+}
+`
+
+// spriteCylinderWGSL is the Korangar entity normal (entity.slang): the
+// camera direction flattened to the ground plane, turned by the horizontal
+// position across the sprite.
+const spriteCylinderWGSL = `
+fn sprite_cylinder_normal(local_x: f32) -> vec3<f32> {
+	var toward = -vec3<f32>(uniforms.c0[3], 0.0, uniforms.c2[3]);
+	toward = toward / max(length(toward), 0.000001);
+	let angle = local_x - 0.5;
+	return vec3<f32>(toward.x * cos(angle) + toward.z * sin(angle), 0.0, -toward.x * sin(angle) + toward.z * cos(angle));
+}
 `
 
 const modelShaderWGSL = `
@@ -414,7 +444,7 @@ struct Uniforms {
 @group(0) @binding(1) var tex_sampler: sampler;
 @group(0) @binding(2) var tex: texture_2d<f32>;
 @group(0) @binding(3) var light_tex: texture_2d<f32>;
-` + lightingShaderWGSL + `
+` + lightingShaderWGSL + spriteCylinderWGSL + `
 struct VertexInput {
 	@location(0) local: vec2<f32>,
 	@location(1) uv: vec2<f32>,
@@ -436,6 +466,8 @@ struct VertexOutput {
 	@location(3) fog_enabled: f32,
 	@location(4) world_pos: vec3<f32>,
 	@location(5) normal: vec3<f32>,
+	@location(6) sprite_pos: vec3<f32>,
+	@location(7) sprite_normal: vec3<f32>,
 }
 
 fn billboard_vertex(input: VertexInput, depth_only: bool) -> VertexOutput {
@@ -463,6 +495,8 @@ fn billboard_vertex(input: VertexInput, depth_only: bool) -> VertexOutput {
 	out.fog_enabled = input.fog_enabled;
 	out.world_pos = pos;
 	out.normal = cross(input.right_axis, input.up_axis);
+	out.sprite_pos = depth_pos;
+	out.sprite_normal = sprite_cylinder_normal(input.local[0]);
 	return out;
 }
 
@@ -480,7 +514,7 @@ fn vs_depth_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 	var color = textureSample(tex, tex_sampler, input.uv) * input.color;
 	if (lighting.sun_dir.w != 0.0) {
-		color = vec4<f32>(enhanced_light(color.rgb, input.normal, input.world_pos, input.clip.xy, false), color.a);
+		color = vec4<f32>(billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy), color.a);
 	}
 	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {
@@ -512,7 +546,7 @@ struct Uniforms {
 @group(0) @binding(1) var tex_sampler: sampler;
 @group(0) @binding(2) var tex: texture_2d_array<f32>;
 @group(0) @binding(3) var light_tex: texture_2d<f32>;
-` + lightingShaderWGSL + `
+` + lightingShaderWGSL + spriteCylinderWGSL + `
 struct VertexInput {
 	@location(0) local: vec2<f32>,
 	@location(1) uv: vec2<f32>,
@@ -536,6 +570,8 @@ struct VertexOutput {
 	@location(4) world_pos: vec3<f32>,
 	@location(5) normal: vec3<f32>,
 	@location(6) layer_uv: vec4<f32>,
+	@location(7) sprite_pos: vec3<f32>,
+	@location(8) sprite_normal: vec3<f32>,
 }
 
 @vertex
@@ -560,6 +596,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 	out.fog_enabled = input.fog_enabled;
 	out.world_pos = pos;
 	out.normal = cross(input.right_axis, input.up_axis);
+	out.sprite_pos = depth_pos;
+	out.sprite_normal = sprite_cylinder_normal(input.local[0]);
 	out.layer_uv = input.layer_uv;
 	return out;
 }
@@ -569,7 +607,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 	let uv = input.uv * max(input.layer_uv.yz, vec2<f32>(0.000001));
 	var color = textureSample(tex, tex_sampler, uv, i32(input.layer_uv.x)) * input.color;
 	if (lighting.sun_dir.w != 0.0) {
-		color = vec4<f32>(enhanced_light(color.rgb, input.normal, input.world_pos, input.clip.xy, false), color.a);
+		color = vec4<f32>(billboard_light(color.rgb, input.normal, input.world_pos, input.sprite_normal, input.sprite_pos, input.clip.xy), color.a);
 	}
 	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {

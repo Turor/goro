@@ -251,6 +251,18 @@ func (w *SettingsWindow) displayTree(ctx client.Context) widget.Widget {
 				w.refresh(ctx)
 			}),
 		),
+
+		rotheme.Checkbox(
+			checkbox.Checked(settingsKorangarLighting(ctx)),
+			checkbox.LabelOpt("Korangar lighting (with Enhanced)"),
+			checkbox.OnToggle(func(enabled bool) {
+				if ctx.Runtime != nil {
+					ctx.Runtime.SetKorangarLighting(enabled)
+				}
+				w.saveSettings(ctx)
+				w.refresh(ctx)
+			}),
+		),
 	).Padding(float32(settingsPad)).Gap(float32(settingsGap))
 }
 
@@ -443,6 +455,7 @@ func (w *SettingsWindow) saveSettings(ctx client.Context) {
 		SSAO:             settingsSSAO(ctx),
 		FXAA:             settingsFXAA(ctx),
 		EnhancedLighting: settingsEnhancedLighting(ctx),
+		KorangarLighting: settingsKorangarLighting(ctx),
 		BGMVolume:        settingsVolumeBGM(ctx),
 		SFXVolume:        settingsVolumeSFX(ctx),
 		NoShift:          settingsNoShift(ctx),
@@ -597,4 +610,11 @@ func settingsEnhancedLighting(ctx client.Context) bool {
 		return ctx.Runtime.EnhancedLighting()
 	}
 	return ctx.Config.Render.EnhancedLighting
+}
+
+func settingsKorangarLighting(ctx client.Context) bool {
+	if ctx.Runtime != nil {
+		return ctx.Runtime.KorangarLighting()
+	}
+	return ctx.Config.Render.KorangarLighting
 }

@@ -19,6 +19,9 @@ type World struct {
 	RSW         *res.RSW
 	RSM         map[string]*res.RSM
 	RSMFail     int
+	// UnbakedLighting is set per frame when Enhanced uses the Korangar
+	// lighting model: sprites skip the baked ground shadow-map tint.
+	UnbakedLighting bool
 }
 
 type MapProperty uint16

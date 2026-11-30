@@ -23,6 +23,9 @@ type Lighting struct {
 	Diffuse   scene.Point3
 	ambient   scene.Point3
 	Env       scene.Point3
+	// unbaked is the Korangar lighting model: the GPU does all shading, so
+	// the CPU scales below are 1.
+	unbaked bool
 }
 
 func sceneLightingFromRSW(rsw *res.RSW) Lighting {
@@ -63,6 +66,10 @@ func sceneLightingFromRSW(rsw *res.RSW) Lighting {
 
 func (m *System) Lighting(rsw *res.RSW) Lighting {
 	lighting := sceneLightingFromRSW(rsw)
+	if m.unbakedLighting {
+		lighting.unbaked = true
+		lighting.direction = korangarSunDirection(rsw)
+	}
 	if !m.Night {
 		return lighting
 	}
@@ -80,7 +87,43 @@ func (l Lighting) Direction() scene.Point3 {
 	return l.direction
 }
 
+// korangarSunDirection is the downward sun ray as Korangar derives it
+// (lighting.rs): the light sits at (-sin lon sin lat, cos lat, -cos lon sin lat).
+func korangarSunDirection(rsw *res.RSW) scene.Point3 {
+	longitude, latitude := 45.0, 45.0
+	if rsw != nil {
+		longitude = float64(rsw.Light.Longitude)
+		latitude = float64(rsw.Light.Latitude)
+	}
+	longitude = scene.DegreesToRadians(longitude)
+	latitude = scene.DegreesToRadians(latitude)
+	dir := scene.Normalize3(scene.Point3{
+		X: math.Sin(longitude) * math.Sin(latitude),
+		Y: -math.Cos(latitude),
+		Z: math.Cos(longitude) * math.Sin(latitude),
+	})
+	if dir == (scene.Point3{}) {
+		dir = scene.Normalize3(scene.Point3{X: -0.5, Y: -0.7, Z: -0.5})
+	}
+	return dir
+}
+
+// Unbaked reports the Korangar lighting model.
+func (l Lighting) Unbaked() bool {
+	return l.unbaked
+}
+
+func (l Lighting) heightShade(height float32) float64 {
+	if l.unbaked {
+		return 1
+	}
+	return groundHeightShadeAt(height)
+}
+
 func (l Lighting) groundScale(normal scene.Point3) scene.Point3 {
+	if l.unbaked {
+		return scene.Point3{X: 1, Y: 1, Z: 1}
+	}
 	weight := math.Max(scene.Dot3(scene.Normalize3(normal), l.direction), 0)
 	return scene.Point3{
 		X: scene.ClampUnit(l.ambient.X+l.Diffuse.X*weight) * scene.ClampUnit(l.Env.X),
@@ -95,6 +138,9 @@ func (l Lighting) ModelScaleNormalized(normal scene.Point3) scene.Point3 {
 }
 
 func (l Lighting) modelScaleFromWeight(weight float64) scene.Point3 {
+	if l.unbaked {
+		return scene.Point3{X: 1, Y: 1, Z: 1}
+	}
 	return scene.Point3{
 		X: scene.ClampUnit(l.ambient.X+l.Diffuse.X*weight) * scene.ClampUnit(l.Env.X),
 		Y: scene.ClampUnit(l.ambient.Y+l.Diffuse.Y*weight) * scene.ClampUnit(l.Env.Y),
