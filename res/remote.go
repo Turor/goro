@@ -737,18 +737,37 @@ func parseRemoteIndex(body []byte) (*remoteIndex, error) {
 // again later returns the file (from the cache) without waiting twice. Do not
 // record ErrRemotePending as a permanent miss.
 func (m *Manager) ReadFileCandidatesWithin(names []string, budget time.Duration) ([]byte, string, error) {
-	if m == nil || m.remote == nil || budget <= 0 {
-		return m.ReadFileCandidates(names)
+	return m.readFileCandidatesWithin(names, budget, false)
+}
+
+// ReadFileCandidatesExactWithin is ReadFileCandidatesWithin without the
+// archive suffix-scan fallback, so a missing icon is an index lookup.
+func (m *Manager) ReadFileCandidatesExactWithin(names []string, budget time.Duration) ([]byte, string, error) {
+	return m.readFileCandidatesWithin(names, budget, true)
+}
+
+func (m *Manager) readFileCandidatesWithin(names []string, budget time.Duration, exact bool) ([]byte, string, error) {
+	lookup := func() ([]byte, string, error) {
+		return m.readFileCandidates(names, exact)
+	}
+	if m == nil {
+		return nil, "", errResourceNotFound
+	}
+	if m.remote == nil || budget <= 0 {
+		return lookup()
 	}
 	r := m.remote
 	key := strings.Join(names, "\x00")
+	if exact {
+		key = "exact\x00" + key
+	}
 	r.mu.Lock()
 	call, running := r.pending[key]
 	if !running {
 		call = &remotePending{done: make(chan struct{})}
 		r.pending[key] = call
 		go func() {
-			call.data, call.source, call.err = m.ReadFileCandidates(names)
+			call.data, call.source, call.err = lookup()
 			r.mu.Lock()
 			delete(r.pending, key)
 			r.mu.Unlock()

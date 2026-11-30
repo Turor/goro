@@ -1108,7 +1108,7 @@ func (w *GuildWindow) guildSkillIconImage(ctx Context, skill session.Skill) imag
 	if !ok {
 		resourceName = strings.ToUpper(strings.ReplaceAll(skillLabel(skill), " ", "_"))
 	}
-	img, _, err := res.LoadImage(ctx.Resources, res.SkillIconTextureCandidates(resourceName, int(skill.ID)))
+	img, _, err := res.LoadImageExact(ctx.Resources, res.SkillIconTextureCandidates(resourceName, int(skill.ID)))
 	if err != nil {
 		if w.skillMiss == nil {
 			w.skillMiss = make(map[uint16]struct{})

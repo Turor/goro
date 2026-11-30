@@ -37,7 +37,9 @@ type itemHoverPreview struct {
 	seenAt    time.Time
 }
 
-func (p *itemHoverPreview) open() bool { return p.info != nil && p.info.IsOpen() }
+func (p *itemHoverPreview) open() bool {
+	return p.info != nil && p.info.IsOpen() && !p.info.isOverlayHidden()
+}
 
 func (p *itemHoverPreview) rect() image.Rectangle {
 	if !p.open() {
@@ -47,10 +49,14 @@ func (p *itemHoverPreview) rect() image.Rectangle {
 }
 
 func (p *itemHoverPreview) close(ctx Context) {
-	if p.open() {
+	if p.info != nil && p.info.IsOpen() {
 		p.info.tooltip.Hide()
-		p.info.Close()
-		p.info.Publish(ctx)
+		if p.info.positionedOverlay() != nil {
+			p.info.HideOverlay(ctx)
+		} else {
+			p.info.Close()
+			p.info.Publish(ctx)
+		}
 	}
 	p.owner = nil
 	p.item = session.InventoryItem{}

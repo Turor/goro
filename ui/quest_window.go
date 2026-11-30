@@ -390,7 +390,7 @@ func (w *QuestWindow) questImage(ctx Context, name string) image.Image {
 	if w.images == nil {
 		w.images = make(map[string]image.Image)
 	}
-	img, _, _ := res.LoadImage(ctx.Resources, res.ItemIconTextureCandidates(name))
+	img, _, _ := res.LoadImageExact(ctx.Resources, res.ItemIconTextureCandidates(name))
 	w.images[name] = img // Cache missing optional artwork too.
 	return ApplyIconUpscaling(ctx.Resources, img)
 }

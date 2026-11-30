@@ -346,7 +346,7 @@ func (w *CartWindow) itemIconImage(manager *res.Manager, item session.InventoryI
 		w.markIconMiss(key)
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		w.markIconMiss(key)
 		return nil

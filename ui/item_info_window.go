@@ -83,6 +83,7 @@ func (w *ItemInfoWindow) openItem(ctx Context, item session.InventoryItem, mouse
 	w.OpenAt(x, y, w.widgetTree(ctx))
 	w.bindLayoutReload(ctx)
 	w.Publish(ctx)
+	w.ShowOverlay(ctx)
 }
 
 func (w *ItemInfoWindow) openSkill(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int) {
@@ -109,6 +110,7 @@ func (w *ItemInfoWindow) openSkill(ctx Context, skill session.Skill, icon image.
 	w.OpenAt(x, y, w.widgetTree(ctx))
 	w.bindLayoutReload(ctx)
 	w.Publish(ctx)
+	w.ShowOverlay(ctx)
 }
 
 func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
@@ -387,7 +389,7 @@ func (w *ItemInfoWindow) loadSlotIcon(manager *res.Manager, key string, candidat
 	if _, ok := w.slotIconMiss[key]; ok {
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, candidates)
+	img, _, err := res.LoadImageExact(manager, candidates)
 	if err != nil {
 		w.slotIconMiss[key] = struct{}{}
 		return nil

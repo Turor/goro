@@ -820,7 +820,7 @@ func (w *ShopWindow) shopItemIconImage(manager *res.Manager, itemID uint32) imag
 		w.markShopIconMiss(key)
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		w.markShopIconMiss(key)
 		return nil

@@ -33,6 +33,7 @@ type Manager struct {
 	accessoryNamesLoaded     bool
 	itemMetadata             map[int]ItemMetadata
 	itemMetadataLoaded       bool
+	itemMetadataMu           sync.Mutex
 	nonPCResourceNames       map[int]string
 	nonPCResourceNamesLoaded bool
 	randomOptionNames        map[int]string

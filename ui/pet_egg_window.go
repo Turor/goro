@@ -189,7 +189,7 @@ func (w *PetEggWindow) itemIconImage(manager *res.Manager, item session.Inventor
 		w.markIconMiss(key)
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		w.markIconMiss(key)
 		return nil

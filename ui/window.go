@@ -63,6 +63,8 @@ type windowFrame struct {
 	designH      float32
 	contentScale float32
 	scaleTokens  map[widget.Widget]*scaleToken
+	// clipped is reused so wrapping the canvas does not allocate every draw.
+	clipped clipFillCanvas
 }
 
 func (f *windowFrame) applyBackground() {
@@ -128,7 +130,8 @@ func (f *windowFrame) Layout(ctx widget.Context, constraints geometry.Constraint
 
 func (f *windowFrame) Draw(ctx widget.Context, canvas widget.Canvas) {
 	f.withContentScale(func() {
-		f.BoxWidget.Draw(ctx, canvas)
+		f.clipped.Canvas = canvas
+		f.BoxWidget.Draw(ctx, &f.clipped)
 	})
 }
 
@@ -491,6 +494,43 @@ func (w *Window) OpenAt(x, y int, content widget.Widget) {
 
 func (w *Window) IsOpen() bool {
 	return w.open
+}
+
+// HideOverlay keeps the window's tree published but undrawn, so a hover
+// description can close without a full teardown and reopen without a
+// first-time rebuild.
+func (w *Window) HideOverlay(ctx client.Context) {
+	if w == nil {
+		return
+	}
+	overlay := w.positionedOverlay()
+	if overlay == nil || overlay.hidden {
+		return
+	}
+	overlay.hidden = true
+	damage := overlay.markFrameDirty()
+	invalidateWindowRect(ctx, damage)
+}
+
+func (w *Window) ShowOverlay(ctx client.Context) {
+	if w == nil {
+		return
+	}
+	overlay := w.positionedOverlay()
+	if overlay == nil || !overlay.hidden {
+		return
+	}
+	overlay.hidden = false
+	damage := overlay.markFrameDirty()
+	invalidateWindowRect(ctx, damage)
+}
+
+func (w *Window) isOverlayHidden() bool {
+	if w == nil {
+		return false
+	}
+	overlay := w.positionedOverlay()
+	return overlay != nil && overlay.hidden
 }
 
 func (w *Window) SetContent(content widget.Widget) {
