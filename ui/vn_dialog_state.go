@@ -536,3 +536,63 @@ func vnReplacePlayerName(text, name string) string {
 	}
 	return strings.ReplaceAll(text, name, "{PC_NAME}")
 }
+
+// vnFooterForBand lays out the reserved input and option rows inside the
+// padded text window, in the same screen space as vnBandLayout.
+func vnFooterForBand(layout vnBandLayout, optionCount int, inputOpen bool) vnFooterLayout {
+	pad := float32(vnTextPad)
+	left := layout.WindowLeft + pad
+	width := layout.WindowWidth - pad*2
+	if width < 0 {
+		width = 0
+	}
+	bottom := layout.Top + layout.Band.Height - pad
+	return vnDialogFooterLayout(left, bottom, width, optionCount, inputOpen, float32(vnButtonHeight), float32(vnInputHeight), float32(vnFooterGap))
+}
+
+func (r vnFooterRect) Contains(x, y float32) bool {
+	return x >= r.Left && x < r.Left+r.Width && y >= r.Top && y < r.Top+r.Height
+}
+
+// vnBandLocalScale is the factor from layout (design) units to the laid-out
+// band widget, so a resized or content-scaled window still hits the painted
+// option rects.
+func vnBandLocalScale(boundsW, boundsH, bandW, bandH float32) (scaleX, scaleY float32) {
+	scaleX, scaleY = 1, 1
+	if bandW > 0 && boundsW > 0 {
+		scaleX = boundsW / bandW
+	}
+	if bandH > 0 && boundsH > 0 {
+		scaleY = boundsH / bandH
+	}
+	return scaleX, scaleY
+}
+
+// vnPointerToLayout maps a pointer in the band widget's local pixel space
+// (origin at the band's top-left) into the screen-space layout coordinates
+// used by vnBandLayout and vnFooterLayout.
+func vnPointerToLayout(localX, localY, scaleX, scaleY, bandMargin, bandTop float32) (x, y float32) {
+	if scaleX <= 0 {
+		scaleX = 1
+	}
+	if scaleY <= 0 {
+		scaleY = 1
+	}
+	return bandMargin + localX/scaleX, bandTop + localY/scaleY
+}
+
+func vnHitChoice(footer vnFooterLayout, x, y float32) (int, bool) {
+	for i := 0; i < footer.ButtonCount; i++ {
+		rect, ok := footer.ButtonRect(i)
+		if ok && rect.Contains(x, y) {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+func vnPointerInBand(layout vnBandLayout, x, y float32) bool {
+	left := layout.Band.Margin
+	top := layout.Top
+	return x >= left && x < left+layout.Band.Width && y >= top && y < top+layout.Band.Height
+}

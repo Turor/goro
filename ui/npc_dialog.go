@@ -74,6 +74,7 @@ type NPCDialog struct {
 	vnDeferPortrait  bool
 	vnPlayerNameHint string
 	vnPlayerFemale   bool
+	vnCtx            Context
 }
 
 type npcDialogTextRun struct {

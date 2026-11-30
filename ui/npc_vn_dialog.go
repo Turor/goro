@@ -184,7 +184,15 @@ func (d *NPCDialog) vnIsRevealing() bool {
 	return vnRevealing(d.vnPageText(), d.vnRevealAt)
 }
 
+func (d *NPCDialog) vnLiveContext(fallback Context) Context {
+	if d.vnCtx.UIManager != nil || d.vnCtx.Network != nil {
+		return d.vnCtx
+	}
+	return fallback
+}
+
 func (d *NPCDialog) updateVN(ctx Context) bool {
+	d.vnCtx = ctx
 	if !d.open {
 		if d.vnWindow.published != nil {
 			d.publish(ctx)
@@ -573,14 +581,15 @@ func (d *NPCDialog) rememberPlayerVoice(ctx Context) {
 
 type vnBandWidget struct {
 	widget.WidgetBase
-	dialog *NPCDialog
-	ctx    Context
-	layout vnBandLayout
-	child  widget.Widget
+	dialog      *NPCDialog
+	ctx         Context
+	layout      vnBandLayout
+	child       widget.Widget
+	hoverChoice int
 }
 
 func newVNBandWidget(d *NPCDialog, ctx Context, layout vnBandLayout) *vnBandWidget {
-	w := &vnBandWidget{dialog: d, ctx: ctx, layout: layout}
+	w := &vnBandWidget{dialog: d, ctx: ctx, layout: layout, hoverChoice: -1}
 	w.SetVisible(true)
 	w.SetEnabled(true)
 	w.child = d.vnCenterTree(ctx, layout)
@@ -676,37 +685,9 @@ func (d *NPCDialog) vnFooterWidgets(ctx Context, layout vnBandLayout) []widget.W
 			action(ctx)
 		}).Height(buttonHeight))
 	case npcDialogActionMenu:
-		cols := vnOptionColumns(len(d.options))
-		if cols < 1 {
-			cols = 1
-		}
-		row := make([]widget.Widget, 0, cols)
-		flush := func() {
-			if len(row) == 0 {
-				return
-			}
-			buttons = append(buttons, primitives.HBox(append([]widget.Widget{}, row...)...).Gap(float32(vnFooterGap)).Height(buttonHeight))
-			row = row[:0]
-		}
-		for i, option := range d.options {
-			index := i
-			label := vnChoiceHintLabel(index, npcDialogRunsPlainText(npcDialogTextRuns(option, npcDialogTextColor)))
-			btn := rotheme.Button(trimRunes(label, 40), func() { // theme:ok choice label length limit
-				if d.vnIsRevealing() {
-					d.vnCompleteTypewriter()
-					d.refresh(ctx)
-					return
-				}
-				d.menuRow = index
-				d.narrationHook().Stop()
-				d.chooseSelected(ctx)
-			}).Height(buttonHeight)
-			row = append(row, primitives.Expanded(btn))
-			if len(row) >= cols {
-				flush()
-			}
-		}
-		flush()
+		// Choices are painted and hit-tested by the band so hover and clicks
+		// share the same scaled rects. Reserve the rows so the text does not jump.
+		widgets = append(widgets, primitives.Box().Height(vnReservedOptionHeight(buttonHeight, float32(vnFooterGap))))
 	}
 	if len(buttons) > 0 {
 		widgets = append(widgets, primitives.Box(buttons...).Gap(float32(vnFooterGap)))
@@ -759,6 +740,7 @@ func (w *vnBandWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 		widget.DrawChild(w.child, ctx, canvas)
 		canvas.PopTransform()
 	}
+	w.drawChoices(canvas, bounds)
 }
 
 func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame, band geometry.Rect, art image.Image, alpha float32, accent bool) {
@@ -802,18 +784,129 @@ func (w *vnBandWidget) Event(ctx widget.Context, raw event.Event) bool {
 	if !w.IsVisible() || !w.IsEnabled() {
 		return false
 	}
-	if w.child != nil && w.child.Event(ctx, raw) {
-		return true
-	}
 	mouse, ok := raw.(*event.MouseEvent)
 	if !ok {
+		if w.child != nil {
+			return w.child.Event(ctx, raw)
+		}
 		return false
 	}
-	if mouse.MouseType == event.MousePress && mouse.Button == event.ButtonLeft && w.Bounds().Contains(mouse.Position) {
-		w.dialog.vnClickBand(w.ctx)
+	bounds := w.Bounds()
+	pos := mouse.Position
+	// Overlay events are in band-local space. After SetContent the widget may
+	// not have been laid out yet, or Bounds may still be in screen space.
+	if bounds.IsEmpty() || !bounds.Contains(pos) {
+		bounds = geometry.NewRect(0, 0, w.layout.Band.Width, w.layout.Band.Height)
+		if !bounds.Contains(pos) {
+			if w.hoverChoice != -1 {
+				w.hoverChoice = -1
+			}
+			return false
+		}
+	}
+	local := pos.Sub(bounds.Min)
+	sx, sy := vnBandLocalScale(bounds.Width(), bounds.Height(), w.layout.Band.Width, w.layout.Band.Height)
+	originX := float32(int(w.layout.Band.Margin))
+	originY := float32(int(w.layout.Top))
+	x, y := vnPointerToLayout(local.X, local.Y, sx, sy, originX, originY)
+	inBand := vnPointerInBand(w.layout, x, y)
+	choice, hitChoice := -1, false
+	if w.dialog.action == npcDialogActionMenu {
+		choice, hitChoice = vnHitChoice(vnFooterForBand(w.layout, len(w.dialog.options), false), x, y)
+	}
+	if mouse.MouseType == event.MouseMove || mouse.MouseType == event.MouseEnter {
+		if w.hoverChoice != choice {
+			w.hoverChoice = choice
+			w.SetNeedsRedraw(true)
+		}
+		if hitChoice {
+			return true
+		}
+		if w.child != nil && w.child.Event(ctx, raw) {
+			return true
+		}
+		return inBand
+	}
+	if mouse.MouseType == event.MouseLeave {
+		if w.hoverChoice != -1 {
+			w.hoverChoice = -1
+			w.SetNeedsRedraw(true)
+		}
+		return false
+	}
+	if mouse.MouseType == event.MousePress && mouse.Button == event.ButtonLeft {
+		if hitChoice {
+			// Keyboard number keys already select during the typewriter.
+			// A click on a choice does the same after finishing any leftover text.
+			if w.dialog.vnIsRevealing() {
+				w.dialog.vnCompleteTypewriter()
+			}
+			w.dialog.menuRow = choice
+			w.dialog.narrationHook().Stop()
+			w.dialog.chooseSelected(w.dialog.vnLiveContext(w.ctx))
+			return true
+		}
+		if w.dialog.isInputAction() && w.child != nil && w.child.Event(ctx, raw) {
+			return true
+		}
+		if inBand {
+			w.dialog.vnClickBand(w.dialog.vnLiveContext(w.ctx))
+			return true
+		}
+	}
+	if inBand {
+		if w.child != nil {
+			w.child.Event(ctx, raw)
+		}
 		return true
 	}
-	return w.Bounds().Contains(mouse.Position)
+	return false
+}
+
+func (w *vnBandWidget) drawChoices(canvas widget.Canvas, bounds geometry.Rect) {
+	if w.dialog == nil || w.dialog.action != npcDialogActionMenu || len(w.dialog.options) == 0 {
+		return
+	}
+	sx, sy := vnBandLocalScale(bounds.Width(), bounds.Height(), w.layout.Band.Width, w.layout.Band.Height)
+	footer := vnFooterForBand(w.layout, len(w.dialog.options), false)
+	for i, option := range w.dialog.options {
+		rect, ok := footer.ButtonRect(i)
+		if !ok {
+			continue
+		}
+		box := geometry.NewRect(
+			bounds.Min.X+(rect.Left-w.layout.Band.Margin)*sx,
+			bounds.Min.Y+(rect.Top-w.layout.Top)*sy,
+			rect.Width*sx,
+			rect.Height*sy,
+		)
+		if box.Width() <= 0 || box.Height() <= 0 {
+			continue
+		}
+		fill := vnChoiceFill
+		accent := i == w.dialog.menuRow || (w.hoverChoice >= 0 && i == w.hoverChoice)
+		if accent {
+			fill = vnChoiceFocusFill
+		}
+		canvas.DrawRect(box, npcDialogWidgetColor(fill))
+		border := vnFrameBorderColor
+		if accent {
+			border = vnFrameAccent
+		}
+		if stroker, ok := canvas.(interface {
+			StrokeRect(geometry.Rect, widget.Color, float32)
+		}); ok {
+			stroker.StrokeRect(box, npcDialogWidgetColor(border), vnInputBorderW)
+		}
+		label := vnChoiceHintLabel(i, npcDialogRunsPlainText(npcDialogTextRuns(option, npcDialogTextColor)))
+		pad := float32(vnTextPad)
+		textWidth := box.Width() - pad*2
+		if textWidth < 0 {
+			textWidth = 0
+		}
+		textBox := geometry.NewRect(box.Min.X+pad, box.Min.Y, textWidth, box.Height())
+		rotheme.DrawText(canvas, trimRunes(label, 40), textBox, rotheme.Default.Typography.TextSize, npcDialogWidgetColor(npcDialogTextColor), false, widget.TextAlignLeft) // theme:ok choice label length limit
+	}
 }
 
 func scaleImageNearest(src image.Image, boxW, boxH int, alpha float32) image.Image {
