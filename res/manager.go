@@ -79,6 +79,8 @@ type Manager struct {
 	petTalksLoaded           bool
 	questMetadata            map[uint32]QuestMetadata
 	questMetadataLoaded      bool
+	questInfo                map[uint32]QuestInfo
+	questInfoLoaded          bool
 	achievementInfo          map[uint32]AchievementInfo
 	achievementInfoLoaded    bool
 	achievementIDs           []uint32
