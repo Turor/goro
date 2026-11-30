@@ -346,8 +346,7 @@ func runPlan(args []string) error {
 	applyBridges(p, res, &hw)
 	applyDecor(p, res, &hw)
 	applyWalls(p, res, &hw)
-	padFail := applyClusters(p, res, &hw, zb)
-	pathFail := checkRegions(p, res, before, &hw, zb, newSide) + padFail
+	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {
 			continue

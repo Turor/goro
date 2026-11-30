@@ -606,8 +606,6 @@ func _add_seams() -> void:
 		var col := Color(0.31, 0.86, 1.0)
 		if s["kind"] == "plan":
 			col = Color(1.0, 0.59, 0.12)
-		elif s["kind"] == "portal" and s.get("walk", "") == "ok":
-			col = Color(1.0, 0.85, 0.2)  # portal pad (castle gate), reachable by A*
 		elif s.get("walk", "") == "ok":
 			col = Color(0.35, 0.95, 0.45)  # carved valley, walked by A*
 		elif s.get("walk", "") == "blocked":

@@ -518,33 +518,6 @@ entries:
     type: paint_style
     maps: [pay_arche_south, pay_fild15]
     sources: [payon, pay_arche, pay_fild02, pay_fild06, pay_fild03, pay_fild01]
-  - id: P60
-    request: "The geffen guild castles should still be connected to gef fild7 (t426u)"
-    type: portal_cluster
-    maps: [gef_fild07]
-    # gef_fild13 (Britoniah) left the plan in P48 but stays a classic map on the server, so its castle
-    # portals keep working. This adds a Britoniah gate plaza in gef_fild07's south-west lobe, next to its
-    # old gef_fild13 portal (40,19), with a road from the Geffen west-gate arrival (336,187) and one pad per
-    # castle (its main vanilla entrance). The pad warps and the castle exits are server changes, listed in
-    # the report and the design doc, not applied.
-    cluster:
-      map: gef_fild07
-      from: {x: 336, y: 187}
-      center: {x: 72, y: 64}
-      radius: 12
-      ring: 9
-      road: 6
-      wind: 1.5
-      gate:
-        - {name: "길드전\\게펜_건물4.rsm", w: 8, d: 5, h: 9}
-        - {name: "길드전\\게펜_건물2.rsm", w: 4, d: 4, h: 13}
-        - {name: "길드전\\게펜_건물2.rsm", w: 4, d: 4, h: 13}
-      pads:
-        - {name: gefg_cas01, dst: gefg_cas01, dx: 34, dy: 140, replaces: ["gef_fild13 150,54 -> gefg_cas01 34,140", "gef_fild13 210,75 -> gefg_cas01 95,178"]}
-        - {name: gefg_cas02, dst: gefg_cas02, dx: 70, dy: 143, replaces: ["gef_fild13 308,244 -> gefg_cas02 70,143"]}
-        - {name: gefg_cas03, dst: gefg_cas03, dx: 60, dy: 286, replaces: ["gef_fild13 77,284 -> gefg_cas03 60,286", "gef_fild13 112,269 -> gefg_cas03 100,280", "gef_fild13 139,240 -> gefg_cas03 125,250", "gef_fild13 83,185 -> gefg_cas03 89,159"]}
-        - {name: gefg_cas04, dst: gefg_cas04, dx: 24, dy: 149, replaces: ["gef_fild13 196,281 -> gefg_cas04 24,149"]}
-        - {name: gefg_cas05, dst: gefg_cas05, dx: 11, dy: 134, replaces: ["gef_fild13 256,57 -> gefg_cas05 11,134", "gef_fild13 305,83 -> gefg_cas05 99,200"]}
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
@@ -565,4 +538,3 @@ focus:
   - {name: dimensional-gap, title: "Dimensional Gap dali/dali02 as the walkable hub joining mid_camp (Splendide) and El Dicastes (P31, P33-P35)", maps: [dali, dali02, mid_camp, dic_fild02, dicastes01, spl_fild02], margin: 60}
   - {name: new-world, title: "Rift side: Splendide, Manuk, mid_camp, Mora, El Dicastes (P28-P30)", maps: [mid_camp, spl_fild02, man_fild01, splendide, manuk, mora, bif_fild02, dicastes01, dic_fild01], margin: 60}
   - {name: payon, title: "Payon region: valleys P36-P38 (pay_arche lengthened, north row up, region right of Morroc)", maps: [payon, pay_arche, pay_arche_south, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild08, pay_fild09, pay_fild10, pay_fild12, pay_fild13, pay_fild14, pay_fild15, moc_fild24, moc_fild25, moc_fild01, moc_fild02, moc_fild03, moc_fild13, alberta], margin: 40}
-  - {name: britoniah, title: "Britoniah gate on gef_fild07 (P60): the five Geffen castle pads", maps: [gef_fild07, gef_fild08, gef_fild05, geffen], margin: 40}
