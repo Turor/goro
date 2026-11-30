@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -124,6 +125,9 @@ func runPlan(args []string) error {
 	}
 	defer a.Close()
 	before := BuildWorld(maps, warps, c.thresh, c.anchor)
+	// t415u: dropped maps leave the seamless plan (their warps stay portals)
+	maps, warps, dropRes := applyDrops(p, maps, warps)
+	fields := map[string]*FieldSpec{}
 	// city walls come out of their fields before anything is placed
 	wallRes := map[string]PlanResult{}
 	for _, e := range p.Entries {
@@ -143,7 +147,29 @@ func runPlan(args []string) error {
 	var seqLinks []Link
 	for _, e := range p.Entries {
 		var r PlanResult
-		if e.Type == "remove_walls" {
+		if featureType(e.Type) {
+			r = PlanResult{ID: e.ID, Type: e.Type, Request: e.Request, Maps: e.Maps, Status: "pending"}
+			switch e.Type {
+			case "drop":
+				r.Status, r.Feature = "ok", dropRes[e.ID]
+				r.Detail = fmt.Sprintf("%s out of the seamless plan; %d warps stay classic portals", strings.Join(e.Maps, ", "), len(dropRes[e.ID].Warps))
+			case "paint_style":
+				r.Status, r.Feature = "ok", PaintStyle{Targets: e.Maps, Sources: e.Sources}
+				r.Detail = fmt.Sprintf("%s painted from %s", strings.Join(e.Maps, ", "), strings.Join(e.Sources, ", "))
+			case "new_field":
+				if f := e.Field; f != nil && maps[f.LinkTo] != nil {
+					nm := newFieldMap(f)
+					newMaps = append(newMaps, nm)
+					newLinks = append(newLinks, Link{ID: e.ID, A: f.LinkTo, B: f.Name, Offset: f.Offset})
+					fields[f.Name] = f
+					r.Status = "ok"
+					r.NewMaps = []NewMapResult{{Name: f.Name, W: f.W, H: f.H, Origin: f.Offset, Near: f.LinkTo, Style: f.Style, Valley: f.Style == "valley"}}
+					r.Detail = fmt.Sprintf("%s %dx%d at %d,%d in %s's frame (%s)", f.Name, f.W, f.H, f.Offset.X, f.Offset.Y, f.LinkTo, f.Style)
+				} else {
+					r.Status, r.Detail = "unresolved", "new_field needs field.link_to on a loaded map"
+				}
+			}
+		} else if e.Type == "remove_walls" {
 			r = wallRes[e.ID]
 		} else if e.Type == "height_offset" || e.Type == "carve_region" {
 			r = PlanResult{ID: e.ID, Type: e.Type, Request: e.Request, Maps: e.Maps, Status: "pending"} // resolved on the final layout and height baseline below
@@ -154,7 +180,7 @@ func runPlan(args []string) error {
 			if nm != nil {
 				newMaps = append(newMaps, nm)
 				newLinks = append(newLinks, nl...)
-				newSide[nm.Name] = connSide{Near: e.Maps[1], Far: e.Maps[2], Side: Side(strings.ToUpper(e.Side)), Entry: e.ID}
+				newSide[nm.Name] = connSide{Near: e.Maps[1], Far: e.Maps[2], Side: Side(strings.ToUpper(e.Side)), Entry: e.ID, Valley: e.Lake, Lake: e.Lake, Width: e.Width, Shore: e.Shore, From: e.From, To: e.To}
 				if e.Replaces != "" {
 					replaced[e.Replaces] = true
 				}
@@ -243,7 +269,10 @@ func runPlan(args []string) error {
 	hw.Z = zb
 	for _, nm := range newMaps {
 		// ramp between the two edges in baseline world heights
-		e := newSide[nm.Name]
+		e, ok := newSide[nm.Name]
+		if !ok {
+			continue
+		}
 		from := edgeHeight(maps[e.Near], e.Side, zb[e.Near])
 		to := edgeHeight(maps[e.Far], opposite(e.Side), zb[e.Far])
 		fillRamp(nm, e.Side, from, to)
@@ -266,7 +295,28 @@ func runPlan(args []string) error {
 	// valleys: connector fields marked valley become hills with one carved
 	// channel, carve_region entries carve their portal seams; then the
 	// layout is rebuilt (same offsets) and every join is walked with A*
-	if carved := carveValleys(p, res, before, &hw, zb, newMaps, newSide); carved {
+	for _, nm := range newMaps {
+		if f := fields[nm.Name]; f != nil {
+			fieldHeights(&hw, zb, nm)
+			if f.Style != "valley" {
+				for i := range nm.Walk {
+					nm.Walk[i] = 1
+				}
+				nm.Walkable = len(nm.Walk)
+				nm.BBox = Rect{0, 0, nm.W - 1, nm.H - 1}
+			}
+		}
+	}
+	// t413u crops and t417u designed fields come before the carves
+	applyCrops(p, res, &hw, true)
+	applyDesigns(p, res, &hw, newSide)
+	carved := carveValleys(p, res, before, &hw, zb, newMaps, newSide)
+	for _, nm := range newMaps {
+		if f := fields[nm.Name]; f != nil && f.Style == "valley" {
+			valleyBanks(nm)
+		}
+	}
+	if carved {
 		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
 		hw = *after
 		hw.Z = zb
@@ -282,6 +332,12 @@ func runPlan(args []string) error {
 		hw = *after
 		hw.Z = zb
 	}
+	// re-assert crops over the seam blend, then the models and walls
+	applyCrops(p, res, &hw, false)
+	finishDesigns(p, res, &hw)
+	applyBridges(p, res, &hw)
+	applyDecor(p, res, &hw)
+	applyWalls(p, res, &hw)
 	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {
@@ -312,6 +368,19 @@ func runPlan(args []string) error {
 		seamStats(after, "normalized (mean)", mean), seamStats(after, "normalized (median)", med), seamStats(after, "anchored (seam solve pulled to the mean planes, lambda 0.25)", anch),
 		seamStats(after, "baseline ("+*heights+") + plan deltas", zp)}
 	hs.Spread = []PlaneSpread{planeSpread("solved per-map offsets", after.Z, mean), planeSpread("normalized (mean)", mean, mean), planeSpread("anchored", anch, mean)}
+	// entries naming a dropped map are superseded, not unresolved
+	for i := range res {
+		if res[i].Status != "unresolved" {
+			continue
+		}
+		for id, dr := range dropRes {
+			for _, n := range dr.Maps {
+				if slices.Contains(res[i].Maps, n) {
+					res[i].Status, res[i].Detail = "dropped", fmt.Sprintf("superseded: %s is out of the plan (%s)", n, id)
+				}
+			}
+		}
+	}
 	rep := PlanReport{Plan: *planPath, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
@@ -396,6 +465,19 @@ func runPlan(args []string) error {
 			gap = 64
 		}
 		filled, vs := fillVoids(&hw, zb, gap)
+		applyFillStyles(p, res, filled, zb)
+		for i, r := range res {
+			if r.Type == "fill_style" {
+				if fr, ok := r.Feature.(FillStyleResult); ok {
+					for _, pc := range fr.Roads {
+						if !pc.Found {
+							pathFail++
+						}
+					}
+				}
+				_ = i
+			}
+		}
 		va := measureVoids(filled, gap)
 		rep.VoidsBefore, rep.VoidsAfter = &vs, &va
 		ew = filled
@@ -408,13 +490,16 @@ func runPlan(args []string) error {
 		}
 		fmt.Printf("voids: %d cells between zones (%d in holes, %d in gaps between joined maps) -> %d after %d fill patches\n", vs.Cells, vs.HoleCells, vs.GapCells, va.Cells, vs.Patches)
 	}
+	if err := writeDecor(ew, filepath.Join(out, "decor.json")); err != nil {
+		return err
+	}
 	if *export != "" {
 		est, err := ExportViewer(a, ew, res, p.Focus, *export, *step, map[string]map[string]float64{"solved per-map offsets (seam solve)": after.Z, "anchored (seam solve pulled to the mean planes)": anch}, *heights)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes, %d with valley cells); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge, %d valley cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f; %d untextured cells painted from their neighbours\n",
-			est.Maps, est.Textured, est.Water, est.Models, est.Valleys, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.Grid.Valley, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1], est.Untextured)
+		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes, %d with valley cells); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge, %d valley cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f\npaint: %s\n",
+			est.Maps, est.Textured, est.Water, est.Models, est.Valleys, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.Grid.Valley, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1], est.Paint.summary())
 	}
 	fmt.Printf("plan: %d entries, %d new links; groups %d->%d, placed %d->%d, corner loops %d->%d (worst %.1f), lateral>3 %d->%d, est cells %d\n",
 		len(res), len(links), rep.Before.Groups, rep.After.Groups, rep.Before.Placed, rep.After.Placed,

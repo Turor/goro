@@ -136,6 +136,14 @@ entries:
     maps: [moc_fild23, moc_fild16, moc_fild13]
     side: N
     replaces: P04
+    # t414u: "morroc field 23 should be a bridge over water connecting to an island" - a lake crossed by
+    # a Payon-style wooden bridge from moc_fild16's north exit (Continental Guard#man8's corridor) to the
+    # path at moc_fild13's south-west corner; the fill around it is water (P51)
+    lake: true
+    width: 8
+    shore: 10
+    from: {x: 333, y: 378}
+    to: {x: 36, y: 30}
     offset: {x: 296, y: 365}
     search: {dx: [-200, 200], dy: [0, 500], step: 20}
     seam_overlap: 10
@@ -157,15 +165,15 @@ entries:
   - id: P25
     request: "Adding Prontera guild castles means connecting fields for prontera 00 and 04, 05 and mjolnir 09, prontera field 02 and 06, and geffen field 13 and geffen field 09"
     type: new_maps
-    maps: [prt_fild12, prt_fild13, prt_fild14, gef_fild13_east, prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02, gef_fild09, gef_fild13]
+    maps: [prt_fild12, prt_fild13, prt_fild14, prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02, gef_fild09]
     connectors:
       - {name: prt_fild12, near: prt_fild04, far: prt_fild00, side: N, style: "Prontera meadow (prt_fild00/04 grass), the west road carried north with a gentle rise"}
       - {name: prt_fild13, near: prt_fild05, far: mjolnir_09, side: N, style: "foothills: Prontera grass blending into Mjolnir rock, switchback road up to mjolnir_09"}
       - {name: prt_fild14, near: prt_fild06, far: prt_fild02, side: N, style: "Prontera plains with the north-east road and a stream, guild-field approach toward prt_gld"}
-      # t403u: gef_fild13 grows east over the gap instead of a new field (no coordinate shift: new columns
-      # are appended on the east edge). Fallback: drop `extend` and name it gef_fild15 (a 44x89 field).
-      - {name: gef_fild13_east, near: gef_fild09, far: gef_fild13, side: W, extend: far, style: "gef_fild13 (Britoniah) meadow carried east, the guild road meeting the gef_fild09 forest edge"}
-    search: {dx: [-300, 20], dy: [0, 420], step: 20}
+      # t415u: gef_fild13 (and its t403u east extension gef_fild13_east) left the seamless plan (P48)
+    # t415u: pinned to the shift the search found with gef_fild13 in the cut (before P48 dropped it), so the
+    # layout around Geffen and the Prontera connectors does not move
+    search: {dx: [-180, -180], dy: [320, 320], step: 20}
     align: {a: prontera, b: prt_gld, offset: {x: -3, y: 332}, weight: 0, why: "the real entrance: Prontera north gate 156,360 -> prt_castle -> prt_gld 159,28"}
     seam_overlap: 10
     notes: >-
@@ -239,7 +247,7 @@ entries:
     type: new_maps
     maps: [pay_arche_south, payon, pay_arche]
     connectors:
-      - {name: pay_arche_south, near: payon, far: pay_arche, side: N, extend: far, valley: true, style: "pay_arche's forest floor carried south as a long valley down to Payon's north gate"}
+      - {name: pay_arche_south, near: payon, far: pay_arche, side: N, extend: far, valley: true, width: 40, style: "pay_arche's forest floor carried south as a long valley down to Payon's north gate"}
     search: {dx: [-160, 60], dy: [120, 300], step: 10}
     rect_weight: 1
     seam_overlap: 10
@@ -280,6 +288,11 @@ entries:
     type: carve_region
     maps: [payon, pay_arche, pay_gld, "pay_fild0*", pay_fild10, alberta, moc_fild01, moc_fild02, moc_fild03]
     width: 8
+    # t420u: "Add a region in payon that connects pay_fild02, and pay_fild06 following the paths that lead
+    # out of both zones" - pay_fild02's south road (the old pay_fild05 exit, 134,16) and pay_fild06's west
+    # road (the old pay_fild05 exit, 28,288) meet through the new field pay_fild15 (P52)
+    paths:
+      - {maps: [pay_fild02, pay_fild15, pay_fild06], from: {x: 136, y: 18}, to: {x: 31, y: 291}, width: 12, road: true, wind: 1.5}
     # t408u: "pretty much all the connections in the payon region need some terrain smoothing to connect
     # well at the points" - blend the terrain across every seam of these joins (feather 16 cells each
     # side, widened up to 32 for a big step so the added grade stays <= 0.3 per cell)
@@ -317,10 +330,196 @@ entries:
     notes: >-
       the Geffen fields' seams get channels through the border hills (22 cells wide at 103, 16 at 104),
       every join is walked with A*, and the terrain is blended across every seam like P39
+  - id: P42
+    request: "extend the south side of aldebaran with this same kind of intelligent painting so that mjolnir 12 doesn't overlap alde_gld"
+    type: new_maps
+    maps: [aldebaran_south, mjolnir_12, aldebaran]
+    connectors:
+      # t412u: Aldebaran grows south over the gap (existing aldebaran y coordinates shift by the new rows)
+      - {name: aldebaran_south, near: mjolnir_12, far: aldebaran, side: N, extend: far, valley: true, width: 20, style: "Aldebaran's south gate paving and canal-side grass carried south to meet mjolnir_12's mountain road"}
+    clear: {a: alde_gld, b: mjolnir_12, axis: y, margin: 10}
+    search: {dx: [0, 0], dy: [0, 0], step: 10}  # straight north: the gates stay in line
+    seam_overlap: 10
+    notes: >-
+      the Aldebaran side (Aldebaran, alde_gld, the Yuno cluster) moves north by the alde_gld/mjolnir_12 y overlap
+      plus a margin and Aldebaran's south edge grows over the gap; the new rows are tile-painted from Aldebaran
+      and mjolnir_12 (P44 carves and smooths the join).
+  - id: P43
+    request: "extend aldebaran northward so that yuno fild12 doesn't overlap alde_gld. The additional space for aldebaran needs to be intelligently painted"
+    type: new_maps
+    maps: [aldebaran_north, aldebaran, yuno_fild01]
+    connectors:
+      - {name: aldebaran_north, near: aldebaran, far: yuno_fild01, side: N, extend: near, valley: true, width: 20, style: "Aldebaran's north gate paving carried north to yuno_fild01's road"}
+    clear: {a: yuno_fild12, b: alde_gld, axis: y, margin: 10}
+    search: {dx: [0, 0], dy: [0, 0], step: 10}
+    seam_overlap: 10
+    notes: >-
+      the Yuno side moves north by the yuno_fild12/alde_gld y overlap plus a margin and Aldebaran's north edge
+      grows over the gap (no coordinate shift: rows are appended on the north edge).
+  - id: P44
+    request: "Paint the new Aldebaran rows, smooth heights, keep the A* joins passing (t412u)"
+    type: carve_region
+    maps: [aldebaran, aldebaran_south, aldebaran_north, alde_gld, mjolnir_12, yuno_fild01]
+    width: 8
+    smooth: 16
+    smooth_max: 32
+    notes: >-
+      every Aldebaran join (both extensions, alde_gld) gets a channel and the terrain blend of P39 and is walked with A*
+  - id: P45
+    request: "We need a fild that connects prt_04 and mjolnir_09 adjacent to prt_12 and prt_13. Paint 12,13,and this new field with an intelligent prontera zone making sure the entrances are well connected (t416u); Create an inspired zone for prontera 14 to connect prontera 06 to prontera 02 (t417u)"
+    type: carve_region
+    maps: [prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02]
+    width: 7
+    roads: true
+    wind: 2.5
+    smooth: 12
+    smooth_max: 24
+    notes: >-
+      the Prontera connector fields prt_fild12-14 get a road from one portal to the other (carved where
+      blocked, painted as road), prt_fild14's winds around its pond and hills (P50); every join is walked
+  - id: P46
+    request: "morroc field 7 needs to have its lower left corner, the part that overlaps with the ruins cut off, same with the northern edge (t413u)"
+    type: crop
+    maps: [moc_fild07]
+    crops:
+      - {map: moc_fild07, overlap: [moc_ruins, prt_fild10, prt_fild11]}
+    notes: >-
+      moc_fild07's cells under moc_ruins (its lower-left corner) and under prt_fild10/prt_fild11 (its north
+      band) become blocked and hidden (the other map's ground shows); P47 keeps the path to prt_fild10
+  - id: P47
+    request: "though moc 07 and prt 10 should have a path that connects them (t413u)"
+    type: carve_region
+    maps: [moc_fild07, prt_fild10]
+    width: 8
+    paths:
+      - {maps: [moc_fild07, prt_fild10], from: {x: 368, y: 348}, to: {x: 263, y: 30}, width: 10, road: true}
+    smooth: 16
+    smooth_max: 32
+    notes: moc_fild07's north-east exit (x 364-374) runs up through the cut band into prt_fild10's south road (Continental Guard#man3's corridor)
+  - id: P48
+    request: "gef_fild13 doesn't need to exist (t415u)"
+    type: drop
+    maps: [gef_fild13, gef_fild13_east]
+    notes: >-
+      Britoniah (the Geffen guild field, WoE 1 castles gefg_cas01-05) stays reachable by its classic
+      portals; it is only left out of the seamless layout
+  - id: P49
+    request: "The void fill bordering gef, and gef fil 00, and prt fild 00 and prt fild 12 and gef fild 01 and gef fild 09 should be water, but a mountain near geffen (t415u)"
+    type: fill_style
+    maps: [geffen, gef_fild09, prt_fild12]
+    # with gef_fild13 gone the ground south of Geffen is no longer an enclosed void, so the patch is made
+    # from the uncovered cells of the rectangle the t409u fill (void_g0_4) used, in gef_fild09's frame
+    fill: {match: [geffen, gef_fild09, prt_fild12], style: water, shore: 4, mountain_near: geffen, mountain_radius: 70, mountain_height: 34,
+           region: {map: gef_fild09, rect: [-43, 398, 698, 794]}}
+  - id: P50
+    request: "Create an inspired zone for prontera 14 to connect prontera 06 to prontera 02 (t417u)"
+    type: design
+    maps: [prt_fild14]
+    design:
+      map: prt_fild14
+      hills: 7
+      pond: true
+      trees: 70
+      tree_models:
+        - {name: "나무잡초꽃\\나무01.rsm", w: 3, d: 3, h: 11, kind: tree}
+        - {name: "나무잡초꽃\\나무02.rsm", w: 3, d: 3, h: 9, kind: tree}
+        - {name: "나무잡초꽃\\덤불02.rsm", w: 2, d: 2, h: 2, kind: tree}
+      ruins:
+        - {name: "프론테라\\성_기둥.rsm", w: 1.5, d: 1.5, h: 8, kind: ruin}
+    notes: >-
+      Prontera plains with rolling hills faded in away from both seams, a pond on the west side, tree
+      clusters off the road, a ring of broken castle pillars on a rise, and a road (P45, wind 2.5) winding
+      from prt_fild06's north road to prt_fild02's south road
+  - id: P51
+    request: "The fill texture that borders it should be water and then a intelligently drawn mountain plateau (t414u)"
+    type: fill_style
+    maps: [moc_fild23, moc_fild16, moc_fild13]
+    fill: {match: [moc_fild23, moc_fild16, moc_fild13], style: water_plateau, band: 48, shore: 5, mountain_height: 28}
+  - id: P52
+    request: "Add a region in payon that connects pay_fild02, and pay_fild06 following the paths that lead out of both zones (t420u)"
+    type: new_field
+    maps: [pay_fild15, pay_fild02, pay_fild06]
+    field: {name: pay_fild15, link_to: pay_fild02, offset: {x: 70, y: -80}, w: 222, h: 92, style: valley}
+    notes: >-
+      a Payon forest valley south of pay_fild02 and west of pay_fild06 (the ground the old pay_fild05 route
+      crossed); the road is P39's path from pay_fild02's south exit to pay_fild06's west exit
+  - id: P53
+    request: "182 needs a bridge connecting the two hills that pay_fild06 opens up to when entering pay_fild03 (t420u)"
+    type: bridge
+    maps: [pay_fild03]
+    bridge: {map: pay_fild03, from: {x: 306, y: 40}, to: {x: 306, y: 63}, width: 7}
+    notes: >-
+      the pay_fild03 - pay_fild06 seam opens onto two hilltops (south 296-330 x 16-41, north 300-345 x 61+)
+      over a ravine crossed only by a 3-cell ledge; a 7-cell Payon wooden bridge spans it
+  - id: P54
+    request: "Add extra payon village along the pay_arch extension (t419u)"
+    type: decorate
+    maps: [pay_arche_south]
+    decor:
+      map: pay_arche_south
+      style: village
+      count: 30
+      path: 6
+      models:
+        - {name: "페이욘\\뉴민가1.rsm", w: 11, d: 9, h: 10, weight: 3, kind: house}
+        - {name: "페이욘\\뉴민가2.rsm", w: 11, d: 9, h: 10, weight: 3, kind: house}
+        - {name: "페이욘\\움막.rsm", w: 7, d: 7, h: 7, weight: 2, kind: house}
+        - {name: "페이욘\\궁수민가01.rsm", w: 11, d: 9, h: 11, weight: 2, kind: house}
+        - {name: "페이욘\\소나무.rsm", w: 3, d: 3, h: 14, weight: 3, kind: tree}
+        - {name: "페이욘\\짚단.rsm", w: 2, d: 2, h: 2, weight: 2, kind: prop}
+        - {name: "페이욘\\장독.rsm", w: 1, d: 1, h: 1.5, weight: 2, kind: prop}
+        - {name: "페이욘\\술상.rsm", w: 2, d: 2, h: 1, weight: 1, kind: prop}
+        - {name: "페이욘\\싸리담1.rsm", w: 6, d: 1, h: 2, weight: 2, kind: fence}
+    notes: the valley floor (40 cells) gets a village path down the middle and Payon houses and props facing it
+  - id: P55
+    request: "morroc ... all the entrances into the region (with guards) should get a morroc wall and across them (but still accessible by talking to the region guard) (t414u)"
+    type: walls
+    maps: [moc_fild07, moc_fild11, prt_fild10, prt_fild09, moc_fild13, moc_fild16, moc_fild01]
+    guards:
+      - {map: moc_fild07, npc: "Continental Guard#man1", x: 380, y: 202}
+      - {map: moc_fild11, npc: "Continental Guard#man2", x: 189, y: 360}
+      - {map: prt_fild10, npc: "Continental Guard#man3", x: 263, y: 23, open: "the moc_fild07 - prt_fild10 path (t413u) runs through this corridor"}
+      - {map: prt_fild09, npc: "Continental Guard#man4", x: 95, y: 19}
+      - {map: prt_fild09, npc: "Continental Guard#man5", x: 246, y: 17}
+      - {map: moc_fild13, npc: "Continental Guard#man6", x: 32, y: 171}
+      - {map: moc_fild16, npc: "Continental Guard#man7", x: 124, y: 381}
+      - {map: moc_fild16, npc: "Continental Guard#man8", x: 333, y: 380, open: "the moc_fild23 bridge (t414u) lands in this corridor"}
+      - {map: moc_fild01, npc: "Continental Guard#man9", x: 84, y: 19}
+    notes: >-
+      npc/re/quests/quests_morocc.txt lines 58-66: every guard already warps to moc_fild20 208,207 on
+      "Enter the Field", so the guard stays the way in and no script changes; the wall is a 2-cell blocked
+      line between the guard and the map edge across the corridor with Morroc wall models every 6 cells
+  - id: P56
+    request: "Also, populate moc_fild24 and moc_fild25 and pay fild 13 and 14 with textures like the adjacent regions (t418u)"
+    type: paint_style
+    maps: [pay_fild13, pay_fild14]
+    sources: [pay_fild07, pay_fild08, pay_fild09, pay_fild10, payon]
+    notes: moc_fild24/25 keep the default (nearest neighbour map's tiles), so the desert runs into forest along them
+  - id: P57
+    request: "Paint 12,13,and this new field with an intelligent prontera zone (t416u)"
+    type: paint_style
+    maps: [prt_fild12, prt_fild13, prt_fild14, prt_fild15]
+    sources: [prt_fild00, prt_fild01, prt_fild02, prt_fild04, prt_fild05, prt_fild06, prt_fild08]
+  - id: P58
+    request: "We need a fild that connects prt_04 and mjolnir_09 adjacent to prt_12 and prt_13 (t416u)"
+    type: fill_style
+    maps: [prt_fild15, mjolnir_09, prt_fild04, prt_fild12, prt_fild13]
+    fill:
+      match: [mjolnir_09, prt_fild04, prt_fild12, prt_fild13]
+      style: meadow
+      name: prt_fild15
+      road_width: 7
+      trees: 40
+      roads: [{map: prt_fild04}, {map: mjolnir_09}, {map: prt_fild12}, {map: prt_fild13}]
+  - id: P59
+    request: "Payon village and the pay_fild02 - pay_fild06 field painted from Payon (t419u, t420u)"
+    type: paint_style
+    maps: [pay_arche_south, pay_fild15]
+    sources: [payon, pay_arche, pay_fild02, pay_fild06, pay_fild03, pay_fild01]
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
-  - {name: geffen, title: "Geffen (P05 P16 P40 P41): walls out, 103 and 104 joined", maps: [geffen, gef_fild00, gef_fild01, gef_fild03, gef_fild04, gef_fild05, gef_fild06, gef_fild07, gef_fild08, gef_fild13], margin: 40}
+  - {name: geffen, title: "Geffen (P05 P16 P40 P41): walls out, 103 and 104 joined", maps: [geffen, gef_fild00, gef_fild01, gef_fild03, gef_fild04, gef_fild05, gef_fild06, gef_fild07, gef_fild08, gef_fild09], margin: 40}
   - {name: comodo-morroc, title: "Comodo - Morroc (P17-P19)", maps: [comodo, cmd_fild01, cmd_fild02, cmd_fild03, cmd_fild04, cmd_fild07, cmd_fild08, cmd_fild09, moc_fild12, morocc], margin: 40}
   - {name: rachel-veins, title: "Rachel - Veins (P11)", maps: [rachel, ra_fild12, ra_fild11, ra_fild13, ve_fild01, ve_fild02, ve_fild03, veins], margin: 40}
   - {name: gonryun, title: "Gonryun (P20)", maps: [gonryun, gon_fild01], margin: 60}
@@ -329,10 +528,11 @@ focus:
   - {name: morroc-new, title: "Morroc group pushed south by the new field moc_fild23 (P22)", maps: [moc_fild23, moc_fild16, moc_fild13, morocc, moc_fild07, moc_fild12, moc_fild20, moc_ruins, moc_fild19, prt_fild10, prt_fild11, prt_fild09], margin: 60}
   - {name: yuno-height, title: "Yuno and its outside neighbours (P21 height)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild05, yuno_fild06, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild10, yuno_fild11, yuno_fild12, ein_fild06, hu_fild01, ra_fild01, ve_fild01], margin: 40}
   - {name: morroc-height, title: "Morroc raised to moc_fild20's plane (P23)", maps: [morocc, moc_fild07, moc_fild12, moc_fild19, moc_ruins, moc_fild20, moc_fild11, cmd_fild08, prt_fild10, prt_fild11, moc_fild23, moc_fild16], margin: 60}
-  - {name: glast-heim, title: "Glast Heim (glast_01) beside gef_fild06 after the class fix", maps: [glast_01, gef_fild06, gef_fild07, gef_fild13, gef_fild04], margin: 60}
+  - {name: glast-heim, title: "Glast Heim (glast_01) beside gef_fild06 after the class fix", maps: [glast_01, gef_fild06, gef_fild07, gef_fild04], margin: 60}
+  - {name: aldebaran, title: "Aldebaran grown south and north (P42-P44): alde_gld clear of mjolnir_12 and yuno_fild12", maps: [aldebaran, aldebaran_south, aldebaran_north, alde_gld, mjolnir_12, yuno_fild01, yuno_fild12, mjolnir_11, mjolnir_10], margin: 40}
   - {name: woe-fields, title: "War of Emperium fields: prt_gld, pay_gld, alde_gld, sch_gld, aru_gld", maps: [prt_gld, prt_fild01, pay_gld, payon, moc_fild02, alde_gld, aldebaran, sch_gld, yuno, aru_gld, ve_fild02], margin: 60}
-  - {name: prt-connectors, title: "Connector fields prt_fild12/13/14, gef_fild15 make room for prt_gld (P25)", maps: [prt_fild12, prt_fild13, prt_fild14, gef_fild15, prt_fild00, prt_fild04, prt_fild05, mjolnir_09, prt_fild02, prt_fild06, gef_fild09, gef_fild13, prt_gld, prt_fild01, prontera], margin: 60}
+  - {name: prt-connectors, title: "Connector fields prt_fild12/13/14, gef_fild15 make room for prt_gld (P25)", maps: [prt_fild12, prt_fild13, prt_fild14, prt_fild00, prt_fild04, prt_fild05, mjolnir_09, prt_fild02, prt_fild06, gef_fild09, prt_gld, prt_fild01, prontera], margin: 60}
   - {name: rift, title: "Dimensional rift moc_fild20/22: teleport-only sheet since t407u (P01b P27)", maps: [moc_fild20, moc_fild22], margin: 60}
   - {name: dimensional-gap, title: "Dimensional Gap dali/dali02 as the walkable hub joining mid_camp (Splendide) and El Dicastes (P31, P33-P35)", maps: [dali, dali02, mid_camp, dic_fild02, dicastes01, spl_fild02], margin: 60}
   - {name: new-world, title: "Rift side: Splendide, Manuk, mid_camp, Mora, El Dicastes (P28-P30)", maps: [mid_camp, spl_fild02, man_fild01, splendide, manuk, mora, bif_fild02, dicastes01, dic_fild01], margin: 60}
-  - {name: payon, title: "Payon region: valleys P36-P38 (pay_arche lengthened, north row up, region right of Morroc)", maps: [payon, pay_arche, pay_arche_south, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild08, pay_fild09, pay_fild10, pay_fild12, pay_fild13, pay_fild14, moc_fild24, moc_fild25, moc_fild01, moc_fild02, moc_fild03, moc_fild13, alberta], margin: 40}
+  - {name: payon, title: "Payon region: valleys P36-P38 (pay_arche lengthened, north row up, region right of Morroc)", maps: [payon, pay_arche, pay_arche_south, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild08, pay_fild09, pay_fild10, pay_fild12, pay_fild13, pay_fild14, pay_fild15, moc_fild24, moc_fild25, moc_fild01, moc_fild02, moc_fild03, moc_fild13, alberta], margin: 40}

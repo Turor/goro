@@ -928,7 +928,22 @@ func _shots(args: Array) -> void:
 	var close_list: Array = String(args[2]).split(",") if args.size() > 2 else []
 	for want in close_list:
 		var hit: Dictionary = {}
+		if want.begins_with("map:"):
+			# map:NAME or map:NAME@x;y (local GAT cell): a close-up of any map
+			var spec: String = want.substr(4)
+			var mn: String = spec.get_slice("@", 0)
+			if map_nodes.has(mn):
+				var m: Dictionary = map_nodes[mn]
+				var lx := float(m["w"]) * 0.5
+				var ly := float(m["h"]) * 0.5
+				if spec.contains("@"):
+					var xy: String = spec.get_slice("@", 1)
+					lx = float(xy.get_slice(";", 0))
+					ly = float(xy.get_slice(";", 1))
+				hit = {"n": 0, "label": spec, "x": float(m["x"]) + lx, "y": float(m["y"]) + ly, "z": _mz(mn), "tag": "map-" + spec.replace("@", "-").replace(";", "-")}
 		for s in index["seams"]:
+			if not hit.is_empty():
+				break
 			if str(int(s["n"])) == want or s["label"] == want:
 				hit = s
 				break
@@ -936,7 +951,7 @@ func _shots(args: Array) -> void:
 			continue
 		group_pick.select(0)
 		_fill_seams(-1)
-		var tag := "seam%d" % int(hit["n"])
+		var tag: String = hit.get("tag", "seam%d" % int(hit["n"]))
 		_set_grid(0)
 		_look_at_point(_seam_pos(hit), 170.0)
 		shot_title.text = "seam #%d %s  (terrain, height x3)" % [int(hit["n"]), hit["label"]]

@@ -123,6 +123,16 @@ type MapInfo struct {
 	Lake *LakeResult `json:"-"`
 	// Fill is set on a void fill patch (class "fill")
 	Fill *VoidFill `json:"-"`
+	// Road marks cells a road (carve_region path or connector road) runs
+	// over; the painter gives their tiles the road class
+	Road map[int]bool `json:"-"`
+	// NoCarve marks cells no carve may open (walls, pond, tree trunks)
+	NoCarve map[int]bool `json:"-"`
+	// Decor lists models the plan adds (houses, trees, walls, bridges):
+	// the client edit list and the viewer's boxes
+	Decor []Decor `json:"-"`
+	// PondLevel is the local water level of a designed field's pond
+	PondLevel *float64 `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {

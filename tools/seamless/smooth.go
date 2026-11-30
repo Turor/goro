@@ -424,6 +424,41 @@ func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
 	}
 }
 
+// seal moves both sides of the line towards their mean height (the step
+// shared half each), fading out over r cells into each map; inside the
+// overlap the hidden map's cells follow the owner's.
+func (g blendSeam) seal(w *World, z map[string]float64, r int) {
+	set := func(n string, s, t int, dv float64) {
+		i, ok := g.cellAt(w, n, s, t)
+		if !ok || dv == 0 {
+			return
+		}
+		m := w.Maps[n]
+		if m.Smoothed == nil {
+			m.Smoothed = map[int]float32{}
+		}
+		if _, ok := m.Smoothed[i]; !ok {
+			m.Smoothed[i] = m.Height[i]
+		}
+		m.Height[i] += float32(dv)
+	}
+	for t := g.t0; t <= g.t1; t++ {
+		ha, okA := g.h(w, z, g.a, g.line, t)
+		hb, okB := g.h(w, z, g.b, g.line+1, t)
+		if !okA || !okB || math.Abs(hb-ha) < 0.3 {
+			continue
+		}
+		half := (hb - ha) / 2
+		for d := 0; d < r; d++ {
+			f := 1 - smoothstep(float64(d)/float64(r))
+			for _, n := range []string{g.a, g.b} { // the owner's cell and the hidden copy under it
+				set(n, g.line-d, t, half*f)
+				set(n, g.line+1+d, t, -half*f)
+			}
+		}
+	}
+}
+
 // smoothJoins blends every seam of the joins (a pair per seam: near-far,
 // or near-connector and connector-far) in a few passes, so corners where
 // several seams meet settle; it returns the per-seam results.
@@ -482,6 +517,20 @@ func smoothJoins(w *World, z map[string]float64, joins []valleyJoin, feather, ma
 		for i := range seams {
 			seams[i].g.relax(w, z, relaxBand, 6)
 		}
+	}
+	// seal: a later seam's blend can move cells near the end of an earlier
+	// one (corners where several seams meet), so close what is left of the
+	// step on each line, tapered over a few cells, a few rounds
+	for k := 0; k < 3; k++ {
+		for i := range seams {
+			seams[i].g.seal(w, z, 6)
+		}
+		for i := range seams {
+			seams[i].g.relax(w, z, relaxBand, 4)
+		}
+	}
+	for i := range seams {
+		seams[i].g.seal(w, z, 6)
 	}
 	for i, s := range seams {
 		g := s.g
