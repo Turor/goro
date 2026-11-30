@@ -253,6 +253,27 @@ func (f *Frame) DrawWorldBillboard(cmd WorldBillboardCommand) {
 	f.worldBillboards = append(f.worldBillboards, cmd)
 }
 
+// WorldCommands returns a copy of the immediate 3D triangle draws submitted
+// this frame.
+func (f *Frame) WorldCommands() []WorldCommand {
+	if f == nil {
+		return nil
+	}
+	out := make([]WorldCommand, len(f.worldCommands))
+	copy(out, f.worldCommands)
+	return out
+}
+
+// WorldMeshes returns a copy of the retained meshes submitted this frame.
+func (f *Frame) WorldMeshes() []WorldMeshCommand {
+	if f == nil {
+		return nil
+	}
+	out := make([]WorldMeshCommand, len(f.worldMeshes))
+	copy(out, f.worldMeshes)
+	return out
+}
+
 // WorldBillboards returns a copy of the billboards submitted this frame.
 func (f *Frame) WorldBillboards() []WorldBillboardCommand {
 	if f == nil {
