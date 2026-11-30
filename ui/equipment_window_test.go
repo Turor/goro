@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kivutar/goro/db"
@@ -110,9 +111,9 @@ func TestEquipmentWindowOpensCentered(t *testing.T) {
 }
 
 func TestEquipmentWindowHeightHasNoCartContentRow(t *testing.T) {
-	want := ROWindowTitleHeight + equipmentWindowPad*2 + equipmentPreviewImageH + equipmentRowH*4 + ROWindowFooterHeight
+	want := ROWindowTitleHeight + equipmentWindowPad*2 + equipmentPreviewImageH + equipmentRowH + ROWindowFooterHeight
 	if equipmentWindowHeight != want {
-		t.Fatalf("equipment window height = %d, want content-fitting height %d", equipmentWindowHeight, want)
+		t.Fatalf("viewed-equipment height = %d, want paperdoll content-fitting height %d", equipmentWindowHeight, want)
 	}
 }
 
@@ -229,5 +230,50 @@ func TestEquipmentWindowSingleClickDoesNotUnequip(t *testing.T) {
 	window.activateItem(Context{}, item)
 	if window.lastClickItem != 0 {
 		t.Fatalf("second click lastClickItem = %d, want reset after double click", window.lastClickItem)
+	}
+}
+
+func TestEllipsizeTextWidthFitsAndAddsEllipsis(t *testing.T) {
+	measure := func(s string) float32 {
+		return float32(len([]rune(s))) * 10
+	}
+	if got := ellipsizeTextWidth("Hat", 50, measure); got != "Hat" {
+		t.Fatalf("short name = %q, want unchanged", got)
+	}
+	got := ellipsizeTextWidth("Costume Dropping Shadow", 80, measure)
+	if got == "Costume Dropping Shadow" {
+		t.Fatal("long name should truncate")
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Fatalf("truncated name %q should end with an ellipsis", got)
+	}
+	if measure(got) > 80 {
+		t.Fatalf("truncated name %q is %g wide, want <= 80", got, measure(got))
+	}
+	if ellipsizeTextWidth("Anything", 0, measure) != "" {
+		t.Fatal("zero width should yield an empty string")
+	}
+}
+
+func TestGearCostumeAndShadowSlotsFitTheirColumns(t *testing.T) {
+	if equipmentCostumeRows != 2 || equipmentShadowRows != 3 {
+		t.Fatalf("slot strip rows = costume %d shadow %d, want 2 and 3", equipmentCostumeRows, equipmentShadowRows)
+	}
+	rowW := equipmentLeftColW + equipmentCenterColW + equipmentRightColW
+	if rowW > equipmentWindowWidth-equipmentWindowPad*2 {
+		t.Fatalf("paired slot row width %d overflows the paperdoll content width %d", rowW, equipmentWindowWidth-equipmentWindowPad*2)
+	}
+	// Each label cell is a full side column, not a quarter of the row.
+	if equipmentLeftColW < equipmentWindowWidth/4 || equipmentRightColW < equipmentWindowWidth/4 {
+		t.Fatalf("side columns %d/%d should be wider than a 4-across cell", equipmentLeftColW, equipmentRightColW)
+	}
+}
+
+func TestGearWindowHeightFitsPaperdollAndCompositeBand(t *testing.T) {
+	_, height := gearWindowSize()
+	contentH := equipmentPaperdollColumnHeight(true) + equipmentWindowPad + gearCompositeBandHeight()
+	want := ROWindowTitleHeight + contentH + ROWindowFooterHeight
+	if height != want {
+		t.Fatalf("gear height = %d, want tight content height %d", height, want)
 	}
 }

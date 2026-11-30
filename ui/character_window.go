@@ -101,14 +101,7 @@ func (w *CharacterWindow) bindLayoutReload() {
 }
 
 func (w *CharacterWindow) windowHeight() int {
-	extra := 0
-	if characterWindowShowsAP(w.ctx.Session) {
-		extra = int(rotheme.ProgressBarHeight + characterVitalsGap)
-	}
-	if w.compact {
-		return characterWindowCompactHeight + extra
-	}
-	return characterWindowHeight + extra
+	return characterWindowOuterHeight(w.compact, characterWindowShowsAP(w.ctx.Session))
 }
 
 func (w *CharacterWindow) ToggleCompact() {
@@ -177,8 +170,10 @@ func (w *CharacterWindow) bodyTree(ctx Context) *primitives.BoxWidget {
 		jobName := strings.TrimSpace(db.JobDisplayName(int(character.Job)))
 		baseEXP := math.Floor(ratioInt64(progress.BaseExp, progress.NextBaseExp)*1000) / 10
 		compactRows := []widget.Widget{
-			rotheme.Text(fmt.Sprintf("Lv. %d / %s / Lv. %d / Exp. %.1f%%", progress.BaseLevel, jobName, progress.JobLevel, baseEXP)).
-				MaxLines(1).Ellipsis(),
+			primitives.Box(
+				rotheme.Text(fmt.Sprintf("Lv. %d / %s / Lv. %d / Exp. %.1f%%", progress.BaseLevel, jobName, progress.JobLevel, baseEXP)).
+					MaxLines(1).Ellipsis(),
+			).Height(characterNameLineH).CrossAlign(primitives.CrossAxisStretch),
 		}
 		compactRows = append(compactRows, characterResourceBars(vitals, contentWidth)...)
 		return primitives.Box(compactRows...).PaddingXY(characterBodyPadX, characterBodyPadY).Gap(characterVitalsGap).CrossAlign(primitives.CrossAxisStretch)
@@ -188,7 +183,9 @@ func (w *CharacterWindow) bodyTree(ctx Context) *primitives.BoxWidget {
 		name = "Player"
 	}
 	resourceCol := append([]widget.Widget{
-		rotheme.Text(name).MaxLines(1).Ellipsis(),
+		primitives.Box(rotheme.Text(name).MaxLines(1).Ellipsis()).
+			Height(characterNameLineH).
+			CrossAlign(primitives.CrossAxisStretch),
 	}, characterResourceBars(vitals, contentWidth-float32(characterPortraitSize)-characterHeaderGap)...)
 	return primitives.Box(
 		primitives.HBox(
@@ -265,7 +262,7 @@ func characterAlignedTextCell(text string, width float32, color widget.Color, al
 		rotheme.Text(text).
 			Color(color).
 			Align(align),
-	).Width(width).CrossAlign(primitives.CrossAxisStretch)
+	).Width(width).Height(characterNameLineH).CrossAlign(primitives.CrossAxisStretch)
 }
 
 func characterWindowData(s *session.Session) (session.Character, session.Vitals, session.Progress, session.Inventory) {

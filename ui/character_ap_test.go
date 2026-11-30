@@ -6,15 +6,14 @@ import (
 
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/session"
-	"github.com/kivutar/goro/ui/rotheme"
 )
 
 func TestCharacterWindowShowsFourthClassAP(t *testing.T) {
 	ctx := Context{Session: &session.Session{Vitals: session.Vitals{HP: 10, MaxHP: 20, SP: 3, MaxSP: 8, AP: 40, MaxAP: 200}}}
 	window := &CharacterWindow{}
 	window.Update(ctx, nil)
-	if window.height != characterWindowHeight+int(rotheme.ProgressBarHeight+characterVitalsGap) {
-		t.Fatalf("height = %d, want base plus an AP row", window.height)
+	if window.height != characterWindowOuterHeight(false, true) {
+		t.Fatalf("height = %d, want content-fit height with AP %d", window.height, characterWindowOuterHeight(false, true))
 	}
 	var labels []string
 	var walk func(widget.Widget)

@@ -48,8 +48,6 @@ var (
 func init() {
 	s := rotheme.Section("character", "player character window")
 	s.Int("width", &characterWindowWidth, 180, 960, "character window width")
-	s.Int("height", &characterWindowHeight, 80, 480, "character window height")
-	s.Int("compact_height", &characterWindowCompactHeight, 40, 320, "compact character window height")
 	s.Float("exp_panel_padding_x", &characterEXPPanelPaddingX, 0, 24, "exp panel horizontal padding")
 	s.Float("exp_panel_padding_y", &characterEXPPanelPaddingY, 0, 24, "exp panel vertical padding")
 	s.Float("exp_panel_gap", &characterEXPPanelGap, 0, 16, "gap between base and job exp rows")
@@ -84,4 +82,47 @@ func init() {
 	s.RGBA("bar_track_color", &characterBarTrackColor, "resource bar track")
 	s.RGBA("bar_text_color", &characterBarTextColor, "resource bar label")
 	s.RGBA("bar_text_shadow_color", &characterBarTextShadowColor, "resource bar label shadow")
+	recomputeCharacterWindowMetrics()
+	s.Int("height", &characterWindowHeight, 80, 480, "character window height; recomputed from the body tokens")
+	s.Int("compact_height", &characterWindowCompactHeight, 40, 320, "compact character window height; recomputed from the body tokens")
+	rotheme.OnLayoutApplied(recomputeCharacterWindowMetrics)
+}
+
+func characterResourceBarCount(hasAP bool) int {
+	if hasAP {
+		return 3
+	}
+	return 2
+}
+
+func characterResourceColumnHeight(hasAP bool) int {
+	bars := characterResourceBarCount(hasAP)
+	children := 1 + bars
+	return int(characterNameLineH) + bars*int(characterResourceBarH) + int(float32(children-1)*characterVitalsGap)
+}
+
+func characterEXPPanelHeight() int {
+	return int(characterEXPPanelPaddingY*2 + characterEXPBarHeight*2 + characterEXPPanelGap)
+}
+
+func characterWindowBodyHeight(compact, hasAP bool) int {
+	if compact {
+		bars := characterResourceBarCount(hasAP)
+		children := 1 + bars
+		return int(characterBodyPadY*2) + int(characterNameLineH) + bars*int(characterResourceBarH) + int(float32(children-1)*characterVitalsGap)
+	}
+	header := characterPortraitSize
+	if col := characterResourceColumnHeight(hasAP); col > header {
+		header = col
+	}
+	return int(characterBodyPadY*2) + header + characterEXPPanelHeight() + int(characterNameLineH) + int(characterBodyGap*2)
+}
+
+func characterWindowOuterHeight(compact, hasAP bool) int {
+	return ROWindowTitleHeight + characterWindowBodyHeight(compact, hasAP)
+}
+
+func recomputeCharacterWindowMetrics() {
+	characterWindowHeight = characterWindowOuterHeight(false, false)
+	characterWindowCompactHeight = characterWindowOuterHeight(true, false)
 }
