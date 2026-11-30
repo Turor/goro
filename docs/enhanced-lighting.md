@@ -41,20 +41,29 @@ Enhanced is meant for a discrete GPU. The cascaded shadow pass and the PCF
 lookups are the largest cost; on a software rasteriser (lavapipe) a scene
 that draws in about 7 ms in Classic takes about 17–27 ms in Enhanced.
 
-## Korangar lighting
+## Lighting model
 
-`korangar_lighting = true` (`--korangar-lighting`, or "Korangar lighting" in
-the settings window) switches Enhanced to Korangar's lighting model. It is
-off by default and has no effect without Enhanced.
+Enhanced is Korangar's renderer. No light is baked into vertex colours on the
+CPU: the ground, models and sprites keep their texture and map colours, and
+the GPU applies `saturate(ambient + sun * N.L * shadow + point lights)` once,
+in linear light. The sun direction follows Korangar (`lighting.rs`). As in
+Korangar, the GND lightmaps (the hand-painted shade and glows) are not used,
+so caves and dungeons rely on their RSW lights.
 
-- No light is baked into vertex colours on the CPU: the ground, models and
-  sprites keep their texture and map colours, and the GPU applies sun,
-  ambient, shadows and point lights once. The default Enhanced look also
-  keeps the classic CPU shading, which darkens some maps twice.
-- The sun direction follows Korangar (`lighting.rs`). On many maps this puts
-  the sun on the camera side, so model shadows fall behind the objects.
 - Sprites are lit as upright cylinders facing the camera, receive the sun
   shadow at a point just above the ground, and do not cast billboard
   shadows.
+- Point lights use Korangar's falloff, `(1 - (d/r)^2)^2`, at intensity 10.
 
-Changing the option rebuilds the cached map meshes.
+The old `korangar_lighting` setting and `--korangar-lighting` flag are
+accepted and ignored.
+
+## Starlight nights
+
+At night (the server's night, or Soul Link) Enhanced draws a stylised
+moonlit world instead of halving the sun: a cool blue-silver moon from the
+sun's direction, a raised moonlit ambient so the world stays readable,
+lamps 1.5x brighter, and a colour grade that lifts shadows toward blue and
+keeps lamp-lit pixels warm. `starlight_night = false` (`--starlight-night=false`,
+or the settings checkbox) keeps the plain dimmed night. The offline preview
+can start at night with `GORO_PREVIEW_NIGHT=1`.
