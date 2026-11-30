@@ -389,13 +389,16 @@ func windowTitleIconButton(kind rotheme.IconButtonKind, onClick func()) widget.W
 }
 
 type Window struct {
-	open          bool
-	x             int
-	y             int
-	width         int
-	height        int
-	titleHeight   int
-	dragBounds    geometry.Rect
+	open        bool
+	x           int
+	y           int
+	width       int
+	height      int
+	titleHeight int
+	dragBounds  geometry.Rect
+	// dragAllowed, when set, further restricts where a press in dragBounds
+	// can start a window move. Coordinates are local to the window origin.
+	dragAllowed   func(localX, localY int) bool
 	positioned    bool
 	userMoved     bool
 	userSized     bool
@@ -756,9 +759,14 @@ func (w *Window) Update(ctx client.Context) bool {
 	if dragBounds.IsEmpty() {
 		dragBounds = geometry.NewRect(0, 0, float32(w.width), float32(w.titleHeight))
 	}
-	if pointInRect(ctx.Input.MouseX-w.x, ctx.Input.MouseY-w.y,
+	localX := ctx.Input.MouseX - w.x
+	localY := ctx.Input.MouseY - w.y
+	if pointInRect(localX, localY,
 		int(dragBounds.Min.X), int(dragBounds.Min.Y), int(dragBounds.Width()), int(dragBounds.Height())) {
 		if w.titleButtonHit(ctx.Input.MouseX, ctx.Input.MouseY) {
+			return true
+		}
+		if w.dragAllowed != nil && !w.dragAllowed(localX, localY) {
 			return true
 		}
 		w.dragPending = true

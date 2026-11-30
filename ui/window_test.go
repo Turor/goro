@@ -590,3 +590,46 @@ func (w *windowDragEventRecorder) Event(widget.Context, event.Event) bool {
 	w.events++
 	return true
 }
+
+func TestWindowDragAllowedCanRejectAPress(t *testing.T) {
+	manager := &escapeMenuTestUIManager{}
+	app := &windowDragTestApp{}
+	inputState := input.NewState()
+	ctx := client.Context{
+		Input:     inputState,
+		UIApp:     app,
+		UIManager: manager,
+		ScreenW:   800,
+		ScreenH:   600,
+	}
+	window := NewWindow(100, 80)
+	window.dragBounds = geometry.NewRect(0, 0, 100, 80)
+	window.dragAllowed = func(localX, localY int) bool { return localX < 50 }
+	window.OpenAt(10, 20, primitives.Box())
+	window.Publish(ctx)
+
+	inputState.SetMousePosition(70, 25)
+	inputState.SetMouseButton(input.MouseButtonLeft, true)
+	if !window.Update(ctx) {
+		t.Fatal("rejected press was not consumed")
+	}
+	dragPastGrace(inputState)
+	window.Update(ctx)
+	if window.dragging || app.WindowDragActive() {
+		t.Fatal("dragAllowed did not reject the press")
+	}
+	inputState.EndFrame()
+	inputState.SetMouseButton(input.MouseButtonLeft, false)
+	window.Update(ctx)
+	inputState.EndFrame()
+
+	inputState.SetMousePosition(20, 25)
+	inputState.SetMouseButton(input.MouseButtonLeft, true)
+	if !window.Update(ctx) {
+		t.Fatal("allowed press was not consumed")
+	}
+	dragPastGrace(inputState)
+	if !window.Update(ctx) || !window.dragging {
+		t.Fatal("allowed press did not start a window drag")
+	}
+}

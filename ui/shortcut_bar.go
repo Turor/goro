@@ -278,7 +278,8 @@ func (b *ShortcutBar) Publish(ctx Context, actions GameActions, assets AssetProv
 		x, y := b.bounds(ctx)
 		b.window.SetAutoPosition(x, y)
 		b.window.SetSize(w, h)
-		b.window.dragBounds = geometry.NewRect(0, 0, float32(scaleInt(shortcutGripWidth, b.barScale())), float32(b.window.height))
+		b.window.dragBounds = geometry.NewRect(0, 0, float32(b.window.width), float32(b.window.height))
+		b.window.dragAllowed = b.allowWindowDrag
 		b.window.keepOnScreen(ctx)
 		if !b.window.IsOpen() {
 			b.window.Open(ctx, b.widgetTree())
@@ -526,9 +527,30 @@ func (b *ShortcutBar) updatePress(ctx Context, actions GameActions) bool {
 		b.dropDragged(ctx, press.slot, mx, my)
 		return true
 	}
+	if press.slot < 0 || press.slot >= shortcutTotalSlots || b.slots[press.slot].kind == shortcutEmpty {
+		// An empty-slot click does nothing. A drag from that slot is a
+		// window move, so leave this release for Window.Update.
+		return false
+	}
 	b.activate(ctx, actions, press.slot)
 	b.redraw()
 	return true
+}
+
+// allowWindowDrag is the window-move hit test: empty slots, padding, gaps,
+// the grip and other chrome start a drag, but filled slots keep their
+// item/skill drag and the +/− column keeps its row buttons.
+func (b *ShortcutBar) allowWindowDrag(localX, localY int) bool {
+	cx, cy, cw, ch := shortcutRowControlRect(b.window.width, b.visibleRowCount(), b.barScale())
+	if pointInRect(localX, localY, cx, cy, cw, ch) {
+		return false
+	}
+	mx, my := b.window.x+localX, b.window.y+localY
+	slot, ok := b.slotAt(b.ctx, mx, my)
+	if !ok || slot < 0 || slot >= shortcutTotalSlots {
+		return true
+	}
+	return b.slots[slot].kind == shortcutEmpty
 }
 
 // dropDragged moves a dragged slot: onto another slot it swaps, anywhere off
@@ -847,7 +869,9 @@ func (w *shortcutSlotButton) Event(ctx widget.Context, e event.Event) bool {
 	case event.MousePress:
 		switch mouse.Button {
 		case event.ButtonLeft:
-			w.bar.pressSlot(w.slot, int(mouse.GlobalPosition.X), int(mouse.GlobalPosition.Y))
+			if w.slot >= 0 && w.slot < shortcutTotalSlots && w.bar.slots[w.slot].kind != shortcutEmpty {
+				w.bar.pressSlot(w.slot, int(mouse.GlobalPosition.X), int(mouse.GlobalPosition.Y))
+			}
 			return true
 		case event.ButtonRight:
 			w.bar.hideTooltip()
