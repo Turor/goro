@@ -40,14 +40,20 @@ type AttendanceWindow struct {
 	board         *attendanceBoard
 }
 
+func (w *AttendanceWindow) syncSize() {
+	width, height := attendanceWindowSize()
+	w.EnsureWindow(width, height)
+	w.SetSize(width, height)
+}
+
 func (w *AttendanceWindow) Open(ctx Context, data int64) {
-	w.EnsureWindow(attendanceWindowW, attendanceWindowH)
+	w.syncSize()
 	w.ctx = ctx
 	w.applyData(data)
 	w.deferIcons = true
 	w.Window.Open(ctx, w.widgetTree(ctx))
 	w.OnLayoutReload(func() {
-		w.SetSize(attendanceWindowW, attendanceWindowH)
+		w.syncSize()
 		w.SetContent(w.widgetTree(w.ctx))
 	})
 	w.Publish(ctx)
@@ -59,7 +65,7 @@ func (w *AttendanceWindow) SetProgress(ctx Context, count int) {
 	if count < 0 {
 		count = 0
 	}
-	w.EnsureWindow(attendanceWindowW, attendanceWindowH)
+	w.syncSize()
 	w.ctx = ctx
 	w.day = count
 	w.claimed = true
@@ -68,7 +74,7 @@ func (w *AttendanceWindow) SetProgress(ctx Context, count int) {
 	if !w.IsOpen() {
 		w.Window.Open(ctx, w.widgetTree(ctx))
 		w.OnLayoutReload(func() {
-			w.SetSize(attendanceWindowW, attendanceWindowH)
+			w.syncSize()
 			w.SetContent(w.widgetTree(w.ctx))
 		})
 	} else {
@@ -84,7 +90,7 @@ func (w *AttendanceWindow) applyData(data int64) {
 }
 
 func (w *AttendanceWindow) Update(ctx Context, items *ItemWindows) bool {
-	w.EnsureWindow(attendanceWindowW, attendanceWindowH)
+	w.syncSize()
 	if !w.IsOpen() {
 		return false
 	}
@@ -122,24 +128,27 @@ func (w *AttendanceWindow) DrawTooltip(ctx Context, screen *render.Frame) {
 
 func (w *AttendanceWindow) widgetTree(ctx Context) widget.Widget {
 	w.board = newAttendanceBoard(w)
+	width, height := attendanceWindowSize()
 	return Win(
 		Title(msgOr(ctx, attendanceMsgTitle, "Attendance Check")),
 		CloseButton(true),
 		OnClose(func() { w.hideTooltip(); w.Close(); w.Publish(ctx) }),
-		Size(float32(attendanceWindowW), float32(attendanceWindowH)),
+		Size(float32(width), float32(height)),
 		Content(w.content(ctx)),
 		Footer(rotheme.Button("Check Reward", func() { w.claim(ctx) })),
 	)
 }
 
 func (w *AttendanceWindow) content(ctx Context) widget.Widget {
+	lineH := float32(attendanceLineH())
+	innerW := float32(attendanceContentInnerW())
 	header := primitives.Box(
-		rotheme.Label("Event Period: Ongoing (20-day cycle, repeats)").MaxLines(1),
-		rotheme.Label(w.statusText()).MaxLines(1),
-		rotheme.Label(fmt.Sprintf("Remaining days: %d", w.remainingDays())).MaxLines(1),
-	).Gap(float32(attendanceGap))
+		primitives.Box(rotheme.Label("Event Period: Ongoing (20-day cycle, repeats)").MaxLines(1)).Height(lineH),
+		primitives.Box(rotheme.Label(w.statusText()).MaxLines(1)).Height(lineH),
+		primitives.Box(rotheme.Label(fmt.Sprintf("Remaining days: %d", w.remainingDays())).MaxLines(1)).Height(lineH),
+	).Gap(float32(attendanceGap)).Width(innerW)
 	board := primitives.Box(w.board).Width(float32(attendanceBoardW())).Height(float32(attendanceBoardH()))
-	return primitives.Box(header, board).Padding(float32(attendancePad)).Gap(float32(attendanceGap))
+	return primitives.Box(header, board).Padding(float32(attendancePad)).Gap(float32(attendanceGap)).Width(float32(attendanceContentW()))
 }
 
 func (w *AttendanceWindow) statusText() string {

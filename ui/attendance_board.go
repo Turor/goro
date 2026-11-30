@@ -28,7 +28,7 @@ func newAttendanceBoard(win *AttendanceWindow) *attendanceBoard {
 func (b *attendanceBoard) Layout(ctx widget.Context, constraints geometry.Constraints) geometry.Size {
 	scale := rotheme.ContentScale()
 	b.cellW = float32(attendanceCellW) * scale
-	b.cellH = float32(attendanceCellH) * scale
+	b.cellH = float32(attendanceUsedCellH()) * scale
 	b.gap = float32(attendanceGap) * scale
 	pref := geometry.Sz(float32(attendanceBoardW())*scale, float32(attendanceBoardH())*scale)
 	size := constraints.Constrain(pref)

@@ -17,10 +17,14 @@ import (
 	"github.com/kivutar/goro/ui/rotheme"
 )
 
-func TestRenderAttendanceIconsShot(t *testing.T) {
+func TestRenderAttendanceFitShots(t *testing.T) {
 	out := os.Getenv("GORO_SHOT_OUT")
 	if out == "" {
 		t.Fatal("GORO_SHOT_OUT is required")
+	}
+	largeOut := os.Getenv("GORO_SHOT_OUT_LARGE")
+	if largeOut == "" {
+		t.Fatal("GORO_SHOT_OUT_LARGE is required")
 	}
 	dataDir := os.Getenv("GORO_DATA_DIR")
 	if dataDir == "" {
@@ -35,16 +39,27 @@ func TestRenderAttendanceIconsShot(t *testing.T) {
 	if len(rewards) == 0 {
 		t.Fatal("no attendance rewards loaded from data dir")
 	}
+
+	restore := rotheme.Default.Typography.TextSize
+	t.Cleanup(func() { rotheme.Default.Typography.TextSize = restore })
+
+	rotheme.Default.Typography.TextSize = restore
+	renderAttendanceShot(t, manager, rewards, out)
+	rotheme.Default.Typography.TextSize = 18
+	renderAttendanceShot(t, manager, rewards, largeOut)
+}
+
+func renderAttendanceShot(t *testing.T, manager *res.Manager, rewards []res.AttendanceReward, out string) {
+	t.Helper()
 	ctx := Context{
 		Resources: manager,
 		Input:     input.NewState(),
 		UIManager: NewManager(),
-		ScreenW:   1280,
-		ScreenH:   720,
+		ScreenW:   1600,
+		ScreenH:   1200,
 		Session:   &session.Session{},
 	}
 	window := &AttendanceWindow{}
-	// 3 days claimed, today still claimable, so claimed / today / upcoming all show.
 	window.Open(ctx, 30)
 	window.Update(ctx, nil)
 	window.Update(ctx, nil)
@@ -52,8 +67,9 @@ func TestRenderAttendanceIconsShot(t *testing.T) {
 		t.Fatalf("expected GRF icon for item %d", rewards[0].ItemID)
 	}
 	root := window.widgetTree(ctx)
+	width, height := attendanceWindowSize()
 	pad := 48
-	r := offscreen.NewRenderer(attendanceWindowW+pad, attendanceWindowH+pad, offscreen.WithBackground(rotheme.Default.Colors.PanelBody), offscreen.WithScale(1))
+	r := offscreen.NewRenderer(width+pad, height+pad, offscreen.WithBackground(rotheme.Default.Colors.PanelBody), offscreen.WithScale(1))
 	r.Render(root)
 	img := r.Image()
 	if img == nil {
@@ -71,26 +87,9 @@ func TestRenderAttendanceIconsShot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if nearlyBlankAttendance(img) {
-		t.Fatal("attendance shot looks blank")
+		t.Fatalf("attendance shot looks blank: %s", out)
 	}
-	t.Logf("wrote %s %dx%d rewards=%d", out, img.Bounds().Dx(), img.Bounds().Dy(), len(rewards))
-}
-
-func nearlyBlankAttendance(img *image.RGBA) bool {
-	b := img.Bounds()
-	if b.Dx() < 40 || b.Dy() < 40 {
-		return true
-	}
-	var colored int
-	for y := b.Min.Y; y < b.Max.Y; y += 4 {
-		for x := b.Min.X; x < b.Max.X; x += 4 {
-			c := img.RGBAAt(x, y)
-			if c.A > 8 && (c.R < 40 || c.G < 40 || c.B < 40 || c.R > 80 || c.G > 80 || c.B > 80) {
-				colored++
-			}
-		}
-	}
-	return colored < 20
+	t.Logf("wrote %s %dx%d window=%dx%d text=%v rewards=%d", out, img.Bounds().Dx(), img.Bounds().Dy(), width, height, rotheme.Default.Typography.TextSize, len(rewards))
 }
 
 func attendanceShotDataDir(t *testing.T, src string) string {
@@ -128,4 +127,21 @@ func attendanceShotDataDir(t *testing.T, src string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+func nearlyBlankAttendance(img *image.RGBA) bool {
+	b := img.Bounds()
+	if b.Dx() < 40 || b.Dy() < 40 {
+		return true
+	}
+	var colored int
+	for y := b.Min.Y; y < b.Max.Y; y += 4 {
+		for x := b.Min.X; x < b.Max.X; x += 4 {
+			c := img.RGBAAt(x, y)
+			if c.A > 8 && (c.R < 40 || c.G < 40 || c.B < 40 || c.R > 80 || c.G > 80 || c.B > 80) {
+				colored++
+			}
+		}
+	}
+	return colored < 20
 }
