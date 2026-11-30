@@ -194,6 +194,7 @@ type LoginConfig struct {
 	CharSlot       int
 	KeepID         bool
 	SavedUsername  string
+	KeepPassword   bool
 }
 
 type AudioConfig struct {
@@ -425,7 +426,7 @@ func (cfg Config) SaveScriptPath(path string) (string, error) {
 // SaveLoginID remembers only the ID, independently of explicit login credentials.
 func (cfg Config) SaveLoginID(username string, keep bool) (string, error) {
 	if !keep {
-		username = ""
+		return cfg.SaveLoginIdentity(username, false, false)
 	}
 	if strings.ContainsAny(username, "\r\n\x00") {
 		return "", fmt.Errorf("login ID must be a single line without NUL characters")
@@ -776,6 +777,8 @@ func applyConfigValue(cfg *Config, section, key, value string) error {
 		return setBool(value, &cfg.Login.KeepID)
 	case "login.savedusername":
 		cfg.Login.SavedUsername = value
+	case "login.keeppassword":
+		return setBool(value, &cfg.Login.KeepPassword)
 	case "audio.bgm":
 		return setBool(value, &cfg.Audio.BGM)
 	case "audio.noaudio":
@@ -1038,7 +1041,7 @@ func iniSectionHeader(section string) string {
 }
 
 func sortedINIKeys(values map[string]string) []string {
-	preferred := []string{"fullscreen", "vsync", "max_fps", "fps", "bgm_volume", "sfx_volume", "no_shift", "no_ctrl", "keep_id", "saved_username", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}
+	preferred := []string{"fullscreen", "vsync", "max_fps", "fps", "bgm_volume", "sfx_volume", "no_shift", "no_ctrl", "keep_id", "saved_username", "keep_password", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}
 	keys := make([]string, 0, len(values))
 	seen := make(map[string]bool, len(values))
 	for _, key := range preferred {

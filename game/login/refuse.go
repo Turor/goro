@@ -54,6 +54,7 @@ func (m *Screen) applyAccountRefuseLogin(ctx client.Context, refusal network.Acc
 	if m.disconnectDialog.IsOpen() {
 		return
 	}
+	m.clearSavedPasswordAfterFailedLogin(ctx)
 	m.disconnectDialog.OpenAlert(ctx, "Login failed", message, func() {
 		m.status = "enter account credentials"
 	})

@@ -20,6 +20,7 @@ type Session struct {
 	Dead                 bool
 	KeepLoginID          bool
 	SavedUsername        string
+	RememberPassword     bool
 	NoShift              bool
 	NoCtrl               bool
 	BattleMode           bool

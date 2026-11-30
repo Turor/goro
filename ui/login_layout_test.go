@@ -17,7 +17,7 @@ func TestLoginScreensRebuildOnLayoutReload(t *testing.T) {
 	manager := NewManager()
 	ctx := client.Context{Input: input.NewState(), UIManager: manager, ScreenW: 1280, ScreenH: 720}
 
-	login := NewLoginWindow(ctx, "user", "", false, LoginWindowCallbacks{})
+	login := NewLoginWindow(ctx, "user", "", false, false, LoginWindowCallbacks{})
 	login.Publish(ctx)
 	service := NewServiceWindow(ctx, []string{"Prontera", "Morroc"}, ServiceWindowOptions{Title: "Server"}, ServiceWindowCallbacks{})
 	service.Publish(ctx)

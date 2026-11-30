@@ -23,7 +23,7 @@ func TestLoginControllerFieldFocusAndSubmit(t *testing.T) {
 	manager.SetUIApp(bridge)
 	ctx := client.Context{ScreenW: 800, ScreenH: 600, UIApp: bridge, UIManager: manager}
 	submitted := 0
-	w := NewLoginWindow(ctx, "account", "", false, LoginWindowCallbacks{OnSubmit: func() { submitted++ }})
+	w := NewLoginWindow(ctx, "account", "", false, false, LoginWindowCallbacks{OnSubmit: func() { submitted++ }})
 	w.Publish(ctx)
 	app.Frame()
 	w.Control(ctx, "up")
@@ -51,7 +51,7 @@ func TestLoginWindowInitialFocusAndTabNavigation(t *testing.T) {
 	manager := NewManager()
 	manager.SetUIApp(bridge)
 	ctx := client.Context{ScreenW: 800, ScreenH: 600, UIApp: bridge, UIManager: manager}
-	window := NewLoginWindow(ctx, "", "", false, LoginWindowCallbacks{})
+	window := NewLoginWindow(ctx, "", "", false, false, LoginWindowCallbacks{})
 	window.Publish(ctx)
 	app.Frame()
 	app.Window().DrawTo(&uitest.MockCanvas{})
@@ -98,9 +98,9 @@ func TestLoginWindowLabelsFillRightAlignedColumn(t *testing.T) {
 	if len(windowChildren) < 2 || len(windowChildren[1].Children()) != 1 {
 		t.Fatal("login window content tree is incomplete")
 	}
-	rows := windowChildren[1].Children()[0].Children()[0].Children()
-	if len(rows) != 2 {
-		t.Fatalf("login form rows = %d, want Account and Password", len(rows))
+	rows := windowChildren[1].Children()[0].Children()
+	if len(rows) != 3 {
+		t.Fatalf("login form rows = %d, want Account, Password and options", len(rows))
 	}
 
 	for i, want := range []string{"Account", "Password"} {
@@ -135,7 +135,7 @@ func TestLoginWindowKeepToggleSurvivesResize(t *testing.T) {
 	manager.SetUIApp(bridge)
 	ctx := client.Context{ScreenW: 800, ScreenH: 600, UIApp: bridge, UIManager: manager}
 	submitted := false
-	window := NewLoginWindow(ctx, "remembered-id", "", true, LoginWindowCallbacks{
+	window := NewLoginWindow(ctx, "remembered-id", "", true, false, LoginWindowCallbacks{
 		OnSubmit: func() { submitted = true },
 	})
 	window.Publish(ctx)
@@ -170,5 +170,76 @@ func TestLoginWindowKeepToggleSurvivesResize(t *testing.T) {
 	app.HandleEvent(event.NewKeyEvent(event.KeyPress, event.KeyEnter, 0, event.ModNone))
 	if !submitted {
 		t.Fatal("returning to Password did not allow login submission")
+	}
+}
+
+func TestLoginWindowRememberPasswordImpliesKeepAndDeletesImmediately(t *testing.T) {
+	app := uiapp.New()
+	bridge := loginWindowTestApp{basicMenuTestApp{app: app}}
+	manager := NewManager()
+	manager.SetUIApp(bridge)
+	ctx := client.Context{ScreenW: 800, ScreenH: 600, UIApp: bridge, UIManager: manager}
+	deleted := 0
+	window := NewLoginWindow(ctx, "hero", "secret-pass", false, false, LoginWindowCallbacks{
+		OnRememberPassword: func(remember bool) {
+			if !remember {
+				deleted++
+			}
+		},
+	})
+	window.Publish(ctx)
+	app.Frame()
+	window.SetRememberPassword(true)
+	if !window.RememberPassword || !window.KeepID {
+		t.Fatal("checking Remember password did not also keep the account")
+	}
+	if deleted != 0 {
+		t.Fatal("checking Remember password deleted a stored password")
+	}
+	window.SetRememberPassword(false)
+	if window.RememberPassword || !window.KeepID || deleted != 1 {
+		t.Fatal("unchecking Remember password did not delete immediately while keeping the account")
+	}
+	window.SetRememberPassword(true)
+	window.SetKeepID(false)
+	if window.KeepID || window.RememberPassword || deleted != 2 {
+		t.Fatal("unchecking Keep did not also forget the stored password")
+	}
+}
+
+func TestLoginWindowRememberTabOrderAndResize(t *testing.T) {
+	app := uiapp.New()
+	bridge := loginWindowTestApp{basicMenuTestApp{app: app}}
+	manager := NewManager()
+	manager.SetUIApp(bridge)
+	ctx := client.Context{ScreenW: 800, ScreenH: 600, UIApp: bridge, UIManager: manager}
+	window := NewLoginWindow(ctx, "hero", "secret-pass", true, true, LoginWindowCallbacks{})
+	window.Publish(ctx)
+	app.Frame()
+	app.Window().DrawTo(&uitest.MockCanvas{})
+	if !window.KeepID || !window.RememberPassword {
+		t.Fatal("prefilled remember-password state was lost")
+	}
+	if app.Window().Context().FocusedWidget() != window.password {
+		t.Fatal("prefilled account and password did not focus Password")
+	}
+	app.HandleEvent(event.NewKeyEvent(event.KeyPress, event.KeyTab, 0, event.ModNone))
+	if app.Window().Context().FocusedWidget() != window.keep {
+		t.Fatal("Keep was not reachable after Password")
+	}
+	app.HandleEvent(event.NewKeyEvent(event.KeyPress, event.KeyTab, 0, event.ModNone))
+	if app.Window().Context().FocusedWidget() != window.remember {
+		t.Fatal("Remember password was not reachable after Keep")
+	}
+	ctx.ScreenW = 1024
+	window.SetContext(ctx)
+	window.Publish(ctx)
+	app.Frame()
+	app.Window().DrawTo(&uitest.MockCanvas{})
+	if !window.KeepID || !window.RememberPassword || window.Username != "hero" || window.Password != "secret-pass" {
+		t.Fatal("resize lost the remembered credentials or checkbox state")
+	}
+	if app.Window().Context().FocusedWidget() != window.remember {
+		t.Fatal("resize stole focus from Remember password")
 	}
 }
