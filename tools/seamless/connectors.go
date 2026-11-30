@@ -22,6 +22,11 @@ type Connector struct {
 	// through both maps' border hills too.
 	Valley bool `yaml:"valley,omitempty"`
 	Width  int  `yaml:"width,omitempty"`
+	// Lake (with Valley) floods the field around the channel, which becomes
+	// a bridge deck (Width cells) across it; Shore rows next to each joined
+	// edge slope down to the water (default 10).
+	Lake  bool `yaml:"lake,omitempty"`
+	Shore int  `yaml:"shore,omitempty"`
 }
 
 // connSide is how a new map's ramp is built once the heights are known.
@@ -31,6 +36,8 @@ type connSide struct {
 	Valley    bool
 	Width     int
 	Entry     string
+	Lake      bool
+	Shore     int
 }
 
 // resolveNewMaps places a set of connector fields that together cut the
@@ -203,7 +210,7 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 		links = append(links, Link{ID: fmt.Sprintf("%s-%da", e.ID, i+1), A: c.Name, B: c.Near, Offset: Pt{-org.X, -org.Y}},
 			Link{ID: fmt.Sprintf("%s-%db", e.ID, i+1), A: c.Name, B: c.Far, Offset: off.Sub(org)})
 		nms = append(nms, nm)
-		sides[c.Name] = connSide{c.Near, c.Far, sd, c.Valley, c.Width, e.ID}
+		sides[c.Name] = connSide{c.Near, c.Far, sd, c.Valley, c.Width, e.ID, c.Lake, c.Shore}
 		length := h
 		if sd == East || sd == West {
 			length = w

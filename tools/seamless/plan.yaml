@@ -13,6 +13,11 @@
 version: 1
 width: 6   # default corridor width in cells
 band: 120  # search depth from the facing edge
+# t409u: "We need to make sure there are no black voids between zones, so the zones need to smoothly
+# connect there" - every hole inside a placement group and every gap (up to void_gap cells) between two
+# joined maps gets a fill patch interpolated from the surrounding maps (heights, walkable share, colour)
+fill_voids: true
+void_gap: 64
 entries:
   - id: P01
     request: "Morroc is also missing from where it should be"
@@ -246,7 +251,9 @@ entries:
     type: new_maps
     maps: [pay_fild12, pay_fild13, pay_fild14, pay_fild01, payon, pay_fild07, pay_fild08, pay_fild10, pay_fild09]
     connectors:
-      - {name: pay_fild12, near: pay_fild01, far: payon, side: N, valley: true, style: "Payon forest valley from pay_fild01's north road up to Payon's south gate"}
+      # t410u: "Payon field 12 should be a bridge across the lake connecting the two zones" - the field is a
+      # lake (one water level, shores sloping from both maps' edges), the channel an 8-cell walkable bridge deck
+      - {name: pay_fild12, near: pay_fild01, far: payon, side: N, valley: true, lake: true, width: 8, shore: 10, style: "lake crossed by a Payon wooden bridge from pay_fild01's north road to Payon's south gate"}
       - {name: pay_fild13, near: pay_fild07, far: pay_fild08, side: N, valley: true, style: "longer pine valley between pay_fild07 and pay_fild08"}
       - {name: pay_fild14, near: pay_fild10, far: pay_fild09, side: N, valley: true, style: "longer pine valley between pay_fild10 and pay_fild09"}
     search: {dx: [0, 160], dy: [20, 260], step: 10}
@@ -284,10 +291,36 @@ entries:
       ground at both ends); the valley fields of P36-P38 are carved the same way. Then every join (seams and
       valley fields) is walked with A* over the joined maps' walkable cells; `seamless plan -check-paths`
       fails when one cannot be walked.
+  - id: P40
+    request: "The city walls on gef 00 gef 04 and gef 07 need to be removed"
+    type: remove_walls
+    maps: [gef_fild00, gef_fild04, gef_fild07]
+    models: ["게페니아\\성벽"]  # 성벽01 wall segments, 성벽망루 towers, 성벽초소 guard posts
+    radius: 7
+    # each wall stands on a blocked terrace that runs out to the side facing the town: the band is opened
+    # from the wall to that edge. geffen is added for its own ring where it faces gef_fild00 (e), gef_fild07
+    # (w) and gef_fild04 (n); the south wall (gef_fild01) stays. "/n" is the depth from that side in cells
+    edges: {gef_fild00: "w/64", gef_fild04: "s/64", gef_fild07: "e/64", geffen: "e w n/40"}
+    notes: >-
+      the wall models leave the three fields (viewer and the client edit list in the report), the blocked
+      cells under and between the two wall rows become walkable and the wall terrace is relaxed into a ramp
+  - id: P41
+    request: "gef 5 and 7 need the terrain cleared out and a path connecting them at 103 gef 06 to 08 needs the valley connected smoothly through 104"
+    type: carve_region
+    maps: [geffen, gef_fild00, gef_fild04, gef_fild05, gef_fild06, gef_fild07, gef_fild08]
+    width: 8
+    join_width:
+      "gef_fild05 - gef_fild07": 22   # marker 103: a cleared path through the hills
+      "gef_fild06 - gef_fild08": 16   # marker 104: the valley carried across the seam
+    smooth: 16
+    smooth_max: 32
+    notes: >-
+      the Geffen fields' seams get channels through the border hills (22 cells wide at 103, 16 at 104),
+      every join is walked with A*, and the terrain is blended across every seam like P39
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
-  - {name: geffen, title: "Geffen (P05 P16)", maps: [geffen, gef_fild00, gef_fild01, gef_fild03, gef_fild04, gef_fild06, gef_fild07, gef_fild13], margin: 40}
+  - {name: geffen, title: "Geffen (P05 P16 P40 P41): walls out, 103 and 104 joined", maps: [geffen, gef_fild00, gef_fild01, gef_fild03, gef_fild04, gef_fild05, gef_fild06, gef_fild07, gef_fild08, gef_fild13], margin: 40}
   - {name: comodo-morroc, title: "Comodo - Morroc (P17-P19)", maps: [comodo, cmd_fild01, cmd_fild02, cmd_fild03, cmd_fild04, cmd_fild07, cmd_fild08, cmd_fild09, moc_fild12, morocc], margin: 40}
   - {name: rachel-veins, title: "Rachel - Veins (P11)", maps: [rachel, ra_fild12, ra_fild11, ra_fild13, ve_fild01, ve_fild02, ve_fild03, veins], margin: 40}
   - {name: gonryun, title: "Gonryun (P20)", maps: [gonryun, gon_fild01], margin: 60}
