@@ -54,58 +54,6 @@ func TestWaterChunks(t *testing.T) {
 	t.Logf("water verts=%d frame %d->%d uv %.3f->%.3f meshUV=%v", len(first[0].Vertices), first[0].Anim.Frame, second[0].Anim.Frame, first[0].Anim.UVOffset, second[0].Anim.UVOffset, mesh.UVOffset())
 }
 
-func TestAnimatedNodes(t *testing.T) {
-	rsm := &res.RSM{
-		Nodes: []res.RSMNode{{
-			Name:   "root",
-			Matrix: identityRSMMatrix(),
-			Scale:  res.RSMVector3{X: 1, Y: 1, Z: 1},
-			Vertices: []res.RSMVector3{
-				{X: 0, Y: 0, Z: 0},
-				{X: 1, Y: 0, Z: 0},
-				{X: 0, Y: 1, Z: 0},
-			},
-			Faces: []res.RSMFace{{VertexIndices: [3]uint16{0, 1, 2}}},
-			PositionKeyframes: []res.RSMPositionKeyframe{
-				{Frame: 0, Pos: res.RSMVector3{}},
-				{Frame: 100, Pos: res.RSMVector3{X: 5}},
-			},
-		}},
-	}
-	system := &System{}
-	placement := ModelPlacement{Index: 3, Model: res.RSWModel{Scale: res.RSWVector3{X: 1, Y: 1, Z: 1}}}
-	rsw := &res.RSW{}
-	first := system.BuildAnimatedNodes(rsm, rsw, placement, 0)
-	if len(first) != 1 || len(first[0].Vertices) == 0 {
-		t.Fatalf("animated nodes = %d", len(first))
-	}
-	vertex := &first[0].Vertices[0]
-	screen := newRetainScreen()
-	system.DrawAnimatedRSMPlacement(screen, nil, rsw, rsm, placement, 0)
-	key := animatedRetainKey{rsm: rsm, name: "root"}
-	cached := system.animatedRetain[key]
-	if cached == nil || cached.mesh == nil {
-		t.Fatal("animated draw did not retain a mesh")
-	}
-	modelEarly := cached.mesh.ModelMatrix()
-	screen.BeginFrame()
-	system.DrawAnimatedRSMPlacement(screen, nil, rsw, rsm, placement, 100)
-	second := system.BuildAnimatedNodes(rsm, rsw, placement, 100)
-	if len(second) != 1 || &second[0].Vertices[0] != vertex {
-		t.Fatal("animated node vertices were rebuilt")
-	}
-	if second[0].Transform == first[0].Transform {
-		t.Fatal("animated node transform did not change")
-	}
-	if cached.mesh.ModelMatrix() == modelEarly {
-		t.Fatal("retained mesh kept the previous node transform")
-	}
-	if &cached.vertices[0] != vertex {
-		t.Fatal("retained animated vertex storage changed")
-	}
-	t.Logf("animated verts=%d transform changed model changed", len(first[0].Vertices))
-}
-
 func TestRSMFrustum(t *testing.T) {
 	gnd := &res.GND{Width: 200, Height: 200}
 	rsw := &res.RSW{Models: []res.RSWModel{

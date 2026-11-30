@@ -300,49 +300,34 @@ func (s *animatedRSMScratch) reset() {
 	s.worldVerts = s.worldVerts[:0]
 }
 
+// DrawAnimatedRSMPlacement draws a model whose nodes have keyframes. Each frame
+// poses the node vertices on the CPU and batches the faces per texture with the
+// same per-face texture, UV and shading rules as the static mesh path. A
+// placement never shares geometry or a model matrix with another placement of
+// the same RSM, so every instance (map models and skill units) is drawn.
 func (m *System) DrawAnimatedRSMPlacement(screen *render.Frame, manager *res.Manager, rsw *res.RSW, rsm *res.RSM, visible ModelPlacement, frame int) {
-	if m == nil || screen == nil {
+	if m == nil || screen == nil || rsm == nil {
 		return
 	}
-	if m.WhitePixel == nil {
-		m.WhitePixel = render.NewImage(1, 1)
-		m.WhitePixel.Fill(color.White)
+	context, ok := m.rsmPlacementContext(rsm, rsw, visible)
+	if !ok {
+		return
 	}
-	nodes := m.BuildAnimatedNodes(rsm, rsw, visible, frame)
-	for _, node := range nodes {
-		cached := m.animatedRetain[animatedRetainKey{rsm: rsm, name: node.Name}]
-		if cached == nil || len(cached.vertices) == 0 {
+	nodeMatrices := m.animatedRSMNodeMatrices(rsm, frame)
+	batchOrder := m.rsmAnimScratch.batches[:0]
+	for _, nodeIndex := range context.nodeIndices {
+		if nodeIndex < 0 || nodeIndex >= len(rsm.Nodes) {
 			continue
 		}
-		texture := m.WhitePixel
-		options := render.DrawTrianglesOptions{
-			Filter:     render.FilterLinear,
-			Address:    render.AddressRepeat,
-			DepthTest:  true,
-			DepthWrite: true,
-		}
-		if src := rsmNodeByName(rsm, node.Name); src != nil && len(src.Faces) > 0 && len(src.Vertices) > int(src.Faces[0].VertexIndices[0]) && len(src.Vertices) > int(src.Faces[0].VertexIndices[1]) && len(src.Vertices) > int(src.Faces[0].VertexIndices[2]) {
-			face := src.Faces[0]
-			a := vectorFromRSM(src.Vertices[face.VertexIndices[0]])
-			b := vectorFromRSM(src.Vertices[face.VertexIndices[1]])
-			c := vectorFromRSM(src.Vertices[face.VertexIndices[2]])
-			options = rsmDrawOptionsForVertices(render.FilterLinear, render.AddressRepeat, a, b, c, visible.Index)
-			if manager != nil {
-				name, _ := rsmFaceTexture(rsm, src, face)
-				if loaded := m.groundTexture(manager, name); loaded != nil {
-					texture = loaded
-				}
-			}
-		}
-		if cached.mesh == nil {
-			cached.mesh = render.NewWorldMeshWithLightmap(cached.vertices, cached.indices, texture, nil, &options)
-		} else if texture != m.WhitePixel {
-			cached.mesh.SetTexture(texture)
-		}
-		cached.mesh.SetModel(mat4ToFloat32(node.Transform))
-		screen.DrawWorldMesh(cached.mesh)
+		node := &rsm.Nodes[nodeIndex]
+		m.drawAnimatedRSMNodeTriangles(screen, manager, rsm, node, nodeMatrices[node.Name], context, visible, &batchOrder)
 	}
-	m.rsmAnimScratch.reset()
+	for i := range batchOrder {
+		batchOrder[i].Flush()
+		batchOrder[i].Clear()
+	}
+	m.rsmAnimScratch.batches = batchOrder[:0]
+	m.rsmAnimScratch.worldVerts = m.rsmAnimScratch.worldVerts[:0]
 }
 
 func rsmNodeByName(rsm *res.RSM, name string) *res.RSMNode {

@@ -23,7 +23,15 @@ func main() {
 	dataURL := flag.String("data-url", "", "stream files missing from --data-dir from this asset server (e.g. https://assets.example.invalid/client/)")
 	dataCache := flag.String("data-cache", "", "cache directory for streamed files (default: a temporary directory)")
 	streamMap := flag.String("stream-map", "", "with --data-url: load this map (rsw, gnd, gat and its ground textures) and exit")
+	mapModels := flag.String("map-models", "", "audit RSM models and textures for these maps (comma-separated, or \"towns\") and exit")
 	flag.Parse()
+	if *mapModels != "" {
+		if *dataDir == "" {
+			fmt.Fprintln(os.Stderr, "--data-dir is required")
+			os.Exit(2)
+		}
+		os.Exit(runMapModels(*dataDir, *mapModels))
+	}
 	if *streamMap != "" {
 		os.Exit(runStreamMap(*dataDir, *dataURL, *dataCache, *streamMap))
 	}

@@ -127,20 +127,23 @@ func ParseRSM(data []byte) (*RSM, error) {
 		rsm.Alpha = float32(reader.u8()) / 255
 	}
 
-	var versionTextures []string
+	var rootNodeNames []string
 	switch {
 	case rsm.versionAtLeast(2, 3):
+		// 2.3+ has no model texture table; nodes name their textures.
 		rsm.FrameRatePerSecond = reader.f32()
-		versionTextures = readRSMStringTable(&reader, true)
+		rootNodeNames = readRSMStringTable(&reader, true)
 	case rsm.versionAtLeast(2, 2):
 		rsm.FrameRatePerSecond = reader.f32()
 		rsm.Textures = readRSMStringTable(&reader, true)
-		versionTextures = readRSMStringTable(&reader, true)
+		rootNodeNames = readRSMStringTable(&reader, true)
 	default:
 		reader.skip(16)
 		rsm.Textures = readRSMStringTable(&reader, false)
 		rsm.MainNodeName = fixedBinaryString(reader.bytes(40))
-		versionTextures = append(versionTextures, rsm.MainNodeName)
+	}
+	if rsm.MainNodeName == "" && len(rootNodeNames) > 0 {
+		rsm.MainNodeName = rootNodeNames[0]
 	}
 
 	nodeCount := reader.i32()
@@ -179,7 +182,8 @@ func ParseRSM(data []byte) (*RSM, error) {
 	}
 
 	if rsm.versionAtLeast(2, 3) {
-		rsm.Textures = appendUniqueStrings(rsm.Textures, versionTextures...)
+		// Build the model texture table from the node texture names. The
+		// root node names read above are node names, not textures.
 		for nodeIndex := range rsm.Nodes {
 			for refIndex := range rsm.Nodes[nodeIndex].TextureRefs {
 				name := rsm.Nodes[nodeIndex].TextureRefs[refIndex].Name
