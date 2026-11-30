@@ -237,7 +237,7 @@ func (w *ItemInfoWindow) descriptionPanel(ctx Context) widget.Widget {
 func itemInfoTextLineWidget(line itemInfoTextLine) widget.Widget {
 	if len(line.Runs) == 0 {
 		return rotheme.Text(" ").
-			Color(itemInfoWidgetColor(inventoryTextColor)).
+			Color(itemInfoWidgetColor(color.RGBA{})).
 			LineHeight(float32(itemInfoLineH) / rotheme.Default.Typography.TextSize)
 	}
 	runs := make([]widget.Widget, 0, len(line.Runs))
@@ -253,7 +253,7 @@ func itemInfoTextLineWidget(line itemInfoTextLine) widget.Widget {
 	}
 	if len(runs) == 0 {
 		return rotheme.Text(" ").
-			Color(itemInfoWidgetColor(inventoryTextColor)).
+			Color(itemInfoWidgetColor(color.RGBA{})).
 			LineHeight(float32(itemInfoLineH) / rotheme.Default.Typography.TextSize)
 	}
 	return primitives.HBox(runs...).
@@ -505,7 +505,7 @@ type itemInfoTextRun struct {
 func parseItemInfoTextLine(text string) itemInfoTextLine {
 	runes := []rune(text)
 	line := itemInfoTextLine{}
-	currentColor := inventoryTextColor
+	currentColor := color.RGBA{} // A==0 means the theme body text token
 	current := make([]rune, 0, len(runes))
 	flush := func() {
 		if len(current) == 0 {
@@ -674,6 +674,11 @@ func runeLen(text string) int {
 }
 
 func itemInfoWidgetColor(c color.RGBA) widget.Color {
+	if c.A == 0 || (c.R == 0 && c.G == 0 && c.B == 0) {
+		c = rotheme.DescriptionText()
+	} else {
+		c = rotheme.DescriptionContrastColor(c)
+	}
 	return widget.Color{
 		R: float32(c.R) / 255,
 		G: float32(c.G) / 255,

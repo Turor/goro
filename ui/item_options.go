@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"strconv"
 	"strings"
 
@@ -71,7 +72,7 @@ func itemRandomOptionLines(manager *res.Manager, item session.InventoryItem) []i
 	for _, opt := range options {
 		lines = append(lines, itemInfoTextLine{Runs: []itemInfoTextRun{{
 			Text:  formatRandomOptionLine(manager, opt),
-			Color: inventoryTextColor,
+			Color: color.RGBA{}, // theme body text, applied when drawn
 		}}})
 	}
 	lines = append(lines, itemInfoTextLine{})
