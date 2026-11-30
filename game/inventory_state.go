@@ -64,16 +64,16 @@ func applyStorageItemAdded(ctx client.Context, item network.InventoryItem) {
 	if ctx.Session == nil {
 		return
 	}
-	ctx.Session.Storage.Open = !ctx.Session.Storage.PasswordPending
-	addOrReplaceSessionStorageItem(ctx.Session, sessionItemFromNetwork(item))
+	// Do not set Storage.Open: the official add packet also follows a quiet
+	// storage move (0x0EE2), and opening storage immobilizes the character.
+	addPickedSessionStorageItem(ctx.Session, sessionItemFromNetwork(item))
 }
 
 func applyCartItemAdded(ctx client.Context, item network.InventoryItem) {
 	if ctx.Session == nil {
 		return
 	}
-	ctx.Session.Cart.Open = true
-	addOrReplaceSessionCartItem(ctx.Session, sessionItemFromNetwork(item))
+	addPickedSessionCartItem(ctx.Session, sessionItemFromNetwork(item))
 }
 
 func applyStorageItemRemoved(ctx client.Context, item network.StorageItemRemoved) {
@@ -418,6 +418,41 @@ func addPickedSessionInventoryItem(s *session.Session, item session.InventoryIte
 		return
 	}
 	s.Inventory.Items = append(s.Inventory.Items, item)
+}
+
+func addPickedSessionStorageItem(s *session.Session, item session.InventoryItem) {
+	if s == nil || item.Index == 0 {
+		return
+	}
+	addPickedSessionContainerItem(&s.Storage.Items, item)
+}
+
+func addPickedSessionCartItem(s *session.Session, item session.InventoryItem) {
+	if s == nil || item.Index == 0 {
+		return
+	}
+	addPickedSessionContainerItem(&s.Cart.Items, item)
+}
+
+// addPickedSessionContainerItem applies a ZC_ADD_ITEM_TO_STORE / CART amount,
+// which is the quantity just added, not the new stack total.
+func addPickedSessionContainerItem(items *[]session.InventoryItem, item session.InventoryItem) {
+	normalizeSessionInventoryItem(&item)
+	if item.Amount <= 0 {
+		item.Amount = 1
+	}
+	for i := range *items {
+		if (*items)[i].Index != item.Index {
+			continue
+		}
+		if (*items)[i].ItemID == item.ItemID && !(*items)[i].Equip {
+			(*items)[i].Amount += item.Amount
+			return
+		}
+		(*items)[i] = item
+		return
+	}
+	*items = append(*items, item)
 }
 
 func removeSessionStorageItem(s *session.Session, index uint16, amount int) {

@@ -6287,16 +6287,56 @@ func TestApplyStoragePacketsUpdateSessionStorage(t *testing.T) {
 	}
 
 	applyStorageItemAdded(ctx, network.InventoryItem{Index: 3, ItemID: 512, Type: 0, Amount: 7, Identified: true})
-	if got := sessionState.Storage.Items[0].Amount; got != 7 {
-		t.Fatalf("storage amount after replace = %d, want 7", got)
+	if got := sessionState.Storage.Items[0].Amount; got != 11 {
+		t.Fatalf("storage amount after add = %d, want 11", got)
 	}
 	applyStorageItemRemoved(ctx, network.StorageItemRemoved{Index: 3, Amount: 2})
-	if got := sessionState.Storage.Items[0].Amount; got != 5 {
-		t.Fatalf("storage amount after remove = %d, want 5", got)
+	if got := sessionState.Storage.Items[0].Amount; got != 9 {
+		t.Fatalf("storage amount after remove = %d, want 9", got)
 	}
 	session.CloseStorage(ctx.Session)
 	if sessionState.Storage.Open || len(sessionState.Storage.Items) != 0 {
 		t.Fatalf("storage after close = %+v", sessionState.Storage)
+	}
+}
+
+func TestApplyStorageItemAddedDoesNotOpenStorage(t *testing.T) {
+	sessionState := &session.Session{}
+	ctx := client.Context{Session: sessionState}
+
+	applyStorageItemAdded(ctx, network.InventoryItem{Index: 4, ItemID: 512, Type: 0, Amount: 2, Identified: true})
+	if sessionState.Storage.Open {
+		t.Fatal("item-added must not set Storage.Open")
+	}
+	if len(sessionState.Storage.Items) != 1 || sessionState.Storage.Items[0].Index != 4 || sessionState.Storage.Items[0].Amount != 2 {
+		t.Fatalf("storage after first add = %+v", sessionState.Storage.Items)
+	}
+
+	applyStorageItemAdded(ctx, network.InventoryItem{Index: 4, ItemID: 512, Type: 0, Amount: 3, Identified: true})
+	if sessionState.Storage.Open {
+		t.Fatal("stacked item-added must not set Storage.Open")
+	}
+	if sessionState.Storage.Items[0].Amount != 5 {
+		t.Fatalf("stacked storage amount = %d, want 5", sessionState.Storage.Items[0].Amount)
+	}
+
+	applyStorageItemAdded(ctx, network.InventoryItem{Index: 6, ItemID: 909, Type: 0, Amount: 1, Identified: true})
+	if len(sessionState.Storage.Items) != 2 {
+		t.Fatalf("expected a new storage slot, got %+v", sessionState.Storage.Items)
+	}
+}
+
+func TestApplyCartItemAddedStacksWithoutForcingOpen(t *testing.T) {
+	sessionState := &session.Session{}
+	ctx := client.Context{Session: sessionState}
+
+	applyCartItemAdded(ctx, network.InventoryItem{Index: 4, ItemID: 512, Type: 0, Amount: 2, Identified: true})
+	if sessionState.Cart.Open {
+		t.Fatal("item-added must not set Cart.Open")
+	}
+	applyCartItemAdded(ctx, network.InventoryItem{Index: 4, ItemID: 512, Type: 0, Amount: 3, Identified: true})
+	if sessionState.Cart.Items[0].Amount != 5 {
+		t.Fatalf("stacked cart amount = %d, want 5", sessionState.Cart.Items[0].Amount)
 	}
 }
 
@@ -6317,12 +6357,12 @@ func TestApplyCartPacketsUpdateSessionCart(t *testing.T) {
 	}
 
 	applyCartItemAdded(ctx, network.InventoryItem{Index: 3, ItemID: 512, Type: 0, Amount: 7, Identified: true})
-	if got := sessionState.Cart.Items[0].Amount; got != 7 {
-		t.Fatalf("cart amount after replace = %d, want 7", got)
+	if got := sessionState.Cart.Items[0].Amount; got != 11 {
+		t.Fatalf("cart amount after add = %d, want 11", got)
 	}
 	applyCartItemRemoved(ctx, network.CartItemRemoved{Index: 3, Amount: 2})
-	if got := sessionState.Cart.Items[0].Amount; got != 5 {
-		t.Fatalf("cart amount after remove = %d, want 5", got)
+	if got := sessionState.Cart.Items[0].Amount; got != 9 {
+		t.Fatalf("cart amount after remove = %d, want 9", got)
 	}
 	applyCartClosed(ctx)
 	if sessionState.Cart.Open {

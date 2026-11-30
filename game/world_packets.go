@@ -1178,10 +1178,10 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		glog.Errorf("parse storage item added 0x%04X: %v", pkt.ID, err)
 	} else if ok {
 		applyStorageItemAdded(ctx, storageItem)
-		if ctx.Session != nil && ctx.Session.Storage.Open {
-			m.ui.storageWindow.OpenWindow(ctx)
-		}
 		m.ui.storageWindow.ClampScroll(ctx.Session)
+		if ctx.Session != nil && ctx.Session.Storage.Open {
+			m.ui.storageWindow.Refresh(ctx, &m.ui.itemWindows)
+		}
 		m.ui.inventoryBag.ClampScroll(ctx.Session)
 		return nil, false
 	}
