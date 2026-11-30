@@ -50,9 +50,13 @@ in linear light. The sun direction follows Korangar (`lighting.rs`). As in
 Korangar, the GND lightmaps (the hand-painted shade and glows) are not used,
 so caves and dungeons rely on their RSW lights.
 
-- Sprites are lit as upright cylinders facing the camera, receive the sun
-  shadow at a point just above the ground, and do not cast billboard
-  shadows.
+- Sprites are lit as upright cylinders facing the camera. The sun wraps
+  around them (half Lambert) and they never drop below 72% of white, so a
+  character in full light looks close to its Classic colours and stays
+  readable in caves. They receive the sun shadow at a point just above the
+  ground, moved toward the sun so their own shadow does not darken them.
+- Sprites cast the sun shadow, as Korangar entities do. The Classic drop
+  shadow (the ellipse under the feet) is drawn as well, in both modes.
 - Point lights use Korangar's falloff, `(1 - (d/r)^2)^2`, at intensity 10.
 
 The old `korangar_lighting` setting and `--korangar-lighting` flag are
@@ -62,9 +66,12 @@ accepted and ignored.
 
 At night (the server's night, or Soul Link) Enhanced draws a stylised
 moonlit world instead of halving the sun: a cool blue-silver moon from the
-sun's direction, a raised moonlit ambient so the world stays readable,
-lamps 1.5x brighter, and a colour grade that lifts shadows toward blue and
-keeps lamp-lit pixels warm. `starlight_night = false` (`--starlight-night=false`,
+sun's direction, a raised moonlit ambient so the world stays readable, and
+glowing lamps. There is no haze. Lamps are 1.5x brighter, their light adds
+on top of the moonlight up to 1.6x white instead of saturating, every
+surface near a lamp gets a soft halo in its colour, and bloom is on for the
+night even when the bloom setting is off. A gentle grade leans colour toward
+moonlight and keeps lamp-lit pixels warm. `starlight_night = false` (`--starlight-night=false`,
 or the settings checkbox) keeps the plain dimmed night. The offline preview
 can start at night with `GORO_PREVIEW_NIGHT=1`. Caves and dungeons, whose sun is
 already dim, keep their day look at night, as with the plain night.
