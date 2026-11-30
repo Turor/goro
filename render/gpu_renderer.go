@@ -125,6 +125,7 @@ type gpuRenderer struct {
 	shadowGroup             *wgpu.BindGroup
 	shadowCascades          [ShadowCascadeCount]shadowCascadeTarget
 	frameCascades           ShadowCascades
+	wboit                   gpuWboit
 	frameCascadesValid      bool
 	shadowPipeline          *wgpu.RenderPipeline
 	lightTiles              gpuLightTiles
@@ -306,7 +307,9 @@ func newGPURenderer(ctx *gogpu.Context, app *gogpu.App, cfg config.RenderConfig)
 	if cfg.MSAA {
 		r.sampleCount = 4
 	}
-	r.anisotropySupported = app.GPUContextProvider().DownlevelCapabilities().Flags.Contains(gputypes.DownlevelFlagsAnisotropicFiltering)
+	downlevel := app.GPUContextProvider().DownlevelCapabilities().Flags
+	r.anisotropySupported = downlevel.Contains(gputypes.DownlevelFlagsAnisotropicFiltering)
+	r.wboit.supported = downlevel.Contains(gputypes.DownlevelFlagsIndependentBlend) && downlevel.Contains(gputypes.DownlevelFlagsWebGPUTextureFormatSupport)
 	if r.queue == nil {
 		r.queue = r.dev.Queue()
 	}
@@ -453,6 +456,7 @@ func (r *gpuRenderer) init(_ *gogpu.Context) error {
 			}
 		}
 	}
+	r.initWboit()
 	r.billboardAlphaRead, err = r.createWorldBillboardPipeline(billboardShader, gputypes.BlendStateAlpha(), true, "goro-world-billboard-alpha-read")
 	if err != nil {
 		return err
@@ -1601,6 +1605,9 @@ func (r *gpuRenderer) pipeline(blend Blend) *wgpu.RenderPipeline {
 }
 
 func (r *gpuRenderer) worldPipelineFor(options DrawTrianglesOptions) *wgpu.RenderPipeline {
+	if r.wboit.drawing {
+		return r.wboit.pipelines[options.DepthTest]
+	}
 	blend := options.Blend
 	if blend != BlendLighter && blend != BlendSrcAlphaDstAlpha {
 		blend = BlendSourceOver

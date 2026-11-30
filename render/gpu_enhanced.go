@@ -363,6 +363,7 @@ func (r *gpuRenderer) releaseEnhanced() {
 	}
 	r.releaseShadowCasters()
 	r.releaseLightTiles()
+	r.releaseWboit()
 	if r.shadowPipeline != nil {
 		r.shadowPipeline.Release()
 	}
@@ -668,8 +669,10 @@ func (r *gpuRenderer) drawWorldScene(enc *wgpu.CommandEncoder, screen *Frame, wo
 	if _, ok := PassByName(r.framePasses, "ssao-estimate"); ok && r.sampleCount != 1 {
 		splitAO = false
 	}
-	if splitAO {
-		return r.drawWorldSceneWithAO(enc, screen, worldTarget, clear, meshBatches, world, worldVertexBuf, worldIndexBuf)
+	wboit := r.planWboit(screen, world)
+	defer func() { r.wboit.active = false }()
+	if splitAO || wboit {
+		return r.drawWorldSceneSplit(enc, screen, worldTarget, clear, meshBatches, world, worldVertexBuf, worldIndexBuf, splitAO, wboit)
 	}
 	pass, err := enc.BeginRenderPass(r.worldPassDescriptor(worldTarget, clear))
 	if err != nil {
@@ -682,7 +685,10 @@ func (r *gpuRenderer) drawWorldScene(enc *wgpu.CommandEncoder, screen *Frame, wo
 	return pass.End()
 }
 
-func (r *gpuRenderer) drawWorldSceneWithAO(enc *wgpu.CommandEncoder, screen *Frame, worldTarget *wgpu.TextureView, clear gputypes.Color, meshBatches []worldMeshBatch, world worldFrame, worldVertexBuf, worldIndexBuf *wgpu.Buffer) error {
+// drawWorldSceneSplit ends the world pass after the opaque geometry so SSAO
+// can read its depth and WBOIT can composite translucent geometry, then
+// continues with the rest of the world.
+func (r *gpuRenderer) drawWorldSceneSplit(enc *wgpu.CommandEncoder, screen *Frame, worldTarget *wgpu.TextureView, clear gputypes.Color, meshBatches []worldMeshBatch, world worldFrame, worldVertexBuf, worldIndexBuf *wgpu.Buffer, ao, wboit bool) error {
 	opaque := r.worldPassDescriptor(worldTarget, clear)
 	if opaque.DepthStencilAttachment != nil {
 		opaque.DepthStencilAttachment.DepthStoreOp = gputypes.StoreOpStore
@@ -698,23 +704,30 @@ func (r *gpuRenderer) drawWorldSceneWithAO(enc *wgpu.CommandEncoder, screen *Fra
 	if err := pass.End(); err != nil {
 		return err
 	}
-	enc.TransitionTextures([]wgpu.TextureBarrier{{
-		Texture: r.depthTarget.texture,
-		Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageRenderAttachment, NewUsage: wgpu.TextureUsageTextureBinding},
-	}})
-	if err := r.ssao.ensure(r.dev, r.depthTarget.width, r.depthTarget.height, r.depthTarget.view); err != nil {
-		return err
+	if ao {
+		enc.TransitionTextures([]wgpu.TextureBarrier{{
+			Texture: r.depthTarget.texture,
+			Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageRenderAttachment, NewUsage: wgpu.TextureUsageTextureBinding},
+		}})
+		if err := r.ssao.ensure(r.dev, r.depthTarget.width, r.depthTarget.height, r.depthTarget.view); err != nil {
+			return err
+		}
+		if err := r.drawSSAO(enc, nil, worldFrame{}, nil, nil); err != nil {
+			return err
+		}
+		if err := r.drawSSAOComposite(enc, worldTarget); err != nil {
+			return err
+		}
+		enc.TransitionTextures([]wgpu.TextureBarrier{{
+			Texture: r.depthTarget.texture,
+			Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageTextureBinding, NewUsage: wgpu.TextureUsageRenderAttachment},
+		}})
 	}
-	if err := r.drawSSAO(enc, nil, worldFrame{}, nil, nil); err != nil {
-		return err
+	if wboit {
+		if err := r.drawWboit(enc, screen, world, worldVertexBuf, worldIndexBuf, worldTarget); err != nil {
+			return err
+		}
 	}
-	if err := r.drawSSAOComposite(enc, worldTarget); err != nil {
-		return err
-	}
-	enc.TransitionTextures([]wgpu.TextureBarrier{{
-		Texture: r.depthTarget.texture,
-		Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageTextureBinding, NewUsage: wgpu.TextureUsageRenderAttachment},
-	}})
 	cont := r.worldContinueDescriptor(worldTarget)
 	pass, err = enc.BeginRenderPass(cont)
 	if err != nil {

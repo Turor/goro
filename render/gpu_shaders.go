@@ -345,8 +345,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 	return out;
 }
 
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+// world_color is the lit, fogged fragment colour; fs_main writes it and
+// fs_wboit (wboitShaderWGSL) accumulates it.
+fn world_color(input: VertexOutput) -> vec4<f32> {
 	var color = textureSample(tex, tex_sampler, input.uv) * input.color;
 	var lit: vec3<f32>;
 	if (lighting.sun_dir.w != 0.0) {
@@ -368,6 +369,34 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 		color[2] * (1.0 - fog) + uniforms.fog_color[2] * fog,
 		color[3],
 	);
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+	return world_color(input);
+}
+`
+
+// wboitShaderWGSL adds the weighted blended order-independent transparency
+// entry point to the world shader (Korangar port E5; Korangar
+// passes/forward/model.slang transparent_main, weights from McGuire and
+// Bavoil 2013). Korangar uses reversed depth, so the weight here uses 1 - z.
+const wboitShaderWGSL = `
+struct WboitOutput {
+	@location(0) accum: vec4<f32>,
+	@location(1) reveal: vec4<f32>,
+}
+
+@fragment
+fn fs_wboit(input: VertexOutput) -> WboitOutput {
+	let color = world_color(input);
+	let a = clamp(color.a, 0.0, 1.0);
+	let near = (1.0 - clamp(input.clip.z, 0.0, 1.0)) * 0.9;
+	let weight = clamp(pow(min(1.0, a * 10.0) + 0.01, 3.0) * 1e8 * near * near * near, 0.01, 3000.0);
+	var out: WboitOutput;
+	out.accum = vec4<f32>(color.rgb * a, a) * weight;
+	out.reveal = vec4<f32>(a);
+	return out;
 }
 `
 
