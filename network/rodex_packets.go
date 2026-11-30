@@ -46,8 +46,10 @@ type RodexMailHeader struct {
 }
 
 type RodexMailList struct {
-	End  bool
-	Mail []RodexMailHeader
+	End bool
+	// NextPage is set for 0x09F0, the answer to CZ_REQ_NEXT_MAIL_LIST.
+	NextPage bool
+	Mail     []RodexMailHeader
 }
 
 type RodexRead struct {
@@ -59,6 +61,8 @@ type RodexRead struct {
 }
 
 type RodexMailIDAck struct {
+	// Kind is the packet id: delete, get-zeny or get-items ack.
+	Kind     uint16
 	OpenType uint8
 	MailID   int64
 	Result   uint8
@@ -75,7 +79,7 @@ func ParseRodexIcon(p Packet) (RodexIcon, bool, error) {
 }
 
 func ParseRodexMailList(p Packet) (RodexMailList, bool, error) {
-	if p.ID != PacketZCRodexMailList {
+	if p.ID != PacketZCRodexMailList && p.ID != PacketZCRodexNextPage {
 		return RodexMailList{}, false, nil
 	}
 	if len(p.Data) < rodexMailListHeader {
@@ -85,7 +89,7 @@ func ParseRodexMailList(p Packet) (RodexMailList, bool, error) {
 	if wireLen != len(p.Data) {
 		return RodexMailList{}, false, fmt.Errorf("ZC_RODEX_MAIL_LIST: length field %d != %d", wireLen, len(p.Data))
 	}
-	list := RodexMailList{End: p.Data[4] != 0}
+	list := RodexMailList{End: p.Data[4] != 0, NextPage: p.ID == PacketZCRodexNextPage}
 	off := rodexMailListHeader
 	for off < len(p.Data) {
 		// openType1 + mailID8 + isread1 + type1 + sender24 + expire4 + titleLen2
@@ -128,7 +132,7 @@ func ParseRodexRead(p Packet) (RodexRead, bool, error) {
 		MailID:   int64(binary.LittleEndian.Uint64(p.Data[5:13])),
 		Zeny:     int64(binary.LittleEndian.Uint64(p.Data[15:23])),
 		Items:    int(p.Data[23]),
-		Body:     string(p.Data[rodexReadHeaderLen : rodexReadHeaderLen+textLen]),
+		Body:     decodeROFixedString(p.Data[rodexReadHeaderLen : rodexReadHeaderLen+textLen]),
 	}, true, nil
 }
 
@@ -149,6 +153,7 @@ func ParseRodexMailIDAck(p Packet) (RodexMailIDAck, bool, error) {
 			return RodexMailIDAck{}, false, fmt.Errorf("ZC_ACK_DELETE_MAIL: invalid length %d", len(p.Data))
 		}
 		return RodexMailIDAck{
+			Kind:     p.ID,
 			OpenType: p.Data[2],
 			MailID:   int64(binary.LittleEndian.Uint64(p.Data[3:11])),
 		}, true, nil
@@ -157,6 +162,7 @@ func ParseRodexMailIDAck(p Packet) (RodexMailIDAck, bool, error) {
 			return RodexMailIDAck{}, false, fmt.Errorf("ZC_ACK_FROM_MAIL 0x%04X: invalid length %d", p.ID, len(p.Data))
 		}
 		return RodexMailIDAck{
+			Kind:     p.ID,
 			MailID:   int64(binary.LittleEndian.Uint64(p.Data[2:10])),
 			OpenType: p.Data[10],
 			Result:   p.Data[11],
