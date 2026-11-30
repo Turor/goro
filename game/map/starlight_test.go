@@ -39,3 +39,12 @@ func TestWithIntensityCopiesOnlyOnChange(t *testing.T) {
 		t.Fatal("boost changed the cached lights or missed one")
 	}
 }
+
+func TestStarlightSkipsDimSunMaps(t *testing.T) {
+	if starlightOutdoor(Lighting{Diffuse: scene.Point3{X: 0.3, Y: 0.3, Z: 0.3}}) {
+		t.Fatal("a dungeon sun got moonlight")
+	}
+	if !starlightOutdoor(Lighting{Diffuse: scene.Point3{X: 1, Y: 1, Z: 1}}) {
+		t.Fatal("an outdoor sun got no moonlight")
+	}
+}

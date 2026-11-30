@@ -36,8 +36,8 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 		Unbaked:   enhanced && lighting.Unbaked(),
 	}
 	intensity := float32(pointLightIntensity)
-	if enhanced && m.Night && m.StarlightNight {
-		sun = starlightSun(sun, sceneLightingFromRSW(rsw))
+	if day := sceneLightingFromRSW(rsw); enhanced && m.Night && m.StarlightNight && starlightOutdoor(day) {
+		sun = starlightSun(sun, day)
 		intensity *= starlightLampBoost
 	}
 	raw := withIntensity(m.mapPointLights(gnd, rsw), intensity)

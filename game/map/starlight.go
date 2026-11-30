@@ -11,8 +11,8 @@ import (
 // the world stays readable, and brighter lamps. The shader adds a moonlit
 // colour grade (render night_grade).
 var (
-	starlightMoon    = [3]float32{0.62, 0.70, 0.92}
-	starlightAmbient = [3]float32{0.42, 0.47, 0.62}
+	starlightMoon    = [3]float32{0.70, 0.78, 1.00}
+	starlightAmbient = [3]float32{0.48, 0.54, 0.70}
 )
 
 // starlightLampBoost brightens RSW point lights at night so torches and
@@ -23,7 +23,7 @@ const starlightLampBoost = 1.5
 // lighting without the night cap, so dark maps stay darker than bright ones.
 func starlightSun(sun render.SunLight, day Lighting) render.SunLight {
 	strength := float32(math.Max(day.Diffuse.X, math.Max(day.Diffuse.Y, day.Diffuse.Z)))
-	moon := 0.35 + 0.35*strength
+	moon := 0.5 + 0.3*strength
 	for i := range sun.Color {
 		sun.Color[i] = starlightMoon[i] * moon
 		amb := starlightAmbient[i]
@@ -34,6 +34,13 @@ func starlightSun(sun render.SunLight, day Lighting) render.SunLight {
 	}
 	sun.Starlight = true
 	return sun
+}
+
+// starlightOutdoor reports whether the night changes this map at all: the
+// plain night only caps a sun brighter than 0.5, so caves and dungeons with
+// a dim sun keep their day look and get no moonlight either.
+func starlightOutdoor(day Lighting) bool {
+	return day.Diffuse.X > 0.5 || day.Diffuse.Y > 0.5
 }
 
 // withIntensity returns lights with the shader intensity set; the cached
