@@ -36,7 +36,7 @@ func (w *InventoryBagWindow) opinionatedWindow(ctx Context, itemInfo *ItemWindow
 
 func (w *InventoryBagWindow) closeFromChrome(ctx Context) {
 	w.amountPrompt.Close(ctx)
-	w.hideItemHover(ctx)
+	w.dismissHover()
 	w.disarmSearch()
 	w.Window.Close()
 	w.Publish(ctx)
@@ -69,7 +69,7 @@ func (w *InventoryBagWindow) sourceTabs(ctx Context) widget.Widget {
 			allowClick:     func() bool { return w.tabClickAllowed(ctx) },
 			onClick: func() {
 				w.hideTooltip()
-				w.hideItemHover(ctx)
+				w.dismissHover()
 				w.source = source.source
 				w.ensureScrollSignal().Set(0)
 				w.ensureSideScrollSignal().Set(0)
@@ -101,11 +101,12 @@ func (w *InventoryBagWindow) opinionatedScroll(ctx Context, itemInfo *ItemWindow
 		viewWidth: viewW,
 		fillWidth: true,
 		grid:      true,
+		fitted:    &w.fitted,
 		onPress: func(item session.InventoryItem) {
 			w.startPaneDrag(ctx, item, pane)
 		},
-		onHover: func(item session.InventoryItem) { w.showItemHover(ctx, item) },
-		onLeave: func() { w.hideItemHover(ctx) },
+		onHover: func(item session.InventoryItem) { w.setHover(item) },
+		onLeave: func() { w.clearHover() },
 		onRightClickMods: func(item session.InventoryItem, mx, my int, mods event.Modifiers) {
 			w.opinionatedRightClick(ctx, itemInfo, item, mx, my, mods, pane)
 		},

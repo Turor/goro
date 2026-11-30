@@ -46,6 +46,7 @@ func (w *InventoryBagWindow) applySearch(ctx Context, value string) {
 		return
 	}
 	w.search = value
+	w.dismissHover()
 	w.syncSearchGrids(ctx)
 	if ctx.Session != nil {
 		w.snapshot = w.inventorySnapshot(ctx.Session)

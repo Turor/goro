@@ -43,7 +43,7 @@ func TestOpinionatedItemChangeRefreshesTheOpenGrid(t *testing.T) {
 	window.sideGrid = newInventoryGridWidget(inventoryGridConfig{})
 	sessionState := &session.Session{OpinionatedUI: true}
 	ctx := Context{Session: sessionState}
-	window.chromeKey = window.inventoryChromeKey()
+	window.chromeKey = window.inventoryChromeKey(Context{})
 	window.snapshot = window.inventorySnapshot(sessionState)
 	sessionState.Inventory.Items = []session.InventoryItem{{Index: 8, ItemID: 501, Amount: 1}}
 	window.UpdatePresentation(ctx, nil)
