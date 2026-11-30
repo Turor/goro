@@ -158,7 +158,7 @@ func decorBoxes(m *MapInfo) [][7]float32 {
 
 func featureType(t string) bool {
 	switch t {
-	case "drop", "crop", "new_field", "fill_style", "walls", "decorate", "bridge", "design", "paint_style":
+	case "drop", "crop", "new_field", "fill_style", "walls", "decorate", "bridge", "design", "paint_style", "portal_cluster":
 		return true
 	}
 	return false

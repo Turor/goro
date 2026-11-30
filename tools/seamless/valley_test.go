@@ -276,4 +276,32 @@ func TestPlanRegionPaths(t *testing.T) {
 			t.Errorf("Geffen join %s: checked %v walkable %v", j, ok, f)
 		}
 	}
+	// t426u: every Geffen guild castle entrance is reachable from the gef_fild07 Geffen arrival
+	pads := map[string]PathCheck{}
+	for _, e := range rep.Entries {
+		if e.Type != "portal_cluster" {
+			continue
+		}
+		b, _ := json.Marshal(e.Feature)
+		var cr ClusterResult
+		if err := json.Unmarshal(b, &cr); err != nil {
+			t.Fatalf("%s: feature: %v", e.ID, err)
+		}
+		for _, pd := range cr.Pads {
+			if cr.Map == "gef_fild07" {
+				pads[pd.Dst] = pd.Path
+			}
+			t.Logf("%s %s pad %d,%d -> %s %d,%d: A* %v, %d steps, steepest %.2f", e.ID, cr.Map, pd.At.X, pd.At.Y, pd.Dst, pd.DX, pd.DY, pd.Path.Found, pd.Path.Steps, pd.Path.MaxStep)
+		}
+	}
+	for _, c := range []string{"gefg_cas01", "gefg_cas02", "gefg_cas03", "gefg_cas04", "gefg_cas05"} {
+		pc, ok := pads[c]
+		if !ok {
+			t.Errorf("%s: no entrance pad on gef_fild07", c)
+			continue
+		}
+		if !pc.Found || pc.MaxStep > pathMaxStep {
+			t.Errorf("%s pad on gef_fild07: A* %v, steepest step %.2f (max %.1f)", c, pc.Found, pc.MaxStep, pathMaxStep)
+		}
+	}
 }
