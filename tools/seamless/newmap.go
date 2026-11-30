@@ -203,6 +203,7 @@ type NewMapResult struct {
 	Style     string     `json:"style,omitempty"`
 	Grade     float64    `json:"grade,omitempty"`
 	Extension *Extension `json:"extension,omitempty"` // the strip is folded into an existing map
+	Valley    bool       `json:"valley,omitempty"`    // hills with one carved channel
 }
 
 // resolveNewMap searches the spacing a new field between maps[1] (moving
@@ -455,8 +456,19 @@ type HeightContact struct {
 // walkable cell of b (world positions from w) and returns the median of
 // world height a - b and the sample count.
 func contactStep(w *World, a, b string, reach int) (float64, int) {
+	if _, ok := w.Pos[b]; !ok {
+		return 0, 0
+	}
+	return contactStepAt(w, a, b, reach, w.Pos[b])
+}
+
+// contactStepAt is contactStep with b's origin at pb (world).
+func contactStepAt(w *World, a, b string, reach int, pb Pt) (float64, int) {
 	ma, mb := w.Maps[a], w.Maps[b]
-	pa, pb := w.Pos[a], w.Pos[b]
+	pa := w.Pos[a]
+	if ma == nil || mb == nil || ma.Walk == nil || mb.Walk == nil {
+		return 0, 0
+	}
 	ra := ma.BBox.Add(pa.X, pa.Y)
 	rb := mb.BBox.Add(pb.X, pb.Y)
 	grow := Rect{rb.X0 - reach, rb.Y0 - reach, rb.X1 + reach, rb.Y1 + reach}
@@ -568,6 +580,11 @@ func resolveHeightMatch(w *World, e PlanEntry) PlanResult {
 	pinned := map[string]bool{}
 	for m, t := range e.Match {
 		st, n := contactStep(w, m, t, 6)
+		if at, ok := e.MatchAt[t]; ok && (n < 10 || w.Component[m] != w.Component[t]) {
+			// not placed together (e.g. a teleport-only map): meet it at
+			// the given relative origin instead
+			st, n = contactStepAt(w, m, t, 6, w.Pos[m].Add(at))
+		}
 		if n < 10 || !in[m] {
 			r.Status, r.Detail = "unresolved", fmt.Sprintf("%s does not touch %s in the layout", m, t)
 			return r
@@ -675,7 +692,7 @@ func baselineZ(w *World, mode string, skip map[string]bool) map[string]float64 {
 		var sum float64
 		for y := 0; y < m.H; y++ {
 			for x := 0; x < m.W; x++ {
-				if m.walk(x, y) {
+				if _, cut := m.Carved[y*m.W+x]; m.walk(x, y) && !cut {
 					h := m.hgt(x, y)
 					hs = append(hs, h)
 					sum += h

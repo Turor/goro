@@ -103,6 +103,9 @@ type MapInfo struct {
 	// Flattened holds the stored height of every cell FlattenEdges moved
 	// (index -> original), so raw views can restore them.
 	Flattened map[int]float32 `json:"-"`
+	// Carved holds the stored height of every blocked cell a valley made
+	// walkable (index -> original height).
+	Carved map[int]float32 `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {

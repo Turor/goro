@@ -15,6 +15,7 @@ var (
 	gridSeamWall = color.NRGBA{255, 120, 0, 235}  // walkable here, the neighbour's cell at the same spot is not
 	gridEdge     = color.NRGBA{225, 60, 225, 220} // border wall flattened as an artifact
 	gridPlan     = color.NRGBA{255, 255, 255, 255}
+	gridValley   = color.NRGBA{90, 255, 140, 235} // blocked cell carved walkable by a valley
 )
 
 func ownerColour(n string) color.NRGBA {
@@ -59,13 +60,14 @@ func mod2(v float64) float64 {
 
 // GridStats counts the overlay classes of one map.
 type GridStats struct {
-	Double, Seam, SeamWall, Edge int
+	Double, Seam, SeamWall, Edge, Valley int
 }
 
 // GridOverlay paints map n's GAT cells: walkable in its owner colour,
 // blocked, water, cells claimed by a non-neighbour too (red), seam cells
 // shared with a neighbour (yellow), seam cells the neighbour blocks
-// (orange), flattened border walls (magenta) and plan regions (white box).
+// (orange), flattened border walls (magenta), cells a valley carved
+// walkable (green) and plan regions (white box).
 func GridOverlay(w *World, plan []PlanResult, n string) (*image.NRGBA, GridStats) {
 	m := w.Maps[n]
 	img := image.NewNRGBA(image.Rect(0, 0, m.W, m.H))
@@ -124,6 +126,9 @@ func GridOverlay(w *World, plan []PlanResult, n string) (*image.NRGBA, GridStats
 			if _, ok := m.Flattened[i]; ok {
 				c = gridEdge
 			}
+			if _, ok := m.Carved[i]; ok && m.Walk[i] != 0 && c != gridDouble {
+				c = gridValley
+			}
 			switch c {
 			case gridDouble:
 				st.Double++
@@ -133,6 +138,8 @@ func GridOverlay(w *World, plan []PlanResult, n string) (*image.NRGBA, GridStats
 				st.SeamWall++
 			case gridEdge:
 				st.Edge++
+			case gridValley:
+				st.Valley++
 			}
 			img.SetNRGBA(x, m.H-1-y, c)
 		}

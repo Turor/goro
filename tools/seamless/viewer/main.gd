@@ -12,6 +12,7 @@ extends Node3D
 const DATA := "res://data/"
 const COL_NEW := Color(0.95, 0.36, 0.78)
 const COL_EXT := Color(0.98, 0.72, 0.25)  # strip folded into an existing map (extend)
+const COL_VALLEY := Color(0.55, 0.78, 0.38)  # connector field made of hills and one carved valley
 const FETCHERS := 4
 ## GPU budget: the web build keeps at most this many maps built (nearest to
 ## where the camera looks; ?maps=N in the URL overrides it), the native build
@@ -20,7 +21,7 @@ const FETCHERS := 4
 ## while the grid is shown).
 const WEB_MAX_MAPS := 40
 const HYSTERESIS := 8
-const GRID_MODES := ["grid off", "grid overlay (owner, red = claimed by two maps, yellow = seam, orange = blocked seam, magenta = flattened edge, white = plan region)", "grid only (cell lines, no texture)"]
+const GRID_MODES := ["grid off", "grid overlay (owner, red = claimed by two maps, yellow = seam, orange = blocked seam, magenta = flattened edge, green = carved valley, white = plan region)", "grid only (cell lines, no texture)"]
 
 const TERRAIN_SHADER := """
 shader_type spatial;
@@ -352,6 +353,8 @@ func _map_tint(m: Dictionary) -> Color:
 		return COL_NEW
 	if String(m["class"]).begins_with("ext:"):
 		return COL_EXT
+	if m["class"] == "valley":
+		return COL_VALLEY
 	if m["class"] == "town":
 		return Color(0.78, 0.68, 0.45)
 	return Color(0.45, 0.52, 0.42)
@@ -359,6 +362,8 @@ func _map_tint(m: Dictionary) -> Color:
 func _add_label(m: Dictionary) -> void:
 	var lab := Label3D.new()
 	lab.text = m["name"] + (" (new)" if m["class"] == "new" else "")
+	if m["class"] == "valley":
+		lab.text = m["name"] + " (valley)"
 	if String(m["class"]).begins_with("ext:"):
 		lab.text = String(m["class"]).substr(4) + " extension"
 	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -584,6 +589,10 @@ func _add_seams() -> void:
 		var col := Color(0.31, 0.86, 1.0)
 		if s["kind"] == "plan":
 			col = Color(1.0, 0.59, 0.12)
+		elif s.get("walk", "") == "ok":
+			col = Color(0.35, 0.95, 0.45)  # carved valley, walked by A*
+		elif s.get("walk", "") == "blocked":
+			col = Color(1.0, 0.15, 0.15)
 		elif s.has("issues") and s["issues"] != null and s["issues"].size() > 0:
 			col = Color(1.0, 0.24, 0.9)
 		var mk := MeshInstance3D.new()
@@ -714,6 +723,10 @@ func _fill_seams(g: int) -> void:
 		var mark := ""
 		if s["kind"] == "plan":
 			mark = "[plan] "
+		elif s.get("walk", "") == "ok":
+			mark = "[valley ok] "
+		elif s.get("walk", "") == "blocked":
+			mark = "[BLOCKED] "
 		elif s.has("issues") and s["issues"] != null and s["issues"].size() > 0:
 			mark = "[!] "
 		seam_list.add_item("%d  %s%s" % [int(s["n"]), mark, s["label"]])
@@ -744,6 +757,21 @@ func _jump_to_group(list: Array) -> void:
 	var c := (lo + hi) * 0.5
 	var ext := maxf(hi.x - lo.x, hi.z - lo.z)
 	_look_at_point(c, maxf(350.0, ext * 0.75 + 220.0))
+
+func _look_from_above(list: Array) -> void:
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	for s in list:
+		var p := _seam_pos(s)
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var c := (lo + hi) * 0.5
+	var ext := maxf(hi.x - lo.x, hi.z - lo.z)
+	pitch = -1.35
+	yaw = 0.0
+	var d := maxf(500.0, ext * 0.9 + 300.0)
+	cam.position = c + Vector3(0, sin(-pitch), cos(-pitch)) * d
+	_apply_rot()
 
 func _jump_to_map(n: String) -> void:
 	if not map_nodes.has(n):
@@ -845,15 +873,18 @@ func _shots(args: Array) -> void:
 	_rebuild()
 	panel.visible = false
 	shot_title.visible = true
+	var only: Array = String(args[1]).split(",") if args.size() > 1 else []
 	for gi in index["groups"].size():
 		var g: Dictionary = index["groups"][gi]
+		if only.size() > 0 and not only.has(g["name"]):
+			continue
 		group_pick.select(gi + 1)
 		_fill_seams(gi)
 		_set_grid(0)
-		shot_title.text = "%s  (terrain, height x3; orange = plan entry, magenta = crossing with issues, cyan = clean)" % g["title"]
+		shot_title.text = "%s  (terrain, height x3; orange = plan entry, green = valley walked by A*, magenta = crossing with issues, cyan = clean)" % g["title"]
 		await _snap(dir, "seam-%s.png" % g["name"])
 		_set_grid(1)
-		shot_title.text = "%s  (GAT grid: owner colour, red = claimed by two maps, yellow = seam, orange = blocked seam, magenta = flattened edge, white = plan region)" % g["title"]
+		shot_title.text = "%s  (GAT grid: owner colour, red = claimed by two maps, yellow = seam, orange = blocked seam, magenta = flattened edge, green = carved valley, white = plan region)" % g["title"]
 		await _snap(dir, "seam-%s-grid.png" % g["name"])
 		var close: Dictionary = {}
 		for s in shown_seams:
@@ -866,10 +897,18 @@ func _shots(args: Array) -> void:
 			_look_at_point(_seam_pos(close), 160.0)
 			shot_title.text = "%s  - cell grid at seam #%d %s" % [g["title"], int(close["n"]), close["label"]]
 			await _snap(dir, "seam-%s-grid-close.png" % g["name"])
+		if shown_seams.size() > 0:
+			_look_from_above(shown_seams)
+			_set_grid(0)
+			shot_title.text = "%s  (from above; green markers = joins A* walked)" % g["title"]
+			await _snap(dir, "seam-%s-top.png" % g["name"])
+			_set_grid(1)
+			shot_title.text = "%s  (from above, GAT grid; green cells = carved valley)" % g["title"]
+			await _snap(dir, "seam-%s-top-grid.png" % g["name"])
 		_set_grid(0)
 	for gi in index["groups"].size():
 		var g: Dictionary = index["groups"][gi]
-		if not String(g["name"]).ends_with("-height"):
+		if not String(g["name"]).ends_with("-height") or (only.size() > 0 and not only.has(g["name"])):
 			continue
 		for pi in preset_pick.item_count:
 			_set_preset(pi)

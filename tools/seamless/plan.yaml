@@ -20,11 +20,13 @@ entries:
     maps: [morocc, moc_fild20, moc_fild21, moc_fild22, moc_fild22b, dali, dicastes01]
     notes: renewal town.txt has no morocc town flag; built-in class defaults now mark it a town
   - id: P01b
-    request: "Morroc is also missing (east gate to the rift field)"
-    type: link
+    request: "Moc_fild20 and 22 can be accessible via teleport since they break most of that region (t407u; was: Morroc east gate to the rift field)"
+    type: keep_portal
     maps: [morocc, moc_fild20]
-    offset_from_warp: true
-    notes: moc005 is one-way (the way back is the Continental Guard script), so the scan keeps it; the plan places moc_fild20 by it
+    notes: >-
+      teleport-only: moc005 (one-way, the way back is the Continental Guard script) stays a classic warp, so
+      moc_fild20 is no longer placed beside Morroc. moc_fild20 and moc_fild22 (P27) form their own rift sheet
+      reached by teleport; they used to sit on moc_fild13 (12,212 doubly claimed walkable cells) and moc_fild02.
   - id: P02
     request: "Mjolnir 3 and 4 as a separate portal"
     type: keep_portal
@@ -137,6 +139,8 @@ entries:
     type: height_offset
     maps: [morocc, moc_fild07, moc_fild12, moc_fild19, moc_ruins]
     match: {morocc: moc_fild20}
+    # moc_fild20 is teleport-only (P01b): Morroc meets its plane at the old east-gate placement (moc005)
+    match_at: {moc_fild20: {x: 263, y: 30}}
   - id: P24
     request: "A lot of the War of Emperium maps are missing (Payon, Prontera, Yuno, Aldebaran)"
     type: reclassify
@@ -174,7 +178,7 @@ entries:
       like moc_fild22b. One world slot (moc_fild22, placed by P27); 21 and 22b are variants layered on it
       by quest state.
   - id: P27
-    request: "All the dimensional rift Morroc zones (rift field moc_fild22)"
+    request: "All the dimensional rift Morroc zones (rift field moc_fild22); teleport-only sheet with moc_fild20 since t407u (P01b)"
     type: link
     maps: [moc_fild22, moc_fild20]
     offset_from_warp: true
@@ -225,6 +229,56 @@ entries:
     type: link
     maps: [dali, dali02]
     place: {side: S, overlap: 10, shift: 0}
+  - id: P36
+    request: "Pay_arche needs to be translated ... pay_arche should be lengthened such that a long valley can connect to payon eliminating the terrain overlap with pay_fild08"
+    type: new_maps
+    maps: [pay_arche_south, payon, pay_arche]
+    connectors:
+      - {name: pay_arche_south, near: payon, far: pay_arche, side: N, extend: far, valley: true, style: "pay_arche's forest floor carried south as a long valley down to Payon's north gate"}
+    search: {dx: [-160, 60], dy: [120, 300], step: 10}
+    rect_weight: 1
+    seam_overlap: 10
+    notes: >-
+      pay_arche (the archer village) moves north and west off pay_fild08 and grows south over the gap; the strip
+      is a valley (one walkable channel between hills) from pay_arche's south exit to Payon's north gate.
+  - id: P37
+    request: "Shift payon up and to the right. To accommodate this pay_fild08 and 07 need to be connected by a longer valley and pay_fild09 and 10 need a longer valley connecting them"
+    type: new_maps
+    maps: [pay_fild12, pay_fild13, pay_fild14, pay_fild01, payon, pay_fild07, pay_fild08, pay_fild10, pay_fild09]
+    connectors:
+      - {name: pay_fild12, near: pay_fild01, far: payon, side: N, valley: true, style: "Payon forest valley from pay_fild01's north road up to Payon's south gate"}
+      - {name: pay_fild13, near: pay_fild07, far: pay_fild08, side: N, valley: true, style: "longer pine valley between pay_fild07 and pay_fild08"}
+      - {name: pay_fild14, near: pay_fild10, far: pay_fild09, side: N, valley: true, style: "longer pine valley between pay_fild10 and pay_fild09"}
+    search: {dx: [0, 160], dy: [20, 260], step: 10}
+    seam_overlap: 10
+    notes: >-
+      the north row (Payon, pay_gld, pay_fild08, pay_fild09 and pay_arche with P36) moves up and to the right
+      of the south row (pay_fild01, 02, 03, 06, 07, 10, Alberta); the three portal pairs between the rows become
+      valley fields. Names are proposals (pay_fild12-14 are unused).
+  - id: P38
+    request: "pay_fild01 and moc_fild03 needs to be connected by a long valley. Pay_gld and moc_fild02 need to also be connected by a long valley so we can translate that whole region to the right the width of the overlap of pay_gld and pay_fild04"
+    type: new_maps
+    maps: [moc_fild24, moc_fild25, moc_fild03, pay_fild01, moc_fild02, pay_gld, pay_fild04]
+    connectors:
+      - {name: moc_fild24, near: moc_fild03, far: pay_fild01, side: E, valley: true, style: "long desert-to-forest valley from moc_fild03's east road to pay_fild01"}
+      - {name: moc_fild25, near: moc_fild02, far: pay_gld, side: E, valley: true, style: "long valley from moc_fild02's east exit to the Payon guild field"}
+    search: {dx: [0, 0], dy: [-40, 40], step: 10}
+    clear: {a: pay_gld, b: pay_fild04, axis: x}
+    seam_overlap: 10
+    notes: >-
+      the whole Payon region (with P36 and P37 inside it) moves right by the width of pay_gld's overlap with
+      pay_fild04, so the two Morroc-Payon portal pairs become long valleys. Names are proposals (moc_fild24-25 are unused).
+  - id: P39
+    request: "Create valley connections in the region at the purples and make sure pathing via A* or BFS can navigate through these areas"
+    type: carve_region
+    maps: [payon, pay_arche, pay_gld, "pay_fild0*", pay_fild10, alberta, moc_fild01, moc_fild02, moc_fild03]
+    width: 8
+    notes: >-
+      every portal seam between two Payon-region maps gets a channel carved through the border hills from
+      one map's arrival cell to the other's (only blocked cells change, heights ramp between the walkable
+      ground at both ends); the valley fields of P36-P38 are carved the same way. Then every join (seams and
+      valley fields) is walked with A* over the joined maps' walkable cells; `seamless plan -check-paths`
+      fails when one cannot be walked.
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
@@ -240,6 +294,7 @@ focus:
   - {name: glast-heim, title: "Glast Heim (glast_01) beside gef_fild06 after the class fix", maps: [glast_01, gef_fild06, gef_fild07, gef_fild13, gef_fild04], margin: 60}
   - {name: woe-fields, title: "War of Emperium fields: prt_gld, pay_gld, alde_gld, sch_gld, aru_gld", maps: [prt_gld, prt_fild01, pay_gld, payon, moc_fild02, alde_gld, aldebaran, sch_gld, yuno, aru_gld, ve_fild02], margin: 60}
   - {name: prt-connectors, title: "Connector fields prt_fild12/13/14, gef_fild15 make room for prt_gld (P25)", maps: [prt_fild12, prt_fild13, prt_fild14, gef_fild15, prt_fild00, prt_fild04, prt_fild05, mjolnir_09, prt_fild02, prt_fild06, gef_fild09, gef_fild13, prt_gld, prt_fild01, prontera], margin: 60}
-  - {name: rift, title: "Dimensional rift: moc_fild20/21/22 (P01b P26 P27)", maps: [morocc, moc_fild20, moc_fild21, moc_fild22, moc_fild11], margin: 60}
+  - {name: rift, title: "Dimensional rift moc_fild20/22: teleport-only sheet since t407u (P01b P27)", maps: [moc_fild20, moc_fild22], margin: 60}
   - {name: dimensional-gap, title: "Dimensional Gap dali/dali02 as the walkable hub joining mid_camp (Splendide) and El Dicastes (P31, P33-P35)", maps: [dali, dali02, mid_camp, dic_fild02, dicastes01, spl_fild02], margin: 60}
   - {name: new-world, title: "Rift side: Splendide, Manuk, mid_camp, Mora, El Dicastes (P28-P30)", maps: [mid_camp, spl_fild02, man_fild01, splendide, manuk, mora, bif_fild02, dicastes01, dic_fild01], margin: 60}
+  - {name: payon, title: "Payon region: valleys P36-P38 (pay_arche lengthened, north row up, region right of Morroc)", maps: [payon, pay_arche, pay_arche_south, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild08, pay_fild09, pay_fild10, pay_fild12, pay_fild13, pay_fild14, moc_fild24, moc_fild25, moc_fild01, moc_fild02, moc_fild03, moc_fild13, alberta], margin: 40}
