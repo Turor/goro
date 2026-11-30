@@ -123,7 +123,7 @@ func DrawFixedShadow3D(screen *render.Frame, projection scene.Projection, view *
 }
 
 func DrawShadow3D(screen *render.Frame, projection scene.Projection, billboard *scene.Billboard, worldX, worldY, worldZ, scale float64, alpha float64, shadow float64) bool {
-	if billboard == nil {
+	if billboard == nil || screen.EnhancedLighting() {
 		return false
 	}
 	options := scene.SpriteBillboardTriangleDrawOptions()

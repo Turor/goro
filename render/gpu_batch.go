@@ -16,7 +16,7 @@ const (
 
 func worldMeshArrayShaderSource() string {
 	src := strings.Replace(worldShaderWGSL, "var tex: texture_2d<f32>;", "var tex: texture_2d_array<f32>;", 1)
-	src = strings.Replace(src, "@location(5) world_pos: vec3<f32>,\n}", "@location(5) world_pos: vec3<f32>,\n\t@location(6) layer: f32,\n}", 1)
+	src = strings.Replace(src, "@location(7) water_mode: f32,\n}", "@location(7) water_mode: f32,\n\t@location(8) layer: f32,\n}", 1)
 	src = strings.Replace(src, "fn vs_main(input: VertexInput) -> VertexOutput {", "fn vs_main(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {", 1)
 	src = strings.Replace(src, "out.world_pos = world_pos;", "out.world_pos = world_pos;\n\tout.layer = f32(instance);", 1)
 	return strings.Replace(src, "textureSample(tex, tex_sampler, input.uv)", "textureSample(tex, tex_sampler, input.uv, i32(input.layer))", 1)

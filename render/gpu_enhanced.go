@@ -17,7 +17,7 @@ var shadowSpriteShaderWGSL string
 
 const (
 	modelUniformStride    = 256
-	modelUniformSize      = 80
+	modelUniformSize      = 96
 	modelSlotCount        = 64
 	shadowMapSize         = shadowCascadeSize
 	shadowCamUniformBytes = 64
@@ -478,18 +478,18 @@ func (r *gpuRenderer) prepareModelUniforms(screen *Frame) error {
 		return nil
 	}
 	r.modelOffset = map[*WorldMesh]uint32{}
-	records := [][]byte{modelRecord(identityModelMatrix(), [2]float32{})}
+	records := [][]byte{modelRecord(identityModelMatrix(), [2]float32{}, WaterWaveParams{})}
 	if screen != nil {
 		for _, cmd := range screen.worldMeshes {
 			mesh := cmd.Mesh
-			if mesh == nil || (mesh.modelIsIdentity() && mesh.uvOffset == [2]float32{}) {
+			if mesh == nil || !mesh.hasModelUniforms() {
 				continue
 			}
 			if len(records) >= modelSlotCount {
 				break
 			}
 			r.modelOffset[mesh] = uint32(len(records) * modelUniformStride)
-			records = append(records, modelRecord(mesh.ModelMatrix(), mesh.uvOffset))
+			records = append(records, modelRecord(mesh.ModelMatrix(), mesh.uvOffset, mesh.waterWave))
 		}
 	}
 	buf := make([]byte, modelUniformStride*len(records))
@@ -499,13 +499,17 @@ func (r *gpuRenderer) prepareModelUniforms(screen *Frame) error {
 	return r.queue.WriteBuffer(r.modelBuf, 0, buf)
 }
 
-func modelRecord(model [16]float32, uv [2]float32) []byte {
+func modelRecord(model [16]float32, uv [2]float32, wave WaterWaveParams) []byte {
 	buf := make([]byte, modelUniformStride)
 	for i, value := range model {
 		binary.LittleEndian.PutUint32(buf[i*4:], binaryFloat32(value))
 	}
 	binary.LittleEndian.PutUint32(buf[64:], binaryFloat32(uv[0]))
 	binary.LittleEndian.PutUint32(buf[68:], binaryFloat32(uv[1]))
+	binary.LittleEndian.PutUint32(buf[80:], binaryFloat32(wave.PhaseShift))
+	binary.LittleEndian.PutUint32(buf[84:], binaryFloat32(wave.Amplitude))
+	binary.LittleEndian.PutUint32(buf[88:], binaryFloat32(wave.Frequency))
+	binary.LittleEndian.PutUint32(buf[92:], binaryFloat32(wave.RepeatRcp))
 	return buf
 }
 
