@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/kivutar/goro/client"
 	"github.com/kivutar/goro/glog"
@@ -387,6 +388,7 @@ func (m *WorldMode) handleAttendanceAchievePackets(ctx client.Context, pkt netwo
 		glog.Errorf("parse achievement list 0x%04X: %v", pkt.ID, err)
 		return true
 	} else if ok {
+		// Sent at every login and after a claim: store it, never pop the window.
 		m.ui.achievements.SetList(ctx, list)
 		return true
 	}
@@ -394,25 +396,12 @@ func (m *WorldMode) handleAttendanceAchievePackets(ctx client.Context, pkt netwo
 		glog.Errorf("parse achievement update 0x%04X: %v", pkt.ID, err)
 		return true
 	} else if ok {
-		cur := m.ui.achievements.List
-		cur.Points = upd.Points
-		cur.Rank = upd.Rank
-		cur.RankPoints = upd.RankPoints
-		cur.NextPoints = upd.NextPoints
-		if len(upd.Items) == 1 {
-			found := false
-			for i, a := range cur.Items {
-				if a.ID == upd.Items[0].ID {
-					cur.Items[i] = upd.Items[0]
-					found = true
-					break
-				}
-			}
-			if !found {
-				cur.Items = append(cur.Items, upd.Items[0])
-			}
+		if done, completed := m.ui.achievements.ApplyUpdate(ctx, upd); completed {
+			text := gameui.AchievedMessage(ctx, done.ID)
+			textColor, style := gameui.AchievementAnnounceStyle()
+			m.ui.announcement.ShowFor(text, textColor, style, time.Now(), achievementAnnounceLife)
+			m.ui.console.AddSystemMessage("%s", text)
 		}
-		m.ui.achievements.SetList(ctx, cur)
 		return true
 	}
 	if id, failed, ok, err := network.ParseAchievementRewardAck(pkt); err != nil {
@@ -420,15 +409,17 @@ func (m *WorldMode) handleAttendanceAchievePackets(ctx client.Context, pkt netwo
 		return true
 	} else if ok {
 		if failed {
-			m.ui.achievements.SetMessage(ctx, "Reward failed.")
+			m.ui.console.AddSystemMessage("Could not receive the achievement reward.")
 		} else {
-			m.ui.achievements.SetMessage(ctx, "Reward claimed.")
+			m.ui.achievements.MarkRewarded(ctx, id)
 		}
-		_ = id
 		return true
 	}
 	return false
 }
+
+// achievementAnnounceLife matches roBrowser's 10 s completion banner.
+const achievementAnnounceLife = 10 * time.Second
 
 func (m *WorldMode) handleGradePacket(ctx client.Context, pkt network.Packet) bool {
 	if list, ok, err := network.ParseGradeMaterialList(pkt); err != nil {
