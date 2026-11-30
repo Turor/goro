@@ -21,7 +21,8 @@ import (
 //
 //	"SWM2" u16 w u16 h u16 step u16 flags (1 = raw heights follow)
 //	w*h int16 heights (cells*4, local, edge artifacts flattened; add the map z)
-//	w*h bytes (1 = walkable)
+//	w*h bytes (bit 0 = walkable, bit 1 = hidden: past a blended seam, the
+//	neighbour map draws the one surface there)
 //	[flags&1] w*h int16 raw heights (as stored, before edge flattening)
 //	f32 water plane height in cells (NaN = no water)
 //	u32 n, n*7 f32 model boxes: cx cy (cells) z (cells, up) w d h (cells) rotY (deg)
@@ -207,6 +208,25 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			st.ModelZFit[0] += t.ZFit[0]
 			st.ModelZFit[1] += t.ZFit[1]
 		}
+		if t != nil && (len(m.Smoothed) > 0 || len(m.Hidden) > 0) {
+			// models follow the blended ground; the ones past a blended
+			// seam belong to the neighbour's surface and are dropped
+			kept := t.Models[:0]
+			for _, md := range t.Models {
+				x, y := int(md[0]), int(md[1])
+				if x >= 0 && y >= 0 && x < m.W && y < m.H {
+					i := y*m.W + x
+					if m.Hidden[i] {
+						continue
+					}
+					if o, ok := m.Smoothed[i]; ok {
+						md[2] += m.Height[i] - o
+					}
+				}
+				kept = append(kept, md)
+			}
+			t.Models = kept
+		}
 		if len(m.Carved) > 0 {
 			if t == nil {
 				t = &Terrain{}
@@ -341,6 +361,10 @@ func writeSWM(path string, m *MapInfo, step int, t *Terrain, grid *image.NRGBA) 
 						break
 					}
 				}
+			}
+			sx, sy := min(x*step, m.W-1), min(y*step, m.H-1)
+			if m.Hidden[sy*m.W+sx] {
+				c |= 2 // past a blended seam: the neighbour draws this cell
 			}
 			buf = append(buf, c)
 		}

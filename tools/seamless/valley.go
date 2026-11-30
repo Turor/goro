@@ -43,6 +43,7 @@ type PathCheck struct {
 	Steps    int      `json:"steps"`
 	Direct   int      `json:"direct_cells"` // octile distance
 	MaxStep  float64  `json:"max_height_step"`
+	MaxAt    Pt       `json:"max_step_at"` // world cell of the steepest step
 	Carved   int      `json:"carved_cells_on_path"`
 	Expanded int      `json:"expanded"`
 }
@@ -475,7 +476,9 @@ func checkJoin(w *World, z map[string]float64, j valleyJoin) PathCheck {
 	_, ref, _ := g.walk(a, 0)
 	for _, p := range path[1:] {
 		_, h, carved := g.walk(p, ref)
-		pc.MaxStep = math.Max(pc.MaxStep, math.Abs(h-ref))
+		if d := math.Abs(h - ref); d > pc.MaxStep {
+			pc.MaxStep, pc.MaxAt = d, p
+		}
 		if carved {
 			pc.Carved++
 		}
@@ -540,6 +543,9 @@ type CarveRegion struct {
 	SeamsBefore []PathCheck   `json:"seams_before_carving"`
 	Overlap     RegionOverlap `json:"overlap"`
 	Passed      int           `json:"paths_passed"`
+	// Smooth is the terrain blend at every seam of the joins (smooth > 0)
+	Smooth            []SeamSmooth `json:"smooth,omitempty"`
+	PathsBeforeSmooth []PathCheck  `json:"paths_before_smooth,omitempty"`
 }
 
 func (c CarveRegion) summary() string {
@@ -557,6 +563,15 @@ func (c CarveRegion) summary() string {
 	}
 	s := fmt.Sprintf("%d joins carved (%d cells made walkable); A* walks %d/%d joins; non-neighbour overlap in the region %d walkable cells, %d cells of map rectangles over %d pairs",
 		len(c.Carves), cells, c.Passed, len(c.Paths), c.Overlap.Walkable, c.Overlap.Area, c.Overlap.Pairs)
+	if len(c.Smooth) > 0 {
+		var b, a float64
+		cells := 0
+		for _, sm := range c.Smooth {
+			b, a = math.Max(b, sm.Before.MaxStep), math.Max(a, sm.After.MaxStep)
+			cells += sm.Cells
+		}
+		s += fmt.Sprintf("; %d seams blended (%d cells), max seam step %.2f -> %.2f", len(c.Smooth), cells, b, a)
+	}
 	if len(fail) > 0 {
 		s += "; NOT walkable: " + strings.Join(fail, ", ")
 	}

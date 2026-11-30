@@ -435,13 +435,24 @@ func _build_map(m: Dictionary) -> void:
 	var idx := PackedInt32Array()
 	idx.resize((sw - 1) * (sh - 1) * 6)
 	var q := 0
+	# cells past a blended seam (walk bit 1) belong to the neighbour: skip a
+	# quad when all four corners are hidden so only one surface is drawn
+	var hid := PackedByteArray()
+	hid.resize(sw * sh)
+	for j in sh:
+		for i in sw:
+			var si := mini(j * stride, h - 1) * w + mini(i * stride, w - 1)
+			hid[j * sw + i] = (buf[walk_off + si] >> 1) & 1
 	for j in sh - 1:
 		for i in sw - 1:
 			var a := j * sw + i
 			var c := a + sw
+			if hid[a] == 1 and hid[a + 1] == 1 and hid[c] == 1 and hid[c + 1] == 1:
+				continue
 			idx[q] = a; idx[q + 1] = a + 1; idx[q + 2] = c
 			idx[q + 3] = a + 1; idx[q + 4] = c + 1; idx[q + 5] = c
 			q += 6
+	idx.resize(q)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -905,6 +916,34 @@ func _shots(args: Array) -> void:
 			_set_grid(1)
 			shot_title.text = "%s  (from above, GAT grid; green cells = carved valley)" % g["title"]
 			await _snap(dir, "seam-%s-top-grid.png" % g["name"])
+		_set_grid(0)
+	# args[2]: comma list of seam numbers or labels for close-ups
+	# (terrain from two angles + grid), e.g. "161,gef_fild05 / gef_fild07"
+	var close_list: Array = String(args[2]).split(",") if args.size() > 2 else []
+	for want in close_list:
+		var hit: Dictionary = {}
+		for s in index["seams"]:
+			if str(int(s["n"])) == want or s["label"] == want:
+				hit = s
+				break
+		if hit.is_empty():
+			continue
+		group_pick.select(0)
+		_fill_seams(-1)
+		var tag := "seam%d" % int(hit["n"])
+		_set_grid(0)
+		_look_at_point(_seam_pos(hit), 170.0)
+		shot_title.text = "seam #%d %s  (terrain, height x3)" % [int(hit["n"]), hit["label"]]
+		await _snap(dir, "%s.png" % tag)
+		pitch = -0.32
+		cam.position = _seam_pos(hit) + Vector3(0, sin(0.32), cos(0.32)) * 140.0
+		_apply_rot()
+		shot_title.text = "seam #%d %s  (terrain, low angle, height x3)" % [int(hit["n"]), hit["label"]]
+		await _snap(dir, "%s-low.png" % tag)
+		_set_grid(1)
+		_look_at_point(_seam_pos(hit), 170.0)
+		shot_title.text = "seam #%d %s  (GAT grid)" % [int(hit["n"]), hit["label"]]
+		await _snap(dir, "%s-grid.png" % tag)
 		_set_grid(0)
 	for gi in index["groups"].size():
 		var g: Dictionary = index["groups"][gi]

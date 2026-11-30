@@ -259,6 +259,12 @@ func runPlan(args []string) error {
 		hw = *after
 		hw.Z = zb
 	}
+	// terrain blend across every carve_region seam (heights only)
+	if smoothRegions(p, res, before, &hw, zb, newSide) {
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
+		hw = *after
+		hw.Z = zb
+	}
 	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {
@@ -488,6 +494,19 @@ func (r PlanReport) markdown() string {
 					ok = "yes"
 				}
 				fmt.Fprintf(&b, "| %s | %s | %s | %d | %d | %.2f | %d |\n", p.Join, p.Kind, ok, p.Steps, p.Direct, p.MaxStep, p.Carved)
+			}
+			if len(g.Smooth) > 0 {
+				b.WriteString("\nTerrain blend at every seam of the joins (seam line down the middle of the overlap band; step = height jump from A's last cell to B's first; kink = slope difference across the line; slope = steepest cell-to-cell rise within 3 cells of the line):\n\n| seam | join | axis | feather | cells moved | max shift | blend grade | max step before -> after | walkable step | kink | slope |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
+				for _, sm := range g.Smooth {
+					fmt.Fprintf(&b, "| %s / %s | %s | %s | %d | %d | %.2f | %.2f | %.2f -> %.2f | %.2f -> %.2f | %.2f -> %.2f | %.2f -> %.2f |\n", sm.A, sm.B, sm.Join, sm.Axis, sm.Feather, sm.Cells, sm.MaxShift, sm.Grade,
+						sm.Before.MaxStep, sm.After.MaxStep, sm.Before.WalkStep, sm.After.WalkStep, sm.Before.MaxKink, sm.After.MaxKink, sm.Before.MaxSlope, sm.After.MaxSlope)
+				}
+				if len(g.PathsBeforeSmooth) == len(g.Paths) {
+					b.WriteString("\nA* steepest step on each join path, before -> after the blend:\n\n| join | before | after |\n|---|---|---|\n")
+					for k, p := range g.Paths {
+						fmt.Fprintf(&b, "| %s | %.2f | %.2f |\n", p.Join, g.PathsBeforeSmooth[k].MaxStep, p.MaxStep)
+					}
+				}
 			}
 			if len(g.SeamsBefore) > 0 {
 				b.WriteString("\nPortal seams before carving:\n\n| join | walkable |\n|---|---|\n")
