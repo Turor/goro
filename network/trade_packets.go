@@ -18,6 +18,7 @@ const (
 	PacketZCReqExchangeItem      uint16 = 0x00E5
 	PacketZCAckExchangeItem      uint16 = 0x00E7
 	PacketZCAddExchangeItem      uint16 = 0x00E9
+	PacketZCAddExchangeItem2025  uint16 = 0x0B42
 	PacketZCAckAddExchangeItem   uint16 = 0x00EA
 	PacketZCConcludeExchangeItem uint16 = 0x00EC
 	PacketZCCancelExchangeItem   uint16 = 0x00EE
@@ -44,13 +45,23 @@ type TradeResponse struct {
 	Level    uint16
 }
 
+// tradeAddExchangeItem2025Size is sizeof(PACKET_ZC_ADD_EXCHANGE_ITEM)
+// in Hercules src/map/packets_struct.h at PACKETVER 20250716 (main).
+const tradeAddExchangeItem2025Size = 77
+
 type TradeItem struct {
-	Amount     uint32
-	ItemID     uint32
-	Identified bool
-	Damaged    bool
-	Refine     uint8
-	Cards      [4]uint32
+	Amount       uint32
+	ItemID       uint32
+	Type         uint8
+	Identified   bool
+	Damaged      bool
+	Refine       uint8
+	Grade        uint8
+	Cards        [4]uint32
+	Location     uint32
+	Look         uint16
+	Options      [5]ItemOption
+	ForgeOptions [3]ItemOption
 }
 
 type TradeAddItemAck struct {
@@ -109,9 +120,43 @@ func ParseTradeResponse(packet Packet) (TradeResponse, bool, error) {
 }
 
 func ParseTradeItem(packet Packet) (TradeItem, bool, error) {
-	if packet.ID != PacketZCAddExchangeItem {
+	switch packet.ID {
+	case PacketZCAddExchangeItem2025:
+		return parseTradeItem2025(packet)
+	case PacketZCAddExchangeItem:
+		return parseTradeItemLegacy(packet)
+	default:
 		return TradeItem{}, false, nil
 	}
+}
+
+// parseTradeItem2025 decodes ZC_ADD_EXCHANGE_ITEM 0x0B42.
+// Layout from Hercules PACKET_ZC_ADD_EXCHANGE_ITEM at PACKETVER 20250716 (main):
+// packetType.W itemId.L itemType.B amount.L identified.B damaged.B
+// card[4].L option_data[5] forge_data[3] location.L look.W refine.B grade.B (77 bytes).
+// ItemID 0 is zeny; Amount then holds the zeny value.
+func parseTradeItem2025(packet Packet) (TradeItem, bool, error) {
+	if len(packet.Data) < tradeAddExchangeItem2025Size {
+		return TradeItem{}, false, fmt.Errorf("ZC_ADD_EXCHANGE_ITEM 0x0B42 too short: %d", len(packet.Data))
+	}
+	item := TradeItem{
+		ItemID:       binary.LittleEndian.Uint32(packet.Data[2:6]),
+		Type:         packet.Data[6],
+		Amount:       binary.LittleEndian.Uint32(packet.Data[7:11]),
+		Identified:   packet.Data[11] != 0,
+		Damaged:      packet.Data[12] != 0,
+		Cards:        readItemCards32(packet.Data, 13),
+		Options:      readFiveItemOptions(packet.Data, 29),
+		ForgeOptions: readThreeItemOptions(packet.Data, 54),
+		Location:     binary.LittleEndian.Uint32(packet.Data[69:73]),
+		Look:         binary.LittleEndian.Uint16(packet.Data[73:75]),
+		Refine:       packet.Data[75],
+		Grade:        packet.Data[76],
+	}
+	return item, true, nil
+}
+
+func parseTradeItemLegacy(packet Packet) (TradeItem, bool, error) {
 	if len(packet.Data) < 19 {
 		return TradeItem{}, false, fmt.Errorf("ZC_ADD_EXCHANGE_ITEM too short: %d", len(packet.Data))
 	}
