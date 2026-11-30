@@ -43,7 +43,7 @@ that draws in about 7 ms in Classic takes about 17–27 ms in Enhanced.
 
 ## Lighting model
 
-Enhanced is Korangar's renderer. No light is baked into vertex colours on the
+Enhanced uses Korangar's lighting model. No light is baked into vertex colours on the
 CPU: the ground, models and sprites keep their texture and map colours, and
 the GPU applies `saturate(ambient + sun * N.L * shadow + point lights)` once,
 in linear light. The sun direction follows Korangar (`lighting.rs`). As in
