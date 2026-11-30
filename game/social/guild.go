@@ -486,8 +486,13 @@ func ApplyLocalGuildDetails(ctx client.Context, info network.GuildInfo) {
 		right := ctx.Session.Guild.Right
 		menuAccess := ctx.Session.Guild.MenuAccess
 		masterName := strings.TrimSpace(info.MasterName)
-		if selectedName := strings.TrimSpace(ctx.Session.Selected.Name); selectedName != "" && masterName != "" {
+		if info.MasterCharID != 0 && ctx.Session.CharID != 0 {
+			isMaster = info.MasterCharID == ctx.Session.CharID
+		} else if selectedName := strings.TrimSpace(ctx.Session.Selected.Name); selectedName != "" && masterName != "" {
 			isMaster = selectedName == masterName
+		}
+		if masterName == "" && info.MasterCharID != 0 {
+			masterName = guildMemberNameByCharID(ctx, info.MasterCharID)
 		}
 		members := ctx.Session.Guild.Members
 		positions := ctx.Session.Guild.Positions
@@ -695,6 +700,7 @@ func sessionGuildMemberFromNetwork(member network.GuildMember) session.GuildMemb
 		MemberExp:    member.MemberExp,
 		CurrentState: member.CurrentState,
 		PositionID:   member.PositionID,
+		LastLogin:    member.LastLogin,
 		Memo:         strings.TrimSpace(member.Memo),
 		CharName:     strings.TrimSpace(member.CharName),
 	}
@@ -760,8 +766,13 @@ func ApplyLocalGuildExpelHistory(ctx client.Context, history []network.GuildExpe
 	}
 	ctx.Session.Guild.ExpelHistory = make([]session.GuildExpelHistory, 0, len(history))
 	for _, entry := range history {
+		name := strings.TrimSpace(entry.CharName)
+		if name == "" {
+			name = guildMemberNameByCharID(ctx, entry.CharID)
+		}
 		ctx.Session.Guild.ExpelHistory = append(ctx.Session.Guild.ExpelHistory, session.GuildExpelHistory{
-			CharName: strings.TrimSpace(entry.CharName),
+			CharID:   entry.CharID,
+			CharName: name,
 			Account:  strings.TrimSpace(entry.Account),
 			Reason:   strings.TrimSpace(entry.Reason),
 		})
