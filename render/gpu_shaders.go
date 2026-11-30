@@ -54,8 +54,12 @@ fn fog_visibility(depth: f32, near: f32, far: f32) -> f32 {
 // shaders. sun_dir.w is 0 when enhanced lighting is off, and the shade then
 // matches the lightmap-only (or unlit sprite) path. When it is on, fragments
 // multiply by saturate(ambient + sun·N·visibility + points) and ignore the
-// baked lightmap. Sprites pass receive_shadow false so they are not darkened
-// by the billboard depth they cast. Ambient is shadow_params.zw and sun_color.w.
+// baked lightmap. As in Korangar (E2), the sum and the multiply happen in
+// linear colour: texture, ambient, sun and light colours are decoded from
+// sRGB and the result is encoded back for the (non-sRGB) target. Sun
+// visibility is a 3×3 PCF of the cascaded shadow maps. Sprites pass
+// receive_shadow false so they are not darkened by the billboard depth they
+// cast. Ambient is shadow_params.zw and sun_color.w.
 const lightingShaderWGSL = `
 struct PointLightGPU {
 	pos_range: vec4<f32>,
@@ -66,17 +70,18 @@ struct LightingUniforms {
 	sun_dir: vec4<f32>,
 	sun_color: vec4<f32>,
 	screen_tile: vec4<f32>,
-	shadow_row0: vec4<f32>,
-	shadow_row1: vec4<f32>,
-	shadow_row2: vec4<f32>,
-	shadow_row3: vec4<f32>,
+	shadow_rows: array<vec4<f32>, 12>,
 	shadow_params: vec4<f32>,
+	shadow_cascade: vec4<f32>,
 	debug: vec4<f32>,
 	lights: array<vec4<f32>, 128>,
 }
 
 @group(0) @binding(5) var<uniform> lighting: LightingUniforms;
+// Sun shadow cascades, nearest first (shadow_cascades.go).
 @group(0) @binding(6) var shadow_map: texture_depth_2d;
+@group(0) @binding(8) var shadow_map1: texture_depth_2d;
+@group(0) @binding(9) var shadow_map2: texture_depth_2d;
 // Per-tile light lists (light_cull.wgsl or the CPU): LIGHT_TILE_TEXELS
 // texels per tile across, the count then four 8-bit light indices each.
 @group(0) @binding(7) var light_tiles: texture_2d<u32>;
@@ -152,7 +157,7 @@ fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> 
 	if (nlen > 0.000001 && dist > 0.000001) {
 		ndotl = max(dot(normal / nlen, to_light / dist), 0.0);
 	}
-	return light.color_intensity.xyz * intensity * atten * atten * ndotl;
+	return srgb_to_linear(light.color_intensity.xyz) * intensity * atten * atten * ndotl;
 }
 
 fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -176,17 +181,69 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 	return sum;
 }
 
-fn shadow_occluded(world_pos: vec3<f32>) -> bool {
-	let lp = lighting.shadow_row0 * world_pos.x + lighting.shadow_row1 * world_pos.y + lighting.shadow_row2 * world_pos.z + lighting.shadow_row3;
-	let size = vec2<i32>(textureDimensions(shadow_map));
-	let sx = i32((lp.x / max(lp.w, 0.000001) * 0.5 + 0.5) * f32(size.x));
-	let sy = i32((lp.y / max(lp.w, 0.000001) * 0.5 + 0.5) * f32(size.y));
-	if (sx < 0 || sy < 0 || sx >= size.x || sy >= size.y) {
-		return false;
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+	let v = max(c, vec3<f32>(0.0));
+	let hi = pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+	return select(hi, v / 12.92, v <= vec3<f32>(0.04045));
+}
+
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+	let v = max(c, vec3<f32>(0.0));
+	let hi = 1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+	return select(hi, v * 12.92, v <= vec3<f32>(0.0031308));
+}
+
+fn shadow_project(cascade: u32, p: vec3<f32>) -> vec4<f32> {
+	let b = cascade * 4u;
+	return lighting.shadow_rows[b] * p.x + lighting.shadow_rows[b + 1u] * p.y + lighting.shadow_rows[b + 2u] * p.z + lighting.shadow_rows[b + 3u];
+}
+
+fn shadow_depth(cascade: u32, texel: vec2<i32>) -> f32 {
+	if (cascade == 0u) {
+		return textureLoad(shadow_map, texel, 0);
 	}
-	let map_depth = textureLoad(shadow_map, vec2<i32>(sx, sy), 0);
-	let receiver = clamp(lp.z / max(lp.w, 0.000001) * 0.5 + 0.5, 0.0, 1.0);
-	return receiver > map_depth + lighting.shadow_params.y;
+	if (cascade == 1u) {
+		return textureLoad(shadow_map1, texel, 0);
+	}
+	return textureLoad(shadow_map2, texel, 0);
+}
+
+// shadow_visibility is the lit fraction of a 3×3 PCF in the nearest cascade
+// that holds the receiver, which is pushed 1.5 texels along its normal first
+// (normal-offset bias, as Korangar's directional shadow sampling).
+fn shadow_visibility(world_pos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let count = min(u32(lighting.shadow_cascade.w), 3u);
+	let nlen = length(normal);
+	var n = vec3<f32>(0.0);
+	if (nlen > 0.000001) {
+		n = normal / nlen;
+	}
+	let size = vec2<i32>(textureDimensions(shadow_map));
+	let sizef = vec2<f32>(size);
+	for (var cascade = 0u; cascade < 3u; cascade++) {
+		if (cascade >= count) {
+			break;
+		}
+		let lp = shadow_project(cascade, world_pos + n * (lighting.shadow_cascade[cascade] * 1.5));
+		let ndc = lp.xyz / max(lp.w, 0.000001);
+		if (abs(ndc.x) > 0.995 || abs(ndc.y) > 0.995 || ndc.z < 0.0 || ndc.z > 1.0) {
+			continue;
+		}
+		// Clip y is up; texel rows run down.
+		let base = vec2<i32>(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * sizef);
+		let receiver = ndc.z - lighting.shadow_params.y;
+		var lit = 0.0;
+		for (var dy = -1; dy <= 1; dy++) {
+			for (var dx = -1; dx <= 1; dx++) {
+				let texel = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), size - vec2<i32>(1));
+				if (receiver <= shadow_depth(cascade, texel)) {
+					lit = lit + 1.0;
+				}
+			}
+		}
+		return lit / 9.0;
+	}
+	return 1.0;
 }
 
 fn sun_ndotl(normal: vec3<f32>) -> f32 {
@@ -201,15 +258,13 @@ fn sun_ndotl(normal: vec3<f32>) -> f32 {
 }
 
 fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>, receive_shadow: bool) -> vec3<f32> {
-	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
+	let ambient = srgb_to_linear(vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w));
 	var visibility = 1.0;
 	if (receive_shadow) {
-		if (shadow_occluded(world_pos)) {
-			visibility = 0.0;
-		}
+		visibility = shadow_visibility(world_pos, normal);
 	}
-	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
-	return base * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0));
+	let sum = ambient + srgb_to_linear(lighting.sun_color.rgb) * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
+	return linear_to_srgb(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 `
 

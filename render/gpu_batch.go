@@ -257,6 +257,8 @@ func arrayBindEntries(lightSampler bool) []gputypes.BindGroupLayoutEntry {
 		{Binding: 5, Visibility: wgpu.ShaderStageVertex | wgpu.ShaderStageFragment, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform, MinBindingSize: LightingUniformBytes}},
 		{Binding: 6, Visibility: wgpu.ShaderStageFragment, Texture: &gputypes.TextureBindingLayout{SampleType: gputypes.TextureSampleTypeDepth, ViewDimension: gputypes.TextureViewDimension2D}},
 		lightTilesLayoutEntry(),
+		shadowCascadeLayoutEntry(8),
+		shadowCascadeLayoutEntry(9),
 	}
 	if lightSampler {
 		entries = append(entries, gputypes.BindGroupLayoutEntry{
@@ -537,7 +539,7 @@ func align256(n int) int {
 }
 
 func (r *gpuRenderer) bindArrayGroup(layout *wgpu.BindGroupLayout, arrayView *wgpu.TextureView, light *gpuImageTexture, sampler *wgpu.Sampler, lightSampler bool) (*wgpu.BindGroup, error) {
-	key := bindGroupKey{lightTexture: light, sampler: sampler, layout: layout, shadow: r.shadowView, arrayView: arrayView, lightTiles: r.lightTiles.view}
+	key := bindGroupKey{lightTexture: light, sampler: sampler, layout: layout, shadow: r.shadowCascades[0].view, arrayView: arrayView, lightTiles: r.lightTiles.view}
 	if group := r.bindGroups[key]; group != nil {
 		return group, nil
 	}
@@ -547,8 +549,10 @@ func (r *gpuRenderer) bindArrayGroup(layout *wgpu.BindGroupLayout, arrayView *wg
 		{Binding: 2, TextureView: arrayView},
 		{Binding: 3, TextureView: light.view},
 		{Binding: 5, Buffer: r.lightingBuf, Size: LightingUniformBytes},
-		{Binding: 6, TextureView: r.shadowView},
+		{Binding: 6, TextureView: r.shadowCascades[0].view},
 		{Binding: 7, TextureView: r.lightTiles.view},
+		{Binding: 8, TextureView: r.shadowCascades[1].view},
+		{Binding: 9, TextureView: r.shadowCascades[2].view},
 	}
 	if lightSampler {
 		entries = append(entries, wgpu.BindGroupEntry{Binding: 4, Sampler: r.lightmapSampler})

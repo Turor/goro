@@ -34,6 +34,8 @@ type Frame struct {
 	pointLights   []PointLight
 	viewProj      [16]float32
 	shadowVP      [16]float32
+	cascades      ShadowCascades
+	hasCascades   bool
 	hasMapLight   bool
 	enhancedLight bool
 	lightDebug    bool
@@ -81,6 +83,8 @@ func (f *Frame) BeginFrame() {
 	f.pointLights = f.pointLights[:0]
 	f.viewProj = [16]float32{}
 	f.shadowVP = [16]float32{}
+	f.cascades = ShadowCascades{}
+	f.hasCascades = false
 	f.hasMapLight = false
 	f.enhancedLight = false
 	f.lightDebug = false
@@ -105,6 +109,16 @@ func (f *Frame) SetMapLighting(sun SunLight, points []PointLight, viewProj, shad
 	f.shadowVP = shadowVP
 	f.hasMapLight = true
 	f.enhancedLight = enhanced
+}
+
+// SetShadowCascades publishes this frame's sun shadow cascades. Without them
+// Enhanced draws no sun shadow.
+func (f *Frame) SetShadowCascades(c ShadowCascades) {
+	if f == nil {
+		return
+	}
+	f.cascades = c
+	f.hasCascades = true
 }
 
 func (f *Frame) SetHallucination(elapsed time.Duration) {

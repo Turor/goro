@@ -172,7 +172,7 @@ func TestEnhancedShade(t *testing.T) {
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[12:16])) != 1 {
 		t.Fatal("enhanced on does not set the sun enable flag")
 	}
-	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[112:116])) != float32(len(points)) {
+	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset:lightingParamsOffset+4])) != float32(len(points)) {
 		t.Fatal("uniform light count exceeds or misses the cap")
 	}
 	tx, ty, _ := LightTileGrid(1024, 1024)
@@ -184,7 +184,7 @@ func TestEnhancedShade(t *testing.T) {
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[28:32])) != sun.Ambient[2] {
 		t.Fatal("ambient blue is not packed in sun_color.w")
 	}
-	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[120:124])) != sun.Ambient[0] || math.Float32frombits(binary.LittleEndian.Uint32(rawOn[124:128])) != sun.Ambient[1] {
+	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset+8:lightingParamsOffset+12])) != sun.Ambient[0] || math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset+12:lightingParamsOffset+16])) != sun.Ambient[1] {
 		t.Fatal("ambient red/green are not packed in shadow_params.zw")
 	}
 	ignored := Shade([3]float32{1, 1, 1}, [4]float32{1, 0, 0, 0}, [3]float32{0, 1, 0}, SunLight{}, nil, [3]float32{}, false, true)

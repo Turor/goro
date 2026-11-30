@@ -19,7 +19,7 @@ const (
 	modelUniformStride    = 256
 	modelUniformSize      = 80
 	modelSlotCount        = 64
-	shadowMapSize         = 1024
+	shadowMapSize         = shadowCascadeSize
 	shadowCamUniformBytes = 64
 	shadowUniformBytes    = 80
 	// shadowClearDepth is the depth stored before any shadow draw (far plane).
@@ -70,31 +70,12 @@ func (r *gpuRenderer) initEnhancedResources() error {
 	if err := r.initLightTiles(); err != nil {
 		return err
 	}
-	r.shadowUniform, err = r.dev.CreateBuffer(&wgpu.BufferDescriptor{
-		Label: "goro-shadow-uniform",
-		Size:  shadowUniformBytes,
-		Usage: wgpu.BufferUsageUniform | wgpu.BufferUsageCopyDst,
-	})
-	if err != nil {
-		return err
+	for i := range r.shadowCascades {
+		if err := r.initShadowCascade(&r.shadowCascades[i], i); err != nil {
+			return err
+		}
 	}
-	shadowTex, err := r.dev.CreateTexture(&wgpu.TextureDescriptor{
-		Label:         "goro-shadow-map",
-		Size:          wgpu.Extent3D{Width: shadowMapSize, Height: shadowMapSize, DepthOrArrayLayers: 1},
-		MipLevelCount: 1,
-		SampleCount:   1,
-		Dimension:     gputypes.TextureDimension2D,
-		Format:        depthFormat,
-		Usage:         wgpu.TextureUsageRenderAttachment | wgpu.TextureUsageTextureBinding,
-	})
-	if err != nil {
-		return err
-	}
-	shadowView, err := r.dev.CreateTextureView(shadowTex, nil)
-	if err != nil {
-		shadowTex.Release()
-		return err
-	}
+	r.useShadowCascade(0)
 	colorTex, err := r.dev.CreateTexture(&wgpu.TextureDescriptor{
 		Label:         "goro-shadow-clear-color",
 		Size:          wgpu.Extent3D{Width: shadowMapSize, Height: shadowMapSize, DepthOrArrayLayers: 1},
@@ -105,24 +86,22 @@ func (r *gpuRenderer) initEnhancedResources() error {
 		Usage:         wgpu.TextureUsageRenderAttachment,
 	})
 	if err != nil {
-		shadowView.Release()
-		shadowTex.Release()
 		return err
 	}
 	colorView, err := r.dev.CreateTextureView(colorTex, nil)
 	if err != nil {
 		colorTex.Release()
-		shadowView.Release()
-		shadowTex.Release()
 		return err
 	}
-	r.shadowTex = shadowTex
-	r.shadowView = shadowView
 	r.shadowColorTex = colorTex
 	r.shadowColorView = colorView
-	if err := r.clearShadowMap(); err != nil {
-		return err
+	for i := range r.shadowCascades {
+		r.useShadowCascade(i)
+		if err := r.clearShadowMap(); err != nil {
+			return err
+		}
 	}
+	r.useShadowCascade(0)
 	shadowBGL, err := r.dev.CreateBindGroupLayout(&wgpu.BindGroupLayoutDescriptor{
 		Label: "goro-shadow-bind-layout",
 		Entries: []gputypes.BindGroupLayoutEntry{{
@@ -142,16 +121,20 @@ func (r *gpuRenderer) initEnhancedResources() error {
 	if err != nil {
 		return err
 	}
-	r.shadowGroup, err = r.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{
-		Label:  "goro-shadow-bind",
-		Layout: r.shadowBGL,
-		Entries: []wgpu.BindGroupEntry{{
-			Binding: 0, Buffer: r.shadowUniform, Size: shadowCamUniformBytes,
-		}},
-	})
-	if err != nil {
-		return err
+	for i := range r.shadowCascades {
+		c := &r.shadowCascades[i]
+		c.group, err = r.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{
+			Label:  "goro-shadow-bind",
+			Layout: r.shadowBGL,
+			Entries: []wgpu.BindGroupEntry{{
+				Binding: 0, Buffer: c.uniform, Size: shadowCamUniformBytes,
+			}},
+		})
+		if err != nil {
+			return err
+		}
 	}
+	r.useShadowCascade(0)
 	shader, err := r.dev.CreateShaderModule(&wgpu.ShaderModuleDescriptor{Label: "goro-shadow", WGSL: shadowShaderWGSL})
 	if err != nil {
 		// Sun and point lights still shade when the depth-only pipeline cannot be created.
@@ -383,29 +366,18 @@ func (r *gpuRenderer) releaseEnhanced() {
 	if r.shadowPipeline != nil {
 		r.shadowPipeline.Release()
 	}
-	if r.shadowGroup != nil {
-		r.shadowGroup.Release()
-	}
 	if r.shadowLayout != nil {
 		r.shadowLayout.Release()
 	}
 	if r.shadowBGL != nil {
 		r.shadowBGL.Release()
 	}
-	if r.shadowView != nil {
-		r.shadowView.Release()
-	}
-	if r.shadowTex != nil {
-		r.shadowTex.Release()
-	}
+	r.releaseShadowCascades()
 	if r.shadowColorView != nil {
 		r.shadowColorView.Release()
 	}
 	if r.shadowColorTex != nil {
 		r.shadowColorTex.Release()
-	}
-	if r.shadowUniform != nil {
-		r.shadowUniform.Release()
 	}
 	if r.lightingBuf != nil {
 		r.lightingBuf.Release()
@@ -556,6 +528,11 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 		}
 	}
 	lighting := encodeLightingUniform(sun, points, vp, shadow, width, height, enhanced, debug, !r.lightTiles.gpuCull())
+	r.frameCascadesValid = screen != nil && screen.hasMapLight && screen.hasCascades
+	if r.frameCascadesValid {
+		r.frameCascades = screen.cascades
+		putShadowCascades(lighting.uniform, r.frameCascades)
+	}
 	stats := lighting.stats
 	if err := r.queue.WriteBuffer(r.lightingBuf, 0, lighting.uniform); err != nil {
 		return err
@@ -577,24 +554,44 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 	if r.shadowUniform == nil {
 		return nil
 	}
-	raw := make([]byte, shadowUniformBytes)
-	for i, value := range shadow {
-		binary.LittleEndian.PutUint32(raw[i*4:], binaryFloat32(value))
-	}
-	binary.LittleEndian.PutUint32(raw[64:], binaryFloat32(sun.Direction[0]))
-	binary.LittleEndian.PutUint32(raw[68:], binaryFloat32(sun.Direction[1]))
-	binary.LittleEndian.PutUint32(raw[72:], binaryFloat32(sun.Direction[2]))
-	if err := r.queue.WriteBuffer(r.shadowUniform, 0, raw); err != nil {
-		return err
+	for i := range r.shadowCascades {
+		vp := shadow
+		if r.frameCascadesValid {
+			vp = r.frameCascades.ViewProj[i]
+		}
+		if err := r.queue.WriteBuffer(r.shadowCascades[i].uniform, 0, shadowCamRecord(vp, sun.Direction)); err != nil {
+			return err
+		}
 	}
 	r.frameShadowVP = shadow
 	r.frameShadowValid = true
 	return nil
 }
 
+// drawDirectionalShadow draws the casters into every sun shadow cascade,
+// each culled against its own volume. Without cascades it draws nothing and
+// the maps keep their cleared depth.
 func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Frame) error {
 	r.releaseShadowSpriteGroups()
-	if r.shadowPipeline == nil || r.shadowTex == nil || screen == nil {
+	if r.shadowPipeline == nil || screen == nil || !r.frameCascadesValid {
+		return nil
+	}
+	defer func() {
+		r.useShadowCascade(0)
+		r.frameShadowVP = r.frameCascades.ViewProj[ShadowCascadeCount-1]
+	}()
+	for i := range r.shadowCascades {
+		r.useShadowCascade(i)
+		r.frameShadowVP = r.frameCascades.ViewProj[i]
+		if err := r.drawShadowCascade(enc, screen); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *gpuRenderer) drawShadowCascade(enc *wgpu.CommandEncoder, screen *Frame) error {
+	if r.shadowTex == nil {
 		return nil
 	}
 	enc.TransitionTextures([]wgpu.TextureBarrier{{

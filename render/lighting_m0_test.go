@@ -24,7 +24,7 @@ func TestLightingUniformFitsGLESUniformBlock(t *testing.T) {
 	if !strings.Contains(lightingShaderWGSL, "MAX_LIGHTS_PER_TILE: u32 = 32u") || MaxLightsPerTile != 32 {
 		t.Fatal("WGSL per-tile cap does not match MaxLightsPerTile")
 	}
-	if lightingLightsOffset != 144 || LightingUniformBytes%16 != 0 {
+	if lightingLightsOffset%16 != 0 || LightingUniformBytes%16 != 0 {
 		t.Fatalf("uniform arrays are misaligned: lights %d size %d", lightingLightsOffset, LightingUniformBytes)
 	}
 }
@@ -153,7 +153,7 @@ func TestEncodeLightingUniformCapsAtMaxPointLights(t *testing.T) {
 		lights[i] = PointLight{Color: [3]float32{1, 1, 1}, Range: 0.01, Intensity: float32(i + 1)}
 	}
 	raw := EncodeLightingUniform(SunLight{}, lights, IdentityViewProjection(), IdentityViewProjection(), 640, 480, true, false)
-	if got := math.Float32frombits(binary.LittleEndian.Uint32(raw[112:])); got != MaxPointLights {
+	if got := math.Float32frombits(binary.LittleEndian.Uint32(raw[lightingParamsOffset:])); got != MaxPointLights {
 		t.Fatalf("uploaded %v lights, cap %d", got, MaxPointLights)
 	}
 }

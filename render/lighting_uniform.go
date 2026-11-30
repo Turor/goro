@@ -13,16 +13,20 @@ import (
 //	0    sun_dir        xyz downward ray, w enhanced flag
 //	16   sun_color      rgb, w ambient blue
 //	32   screen_tile    framebuffer w/h, tiles x/y
-//	48   shadow rows    4 x vec4
-//	112  shadow_params  x light count, y bias, zw ambient red/green
-//	128  debug          x tile heatmap flag, y lights-per-tile scale
-//	144  lights         MaxPointLights x 2 vec4 (pos+range, color+intensity)
+//	48   shadow rows    ShadowCascadeCount x 4 vec4 (one matrix per cascade)
+//	240  shadow_params  x light count, y bias, zw ambient red/green
+//	256  shadow_cascade xyz texel width per cascade, w cascade count
+//	272  debug          x tile heatmap flag, y lights-per-tile scale
+//	288  lights         MaxPointLights x 2 vec4 (pos+range, color+intensity)
 //
 // Per-tile light lists are not in the uniform: they live in the light tile
 // texture (gpu_light_tiles.go), filled by compute or by the CPU.
 const (
-	lightingDebugOffset  = 128
-	lightingLightsOffset = 144
+	lightingShadowOffset  = 48
+	lightingParamsOffset  = lightingShadowOffset + ShadowCascadeCount*64
+	lightingCascadeOffset = lightingParamsOffset + 16
+	lightingDebugOffset   = lightingCascadeOffset + 16
+	lightingLightsOffset  = lightingDebugOffset + 16
 	// LightingUniformBytes is the size of LightingUniforms. It stays under
 	// 16 KiB, the smallest uniform block OpenGL ES must support.
 	LightingUniformBytes = lightingLightsOffset + MaxPointLights*32
@@ -131,12 +135,12 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 	putF32(buf, 40, float32(tilesX))
 	putF32(buf, 44, float32(tilesY))
 	for i, value := range shadowVP {
-		putF32(buf, 48+i*4, value)
+		putF32(buf, lightingShadowOffset+i*4, value)
 	}
-	putF32(buf, 112, float32(len(selected)))
-	putF32(buf, 116, ShadowBias)
-	putF32(buf, 120, sun.Ambient[0])
-	putF32(buf, 124, sun.Ambient[1])
+	putF32(buf, lightingParamsOffset, float32(len(selected)))
+	putF32(buf, lightingParamsOffset+4, shadowCascadeBias)
+	putF32(buf, lightingParamsOffset+8, sun.Ambient[0])
+	putF32(buf, lightingParamsOffset+12, sun.Ambient[1])
 	if debug {
 		putF32(buf, lightingDebugOffset, 1)
 	}
@@ -175,6 +179,21 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 		Enhanced:     enhanced,
 		DebugHeatmap: debug,
 	}}
+}
+
+// putShadowCascades writes the cascade matrices and texel sizes into an
+// encoded lighting uniform and turns the sun shadow on (cascade count).
+func putShadowCascades(buf []byte, c ShadowCascades) {
+	if len(buf) < LightingUniformBytes {
+		return
+	}
+	for i, m := range c.ViewProj {
+		for j, value := range m {
+			putF32(buf, lightingShadowOffset+i*64+j*4, value)
+		}
+		putF32(buf, lightingCascadeOffset+i*4, c.TexelWorld[i])
+	}
+	putF32(buf, lightingCascadeOffset+12, ShadowCascadeCount)
 }
 
 func putF32(buf []byte, offset int, value float32) {
