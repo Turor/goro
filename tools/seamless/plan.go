@@ -71,6 +71,7 @@ type PlanEntry struct {
 	Guards       []GuardSpec       `yaml:"guards,omitempty"`      // walls: guarded entrances walled off
 	Decor        *DecorSpec        `yaml:"decor,omitempty"`       // decorate: models added along a map
 	Bridge       *BridgeSpec       `yaml:"bridge,omitempty"`      // bridge: a deck between two walkable areas
+	Cluster      *ClusterSpec      `yaml:"cluster,omitempty"`     // portal_cluster: a gate plaza with portal pads (t426u)
 	Design       *DesignSpec       `yaml:"design,omitempty"`      // design: a hand-shaped connector field
 	Sources      []string          `yaml:"sources,omitempty"`     // paint_style: source maps for maps' painting
 	Lake         bool              `yaml:"lake,omitempty"`        // new_map: a lake crossed by a bridge (Width deck)
@@ -136,7 +137,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true, "portal_cluster": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)

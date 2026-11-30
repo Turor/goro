@@ -247,3 +247,55 @@ func TestSealClosesStep(t *testing.T) {
 		t.Fatalf("after %+v", p)
 	}
 }
+
+// t426u: a portal cluster opens a plaza, lays a road to it, and every pad is reachable by A*
+func TestPortalClusterReachable(t *testing.T) {
+	m := box("g", 120, 120)
+	for y := 35; y < 90; y++ { // a blocked rough block around the plaza site
+		for x := 35; x < 90; x++ {
+			i := y*120 + x
+			m.Walk[i], m.Height[i] = 0, float32((x*7+y*3)%5)
+		}
+	}
+	m.Hidden = map[int]bool{}
+	w := &World{Maps: map[string]*MapInfo{"g": m}, Pos: map[string]Pt{"g": {}}, Component: map[string]int{"g": 0}, Z: map[string]float64{"g": 0}}
+	gate := []ModelDef{{Name: "gate", W: 6, D: 4, H: 8}, {Name: "tower", W: 3, D: 3, H: 10}, {Name: "tower", W: 3, D: 3, H: 10}}
+	var pads []PadSpec
+	for i := 1; i <= 5; i++ {
+		pads = append(pads, PadSpec{Name: "cas0" + string(rune('0'+i)), Dst: "cas", DX: 10, DY: 10})
+	}
+	p := &PlanFile{Entries: []PlanEntry{{ID: "C", Type: "portal_cluster", Cluster: &ClusterSpec{Map: "g", From: Pt{10, 10}, Center: Pt{62, 62}, Radius: 8, Ring: 7, Road: 5, Gate: gate, Pads: pads}}}}
+	res := []PlanResult{{ID: "C"}}
+	if fail := applyClusters(p, res, w, map[string]float64{}); fail != 0 {
+		t.Fatalf("%d pads unreachable: %s", fail, res[0].Detail)
+	}
+	cr := res[0].Feature.(ClusterResult)
+	if len(cr.Pads) != 5 || cr.Models != 15 || cr.Opened == 0 {
+		t.Fatalf("cluster %+v", cr)
+	}
+	seen := map[Pt]bool{}
+	for _, pd := range cr.Pads {
+		if seen[pd.At] {
+			t.Fatalf("two pads on %v", pd.At)
+		}
+		seen[pd.At] = true
+		if !pd.Path.Found || pd.Path.MaxStep > 1.0 {
+			t.Errorf("%s pad %v: %+v", pd.Name, pd.At, pd.Path)
+		}
+		if m.Walk[pd.At.Y*120+pd.At.X] == 0 || m.Walk[pd.Arrival.Y*120+pd.Arrival.X] == 0 {
+			t.Errorf("%s pad %v or arrival %v blocked", pd.Name, pd.At, pd.Arrival)
+		}
+	}
+	gates := 0
+	for _, d := range m.Decor {
+		if d.Kind == "gate" {
+			gates++
+		}
+	}
+	if gates != 15 {
+		t.Fatalf("%d gate models in Decor", gates)
+	}
+	if ws := clusterWarps(cr); len(ws) != 5 {
+		t.Fatalf("warps %v", ws)
+	}
+}
