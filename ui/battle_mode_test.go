@@ -326,17 +326,17 @@ func TestConsoleRebindPreservesEditingState(t *testing.T) {
 }
 
 func TestShortcutBarDropsFollowDisplayedRows(t *testing.T) {
-	for activeRow := range shortcutMaxRows {
+	{
 		for visibleRows := 1; visibleRows <= shortcutMaxRows; visibleRows++ {
 			ctx := shortcutBarActionContext(input.NewState())
-			bar := &ShortcutBar{activeRow: activeRow, visibleRows: visibleRows}
+			bar := &ShortcutBar{visibleRows: visibleRows}
 			for row := range shortcutMaxRows {
 				slot := row * shortcutCols
 				x, y := bar.slotBounds(ctx, slot)
 				got, ok := bar.slotAt(ctx, x+1, y+1)
-				visible := (row-activeRow+shortcutMaxRows)%shortcutMaxRows < visibleRows
+				visible := row < visibleRows
 				if ok != visible || ok && got != slot {
-					t.Fatalf("active=%d visible=%d slot=%d hit=(%d,%v)", activeRow, visibleRows, slot, got, ok)
+					t.Fatalf("visible=%d slot=%d hit=(%d,%v)", visibleRows, slot, got, ok)
 				}
 				if visible {
 					bar.AcceptSkillDrop(ctx, session.Skill{ID: 6, Level: 2, Type: 1}, x+1, y+1)
@@ -374,15 +374,15 @@ func TestBattleModePhysicalKeysAndChatIsolation(t *testing.T) {
 	}
 }
 
-func TestFunctionKeysFollowSelectedRowDuringChat(t *testing.T) {
-	for row := range shortcutMaxRows {
+func TestFunctionKeysFireTheFKeyRowDuringChat(t *testing.T) {
+	for rows := 1; rows <= shortcutMaxRows; rows++ {
 		ctx := shortcutBarActionContext(input.NewState())
 		actions := &skillWindowTestRenderer{}
-		bar := &ShortcutBar{activeRow: row}
-		bar.slots[row*shortcutCols] = shortcutSlotState{kind: shortcutSkill, skillID: 6, skillLevel: 2}
+		bar := &ShortcutBar{visibleRows: rows}
+		bar.slots[0] = shortcutSlotState{kind: shortcutSkill, skillID: 6, skillLevel: 2}
 		ctx.Input.SetKey(input.KeyF1, true)
 		if !bar.UpdateKeyboardInput(ctx, actions, true) || actions.used.ID != 6 {
-			t.Fatalf("F1 did not activate row %d during chat", row+1)
+			t.Fatalf("F1 did not activate the F-key row during chat with %d rows", rows)
 		}
 	}
 }

@@ -30,6 +30,9 @@ type ItemInfoWindow struct {
 	tooltip         tooltipState
 	slotIcons       map[string]image.Image
 	slotIconMiss    map[string]struct{}
+	// skill marks a skill description: the illustration is the skill icon
+	// and there is no item artwork to load.
+	skill bool
 }
 
 type ItemInfoReadBookRequest struct {
@@ -72,6 +75,32 @@ func (w *ItemInfoWindow) openItem(ctx Context, item session.InventoryItem, mouse
 	w.Publish(ctx)
 }
 
+func (w *ItemInfoWindow) openSkill(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int) {
+	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
+	w.item = session.InventoryItem{}
+	w.skill = true
+	w.title = skillDisplayName(ctx.Resources, skill)
+	w.lines = nil
+	if ctx.Resources != nil {
+		if raw, ok := ctx.Resources.SkillDescription(int(skill.ID)); ok {
+			for _, line := range raw {
+				w.lines = append(w.lines, parseItemInfoTextLine(line))
+			}
+		}
+	}
+	w.illustration = icon
+	w.bookAvailable = false
+	w.tooltip.Hide()
+	height := w.windowHeight(ctx)
+	w.SetSize(itemInfoWindowWidth, height)
+	screenW, screenH := ctx.ScreenSize()
+	x := clampWindowInt(mouseX+itemInfoOpenOffsetX, windowScreenMargin, maxInt(windowScreenMargin, screenW-itemInfoWindowWidth-windowScreenMargin))
+	y := clampWindowInt(mouseY-itemInfoOpenOffsetY, windowScreenMargin, maxInt(windowScreenMargin, screenH-height-windowScreenMargin))
+	w.OpenAt(x, y, w.widgetTree(ctx))
+	w.bindLayoutReload(ctx)
+	w.Publish(ctx)
+}
+
 func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
 	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
 	if !w.IsOpen() {
@@ -79,7 +108,7 @@ func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
 		return false
 	}
 	w.SetSize(itemInfoWindowWidth, w.windowHeight(ctx))
-	if w.illustration == nil && assets != nil {
+	if w.illustration == nil && assets != nil && !w.skill {
 		w.illustration = assets.ItemInfoIllustrationImage(ctx.Resources, w.item, itemInfoIllustrationWidth, itemInfoIllustrationH)
 		w.SetContent(w.widgetTree(ctx))
 	}
@@ -100,7 +129,7 @@ func (w *ItemInfoWindow) Rebind(ctx Context, assets AssetProvider) {
 	}
 	w.bookAvailable = itemInfoShowsReadBook(ctx, w.item)
 	w.SetSize(itemInfoWindowWidth, w.windowHeight(ctx))
-	if assets != nil {
+	if assets != nil && !w.skill {
 		w.illustration = assets.ItemInfoIllustrationImage(ctx.Resources, w.item, itemInfoIllustrationWidth, itemInfoIllustrationH)
 	}
 	w.SetContent(w.widgetTree(ctx))
