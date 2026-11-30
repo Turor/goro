@@ -46,6 +46,20 @@ type PlanEntry struct {
 	Notes        string            `yaml:"notes,omitempty"`
 	Connectors   []Connector       `yaml:"connectors,omitempty"` // new_maps: connector fields placed together
 	Align        *AlignSpec        `yaml:"align,omitempty"`      // new_maps: pull the shift toward this relation
+	Clear        *ClearSpec        `yaml:"clear,omitempty"`      // new_maps: shift exactly far enough that A no longer overlaps B
+	MatchAt      map[string]Pt     `yaml:"match_at,omitempty"`
+	CheckOnly    bool              `yaml:"check_only,omitempty"`  // carve_region: walk the joins without carving
+	RectWeight   float64           `yaml:"rect_weight,omitempty"` // new_maps: cost per cell of a connector field's rectangle over other maps' rectangles   // height_offset match: target origin in the matched map's frame when the two are not placed together
+}
+
+// ClearSpec fixes a new_maps shift on one axis to the width of the overlap
+// between A (far side) and B (near side) map rectangles in the restored
+// layout, plus Margin cells, moving A away from B.
+type ClearSpec struct {
+	A      string `yaml:"a"`
+	B      string `yaml:"b"`
+	Axis   string `yaml:"axis"` // x or y
+	Margin int    `yaml:"margin,omitempty"`
 }
 
 // AlignSpec asks a new_maps search to keep B (far side) at Offset in A's
@@ -89,7 +103,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)
@@ -158,6 +172,8 @@ type PlanResult struct {
 	Height        *HeightResult   `json:"height,omitempty"`
 	NewMap        *NewMapResult   `json:"new_map,omitempty"`
 	NewMaps       []NewMapResult  `json:"new_maps,omitempty"`
+	Carves        []CarveResult   `json:"carves,omitempty"`       // valley connector fields of a new_maps entry
+	Region        *CarveRegion    `json:"carve_region,omitempty"` // carve_region: seams carved and A* checks
 	GlobalGap     float64         `json:"global_sheet_gap_cells"` // same link on the global sheet (-1: same offset)
 	Contact       int             `json:"contact_width_cells"`    // lateral cells where both maps are walkable within 3 cells of each other
 	GlobalOverlap int             `json:"global_sheet_overlap_cells,omitempty"`

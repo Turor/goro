@@ -70,6 +70,7 @@ type viewerSeam struct {
 	Y      float64  `json:"y"`
 	Z      float64  `json:"z"`
 	Issues []string `json:"issues,omitempty"`
+	Walk   string   `json:"walk,omitempty"` // carve_region A* check of this join: ok or blocked
 }
 
 type viewerGroup struct {
@@ -90,6 +91,7 @@ func ExportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 type ExportStats struct {
 	Maps, Textured, Water, Models int
 	Grid                          GridStats
+	Valleys                       int // maps with carved valley cells
 	// RSW axis check, used [0] vs mirrored [1]: model centres on walkable
 	// cells and the mean |model base - ground height|
 	ModelOnWalk [2]int
@@ -123,6 +125,7 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 	idx := viewerIndex{Version: 2, Step: step, TexPx: TexPx}
 	isNew := map[string]bool{}
 	extOf := map[string]string{} // connector strips folded into an existing map
+	valley := map[string]bool{}  // connector fields made of hills and one channel
 	base := "normalized (" + mode + " walkable height = 0)"
 	if mode == "solved" {
 		base = "solved per-map offsets"
@@ -145,6 +148,9 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			isNew[n.Name] = true
 			if n.Extension != nil {
 				extOf[n.Name] = n.Extension.Map
+			}
+			if n.Valley {
+				valley[n.Name] = true
 			}
 		}
 		if h := e.Height; h != nil && e.Status == "ok" {
@@ -172,6 +178,9 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		if isNew[n] {
 			cls = "new"
 		}
+		if valley[n] {
+			cls = "valley"
+		}
 		if p, ok := extOf[n]; ok {
 			cls = "ext:" + p
 		}
@@ -181,6 +190,7 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			t = BakeTerrain(a, tc, m)
 		}
 		grid, gs := GridOverlay(w, res, n)
+		st.Grid.Valley += gs.Valley
 		st.Maps++
 		st.Grid.Double += gs.Double
 		st.Grid.Seam += gs.Seam
@@ -197,18 +207,48 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			st.ModelZFit[0] += t.ZFit[0]
 			st.ModelZFit[1] += t.ZFit[1]
 		}
+		if len(m.Carved) > 0 {
+			if t == nil {
+				t = &Terrain{}
+			}
+			paintValley(t, m)
+			st.Valleys++
+		}
 		if err := writeSWM(filepath.Join(dir, file), m, step, t, grid); err != nil {
 			return err
 		}
 	}
 	zAt := func(n string, p Pt) float64 { return round2(w.Z[n] + w.Maps[n].hgt(p.X, p.Y)) }
+	walked := map[string]string{} // join (maps joined by " - ") -> ok/blocked
+	for _, e := range res {
+		if e.Region == nil {
+			continue
+		}
+		for _, p := range e.Region.Paths {
+			walked[p.Join] = map[bool]string{true: "ok", false: "blocked"}[p.Found]
+			if p.Kind != "seam" && len(p.Maps) == 3 {
+				cn := p.Maps[1]
+				if _, ok := w.Pos[cn]; !ok {
+					continue
+				}
+				m := w.Maps[cn]
+				c := world(cn, Pt{m.W / 2, m.H / 2})
+				idx.Seams = append(idx.Seams, viewerSeam{Kind: p.Kind, Label: p.Join, Maps: p.Maps, X: float64(c.X), Y: float64(c.Y),
+					Z: zAt(cn, Pt{m.W / 2, m.H / 2}), Walk: walked[p.Join]})
+			}
+		}
+	}
 	for _, c := range w.Crossings {
 		if _, ok := w.Pos[c.A]; !ok {
 			continue
 		}
 		a, b := world(c.A, c.PortalA), world(c.B, c.PortalB)
+		wk := walked[c.A+" - "+c.B]
+		if wk == "" {
+			wk = walked[c.B+" - "+c.A]
+		}
 		idx.Seams = append(idx.Seams, viewerSeam{Kind: "crossing", Label: c.A + " / " + c.B, Maps: []string{c.A, c.B},
-			X: float64(a.X+b.X) / 2, Y: float64(a.Y+b.Y) / 2, Z: zAt(c.A, c.PortalA), Issues: c.Issues})
+			X: float64(a.X+b.X) / 2, Y: float64(a.Y+b.Y) / 2, Z: zAt(c.A, c.PortalA), Issues: c.Issues, Walk: wk})
 	}
 	for _, e := range res {
 		if e.Status != "ok" || len(e.Anchors) == 0 {

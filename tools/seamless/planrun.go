@@ -106,6 +106,7 @@ func runPlan(args []string) error {
 	step := fs.Int("step", 2, "viewer heightfield sampling step in cells")
 	width := fs.Int("width", 2600, "overview width in pixels")
 	heights := fs.String("heights", "mean", "height baseline for height entries and the viewer: mean or median (each map's walkable heights centred on world zero), anchored (seam solve pulled toward the mean planes) or solved (per-map seam solve)")
+	checkPaths := fs.Bool("check-paths", false, "fail when a carve_region join cannot be walked (A* over the joined maps' walkable cells)")
 	fs.Parse(args)
 	if *heights != "mean" && *heights != "median" && *heights != "solved" && *heights != "anchored" {
 		return fmt.Errorf("-heights must be mean, median, anchored or solved")
@@ -128,9 +129,11 @@ func runPlan(args []string) error {
 	var newLinks []Link
 	newSide := map[string]connSide{}
 	replaced := map[string]bool{}
+	var seqMaps []*MapInfo // new_maps connector fields so far
+	var seqLinks []Link
 	for _, e := range p.Entries {
 		var r PlanResult
-		if e.Type == "height_offset" {
+		if e.Type == "height_offset" || e.Type == "carve_region" {
 			r = PlanResult{ID: e.ID, Type: e.Type, Request: e.Request, Maps: e.Maps, Status: "pending"} // resolved on the final layout and height baseline below
 		} else if e.Type == "new_map" {
 			var nm *MapInfo
@@ -139,7 +142,7 @@ func runPlan(args []string) error {
 			if nm != nil {
 				newMaps = append(newMaps, nm)
 				newLinks = append(newLinks, nl...)
-				newSide[nm.Name] = connSide{e.Maps[1], e.Maps[2], Side(strings.ToUpper(e.Side))}
+				newSide[nm.Name] = connSide{Near: e.Maps[1], Far: e.Maps[2], Side: Side(strings.ToUpper(e.Side)), Entry: e.ID}
 				if e.Replaces != "" {
 					replaced[e.Replaces] = true
 				}
@@ -148,7 +151,22 @@ func runPlan(args []string) error {
 			var nms []*MapInfo
 			var nl []Link
 			var sd map[string]connSide
-			r, nms, nl, sd = resolveNewMaps(before, base, e)
+			// later new_maps entries see the earlier ones' connector fields
+			// and links, so nested cuts (a block inside a moved block) work
+			b := base
+			if len(seqLinks) > 0 {
+				all := map[string]*MapInfo{}
+				for k, v := range maps {
+					all[k] = v
+				}
+				for _, nm := range seqMaps {
+					all[nm.Name] = nm
+				}
+				b = BuildWorldOpts(all, warps, c.thresh, c.anchor, Options{Keep: keep, Links: seqLinks})
+			}
+			r, nms, nl, sd = resolveNewMaps(before, b, e)
+			seqMaps = append(seqMaps, nms...)
+			seqLinks = append(seqLinks, nl...)
 			newMaps = append(newMaps, nms...)
 			newLinks = append(newLinks, nl...)
 			for k, v := range sd {
@@ -233,6 +251,15 @@ func runPlan(args []string) error {
 			}
 		}
 	}
+	// valleys: connector fields marked valley become hills with one carved
+	// channel, carve_region entries carve their portal seams; then the
+	// layout is rebuilt (same offsets) and every join is walked with A*
+	if carved := carveValleys(p, res, before, &hw, zb, newMaps, newSide); carved {
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
+		hw = *after
+		hw.Z = zb
+	}
+	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {
 			continue
@@ -344,12 +371,20 @@ func runPlan(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f\n",
-			est.Maps, est.Textured, est.Water, est.Models, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1])
+		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes, %d with valley cells); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge, %d valley cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f\n",
+			est.Maps, est.Textured, est.Water, est.Models, est.Valleys, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.Grid.Valley, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1])
 	}
 	fmt.Printf("plan: %d entries, %d new links; groups %d->%d, placed %d->%d, corner loops %d->%d (worst %.1f), lateral>3 %d->%d, est cells %d\n",
 		len(res), len(links), rep.Before.Groups, rep.After.Groups, rep.Before.Placed, rep.After.Placed,
 		rep.Before.CornerLoops, rep.After.CornerLoops, rep.After.WorstCornerLoop, rep.Before.LateralBad, rep.After.LateralBad, rep.EstCellsTotal)
+	for _, r := range res {
+		if r.Region != nil {
+			fmt.Printf("%s: %s\n", r.ID, r.Region.summary())
+		}
+	}
+	if *checkPaths && pathFail > 0 {
+		return fmt.Errorf("%d region joins are not walkable (see carve_region in plan-report)", pathFail)
+	}
 	return nil
 }
 
@@ -428,6 +463,46 @@ func (r PlanReport) markdown() string {
 		fmt.Fprintf(&b, "\n## %s: connector fields\n\n%s\n\nOrigin is in the near map's frame; the far map's origin there after the shift; ramp heights are baseline world heights at the near and far edges.\n\n| field | size | between | side | origin | far map at | ramp | grade | other maps under it | terrain |\n|---|---|---|---|---|---|---|---|---|---|\n", e.ID, e.Detail)
 		for _, n := range e.NewMaps {
 			fmt.Fprintf(&b, "| %s | %dx%d | %s - %s | %s | %d,%d | %d,%d | %.1f -> %.1f | %.2f | %d | %s |\n", n.Name, n.W, n.H, n.Near, n.Far, n.Side, n.Origin.X, n.Origin.Y, n.Shift.X, n.Shift.Y, n.RampFrom, n.RampTo, n.Grade, n.SelfCells, n.Style)
+		}
+	}
+	for _, e := range r.Entries {
+		cv := e.Carves
+		if e.Region != nil {
+			cv = append(append([]CarveResult(nil), cv...), e.Region.Carves...)
+		}
+		if len(cv) > 0 {
+			fmt.Fprintf(&b, "\n## %s: carved valleys\n\nA centre line routed from one map's arrival cell to the other's over the joined maps (walkable ground first, blocked hills only where needed); every blocked stretch becomes a channel this wide, its height running linearly between the walkable ground at both ends. Cells another map walks on are never opened.\n\n| join | kind | width | route | blocked on route | cells made walkable | height from -> to | steepest stretch |\n|---|---|---|---|---|---|---|---|\n", e.ID)
+			for _, c := range cv {
+				var cells []string
+				for _, n := range sortedKeys(c.Cells) {
+					cells = append(cells, fmt.Sprintf("%s %d", n, c.Cells[n]))
+				}
+				fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %s | %.1f -> %.1f | %.2f |\n", c.Join, c.Kind, c.Width, c.Route, c.CarvedRun, strings.Join(cells, ", "), c.HeightFrom, c.HeightTo, c.MaxGrade)
+			}
+		}
+		if g := e.Region; g != nil {
+			fmt.Fprintf(&b, "\n## %s: pathfinding (A*, 8-way, no corner cutting, over the joined maps' walkable cells)\n\n%s\n\n| join | kind | walkable | path cells | direct | steepest step | carved cells on path |\n|---|---|---|---|---|---|---|\n", e.ID, g.summary())
+			for _, p := range g.Paths {
+				ok := "**no**"
+				if p.Found {
+					ok = "yes"
+				}
+				fmt.Fprintf(&b, "| %s | %s | %s | %d | %d | %.2f | %d |\n", p.Join, p.Kind, ok, p.Steps, p.Direct, p.MaxStep, p.Carved)
+			}
+			if len(g.SeamsBefore) > 0 {
+				b.WriteString("\nPortal seams before carving:\n\n| join | walkable |\n|---|---|\n")
+				for _, p := range g.SeamsBefore {
+					ok := "**no**"
+					if p.Found {
+						ok = "yes"
+					}
+					fmt.Fprintf(&b, "| %s | %s |\n", p.Join, ok)
+				}
+			}
+			b.WriteString("\nMaps of the region (and its connector fields) that are not neighbours but share space:\n\n| maps | walkable cells claimed twice | map rectangles overlap |\n|---|---|---|\n")
+			for _, k := range sortedKeys(g.Overlap.PerPairRA) {
+				fmt.Fprintf(&b, "| %s | %d | %d |\n", k, g.Overlap.PerPair[k], g.Overlap.PerPairRA[k])
+			}
 		}
 	}
 	if w := r.WithoutNewMaps; w != nil {

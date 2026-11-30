@@ -17,12 +17,20 @@ type Connector struct {
 	// Extend grows Near or Far ("near"/"far") over the gap instead of adding
 	// a new field: the strip is reported as that map's new columns/rows.
 	Extend string `yaml:"extend,omitempty"`
+	// Valley makes the field hills with one walkable channel (Width cells,
+	// default 14) from Near's portal toward Far to Far's portal, carved
+	// through both maps' border hills too.
+	Valley bool `yaml:"valley,omitempty"`
+	Width  int  `yaml:"width,omitempty"`
 }
 
 // connSide is how a new map's ramp is built once the heights are known.
 type connSide struct {
 	Near, Far string
 	Side      Side
+	Valley    bool
+	Width     int
+	Entry     string
 }
 
 // resolveNewMaps places a set of connector fields that together cut the
@@ -42,6 +50,7 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 		return fail("new_maps needs connectors")
 	}
 	cs := e.Connectors
+	base = withLoners(before, base, cs)
 	nearComp, farComp := -1, -1
 	for i, c := range cs {
 		if base.Maps[c.Name] != nil {
@@ -94,6 +103,40 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 	offOf := func(c Connector, T Pt) Pt { // far origin in near's frame
 		return base.Pos[c.Far].Add(s0).Add(T).Sub(base.Pos[c.Near])
 	}
+	clearW := 0
+	if cl := e.Clear; cl != nil {
+		ma, mb := base.Maps[cl.A], base.Maps[cl.B]
+		_, okA := base.Pos[cl.A]
+		_, okB := base.Pos[cl.B]
+		if ma == nil || mb == nil || !okA || !okB || base.Component[cl.A] != farComp || base.Component[cl.B] != nearComp {
+			return fail("clear: %s must be placed on the far side and %s on the near side", cl.A, cl.B)
+		}
+		pa, pb := base.Pos[cl.A].Add(s0), base.Pos[cl.B]
+		ra := Rect{pa.X, pa.Y, pa.X + ma.W - 1, pa.Y + ma.H - 1}
+		rb := Rect{pb.X, pb.Y, pb.X + mb.W - 1, pb.Y + mb.H - 1}
+		in := ra.Intersect(rb)
+		if in.Empty() {
+			return fail("clear: %s and %s do not overlap in the restored layout", cl.A, cl.B)
+		}
+		var ca, cb int
+		switch strings.ToLower(cl.Axis) {
+		case "x":
+			clearW, ca, cb = in.X1-in.X0+1, ra.X0+ra.X1, rb.X0+rb.X1
+		case "y":
+			clearW, ca, cb = in.Y1-in.Y0+1, ra.Y0+ra.Y1, rb.Y0+rb.Y1
+		default:
+			return fail("clear: axis must be x or y")
+		}
+		v := clearW + cl.Margin
+		if ca < cb {
+			v = -v
+		}
+		if strings.ToLower(cl.Axis) == "x" {
+			sr.DX = [2]int{v, v}
+		} else {
+			sr.DY = [2]int{v, v}
+		}
+	}
 	type cand struct {
 		T            Pt
 		score, group int
@@ -114,6 +157,9 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 					break
 				}
 				o := rectWalkOverlap(base, rect, c.Near, c.Far, offOf(c, T))
+				if e.RectWeight > 0 {
+					o += int(e.RectWeight * float64(rectAreaOverlap(base, rect, c.Near, c.Far, offOf(c, T))))
+				}
 				cd.rects = append(cd.rects, rect)
 				cd.own = append(cd.own, o)
 				cd.score += o
@@ -157,14 +203,14 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 		links = append(links, Link{ID: fmt.Sprintf("%s-%da", e.ID, i+1), A: c.Name, B: c.Near, Offset: Pt{-org.X, -org.Y}},
 			Link{ID: fmt.Sprintf("%s-%db", e.ID, i+1), A: c.Name, B: c.Far, Offset: off.Sub(org)})
 		nms = append(nms, nm)
-		sides[c.Name] = connSide{c.Near, c.Far, sd}
+		sides[c.Name] = connSide{c.Near, c.Far, sd, c.Valley, c.Width, e.ID}
 		length := h
 		if sd == East || sd == West {
 			length = w
 		}
 		nr := NewMapResult{Name: c.Name, W: w, H: h, Origin: org, Shift: off, Overlap: best.group, Before: beforeOv,
 			SelfCells: best.own[i], RampFrom: round2(from), RampTo: round2(to), Near: c.Near, Far: c.Far, Side: string(sd), Style: c.Style,
-			Grade: round2(math.Abs(to-from) / float64(max(1, length)))}
+			Grade: round2(math.Abs(to-from) / float64(max(1, length))), Valley: c.Valley}
 		r.EstCells += w * h
 		if x := strings.ToLower(c.Extend); x != "" {
 			ext := extensionOf(base, c, sd, x, rect, off, ov)
@@ -190,6 +236,9 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 	under := 0
 	for _, o := range best.own {
 		under += o
+	}
+	if e.Clear != nil {
+		parts = append(parts, fmt.Sprintf("the %s shift is the %d-cell %s overlap of %s with %s (+%d margin)", strings.ToLower(e.Clear.Axis), clearW, strings.ToLower(e.Clear.Axis), e.Clear.A, e.Clear.B, e.Clear.Margin))
 	}
 	r.Detail = fmt.Sprintf("%d connector fields (%s); the %s side moves as one block by %+d,%+d cells; doubly claimed walkable cells between the two sides %d -> %d, other maps under the new fields %d",
 		len(cs), strings.Join(parts, "; "), c0.Far, best.T.X, best.T.Y, beforeOv, best.group, under)
@@ -264,4 +313,63 @@ func extensionOf(base *World, c Connector, sd Side, which string, rect Rect, off
 	e.MaxSize = e.NewW*e.NewH <= 512*512
 	_ = ov
 	return e
+}
+
+// withLoners returns base with every connector far map that lost its only
+// seam (so the solve did not place it) placed alone as its own group, at
+// origin 0,0; the search then moves it like any far block.
+func withLoners(before, base *World, cs []Connector) *World {
+	var add []string
+	for _, c := range cs {
+		if _, ok := base.Pos[c.Far]; ok {
+			continue
+		}
+		if _, ok := before.Pos[c.Far]; !ok || base.Maps[c.Far] == nil || base.Maps[c.Far].Walk == nil {
+			continue
+		}
+		add = append(add, c.Far)
+	}
+	if len(add) == 0 {
+		return base
+	}
+	w := *base
+	w.Pos, w.Component = map[string]Pt{}, map[string]int{}
+	for k, v := range base.Pos {
+		w.Pos[k] = v
+	}
+	for k, v := range base.Component {
+		w.Component[k] = v
+	}
+	w.Components = append([][]string(nil), base.Components...)
+	for _, n := range add {
+		w.Pos[n] = Pt{}
+		w.Component[n] = len(w.Components)
+		w.Components = append(w.Components, []string{n})
+	}
+	return &w
+}
+
+// rectAreaOverlap is how many cells of rect (in sn's frame) lie over other
+// placed maps' rectangles (both groups, the far group moved to off).
+func rectAreaOverlap(base *World, rect Rect, sn, fn string, off Pt) int {
+	gs, gf := base.Component[sn], base.Component[fn]
+	n := 0
+	count := func(comp int, frame Pt) {
+		for _, m := range base.Components[comp] {
+			if m == sn || m == fn {
+				continue
+			}
+			mi := base.Maps[m]
+			p := base.Pos[m].Sub(frame)
+			in := rect.Intersect(Rect{p.X, p.Y, p.X + mi.W - 1, p.Y + mi.H - 1})
+			if !in.Empty() {
+				n += (in.X1 - in.X0 + 1) * (in.Y1 - in.Y0 + 1)
+			}
+		}
+	}
+	count(gs, base.Pos[sn])
+	if gf != gs {
+		count(gf, base.Pos[fn].Sub(off))
+	}
+	return n
 }
