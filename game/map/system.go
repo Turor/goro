@@ -9,37 +9,38 @@ import (
 )
 
 type System struct {
-	lightStats       LightStats
-	pointLights      []render.PointLight
-	pointLightsRSW   *res.RSW
-	pointLightsGND   *res.GND
-	lightDebugLines  []string
-	lightDebugAt     time.Time
-	WhitePixel       *render.Image
-	tileCursor       *render.Image
-	Textures         map[string]*render.Image
-	Images           Textures
-	UpscaleTextures  bool // Captured when loading the map; cached meshes keep matching UVs.
-	TextureMiss      map[string]struct{}
-	rsmMeshCache     map[int][]retainedWorldMesh
-	rsmNodeMatrices  map[*res.RSM]map[string]scene.Mat4
-	rsmAnimNodes     map[*res.RSM]animatedRSMNodeCache
-	rsmBoundsCache   map[rsmBoundsCacheKey]rsmBounds
-	rsmFaceMetaCache map[*res.RSM]map[*res.RSMNode][]rsmFaceMeta
-	rsmAnimScratch   animatedRSMScratch
-	rsmPlacementGrid *rsmPlacementGrid
-	runtimeRSMModels map[string]*res.RSM
-	gndMeshCache     *gndRetainedMeshCache
-	gndNormalSource  *res.GND
-	gndTopNormals    [][4]scene.Point3
-	MapSoundNext     map[int]time.Time
-	rswEffectSource  *res.RSW
-	rswEffects       []rswEffectEmitter
-	Night            bool
-	lampMixRSW       *res.RSW
-	lampMixAt        time.Time
-	lampMix          float32
-	unbakedLighting  bool
+	lightStats          LightStats
+	pointLights         []render.PointLight
+	pointLightsRSW      *res.RSW
+	pointLightsGND      *res.GND
+	lightDebugLines     []string
+	lightDebugAt        time.Time
+	WhitePixel          *render.Image
+	tileCursor          *render.Image
+	Textures            map[string]*render.Image
+	Images              Textures
+	UpscaleTextures     bool // Captured when loading the map; cached meshes keep matching UVs.
+	TextureMiss         map[string]struct{}
+	rsmMeshCache        map[int][]retainedWorldMesh
+	rsmWorldBoundsCache map[int]modelBounds
+	rsmNodeMatrices     map[*res.RSM]map[string]scene.Mat4
+	rsmAnimNodes        map[*res.RSM]animatedRSMNodeCache
+	rsmBoundsCache      map[rsmBoundsCacheKey]rsmBounds
+	rsmFaceMetaCache    map[*res.RSM]map[*res.RSMNode][]rsmFaceMeta
+	rsmAnimScratch      animatedRSMScratch
+	rsmPlacementGrid    *rsmPlacementGrid
+	runtimeRSMModels    map[string]*res.RSM
+	gndMeshCache        *gndRetainedMeshCache
+	gndNormalSource     *res.GND
+	gndTopNormals       [][4]scene.Point3
+	MapSoundNext        map[int]time.Time
+	rswEffectSource     *res.RSW
+	rswEffects          []rswEffectEmitter
+	Night               bool
+	lampMixRSW          *res.RSW
+	lampMixAt           time.Time
+	lampMix             float32
+	unbakedLighting     bool
 	// StarlightNight draws Enhanced nights as cool moonlight (starlight.go).
 	StarlightNight bool
 	waterRetain    *waterRetainCache
@@ -47,6 +48,7 @@ type System struct {
 
 func (m *System) ResetGeometry() {
 	m.rsmMeshCache = make(map[int][]retainedWorldMesh)
+	m.rsmWorldBoundsCache = make(map[int]modelBounds)
 	m.rsmNodeMatrices = make(map[*res.RSM]map[string]scene.Mat4)
 	m.rsmAnimNodes = make(map[*res.RSM]animatedRSMNodeCache)
 	m.rsmBoundsCache = make(map[rsmBoundsCacheKey]rsmBounds)
