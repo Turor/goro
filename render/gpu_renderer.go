@@ -156,6 +156,14 @@ type gpuRenderer struct {
 	billboardArrayGroups    []*wgpu.BindGroup
 	billboardArrayGroup     *wgpu.BindGroup
 	posedMeshes             []*WorldMesh
+	// Per-frame culling state: the camera and sun shadow matrices the GPU
+	// uses this frame, and how many draws were skipped.
+	frameViewProj    [16]float32
+	frameCullView    bool
+	frameShadowVP    [16]float32
+	frameShadowValid bool
+	frameCull        cullStats
+	frameCullLast    cullStats
 
 	worldFrameScratch worldFrameScratch
 }
@@ -654,6 +662,11 @@ func (r *gpuRenderer) Draw(ctx *gogpu.Context, screen *Frame) (bool, error) {
 			return false, fmt.Errorf("upload world uniform: %w", err)
 		}
 	}
+	r.frameCullView = screen.camera.Enabled
+	r.frameViewProj = screen.camera.ViewProjection
+	r.frameShadowValid = false
+	r.frameCullLast = r.frameCull
+	r.frameCull = cullStats{}
 	if screen.camera.Enabled {
 		depthUsage := wgpu.TextureUsageRenderAttachment
 		if r.sampleCount == 1 {

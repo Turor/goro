@@ -551,6 +551,9 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 		seq := s.FrameSequence + 1
 		*s = stats
 		s.FrameSequence = seq
+		s.ShadowCasters = r.frameCullLast.ShadowDrawn
+		s.ShadowCulled = r.frameCullLast.ShadowCulled
+		s.WorldCulled = r.frameCullLast.WorldCulled
 	})
 	if r.shadowUniform == nil {
 		return nil
@@ -562,7 +565,12 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 	binary.LittleEndian.PutUint32(raw[64:], binaryFloat32(sun.Direction[0]))
 	binary.LittleEndian.PutUint32(raw[68:], binaryFloat32(sun.Direction[1]))
 	binary.LittleEndian.PutUint32(raw[72:], binaryFloat32(sun.Direction[2]))
-	return r.queue.WriteBuffer(r.shadowUniform, 0, raw)
+	if err := r.queue.WriteBuffer(r.shadowUniform, 0, raw); err != nil {
+		return err
+	}
+	r.frameShadowVP = shadow
+	r.frameShadowValid = true
+	return nil
 }
 
 func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Frame) error {
@@ -593,6 +601,11 @@ func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Fr
 		if mesh == nil || !mesh.options.DepthWrite {
 			continue
 		}
+		if r.meshOutsideShadow(mesh) {
+			r.frameCull.ShadowCulled++
+			continue
+		}
+		r.frameCull.ShadowDrawn++
 		gpuMesh, err := r.ensureWorldMesh(mesh)
 		if err != nil {
 			_ = pass.End()
