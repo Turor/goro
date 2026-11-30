@@ -126,6 +126,9 @@ type MapInfo struct {
 	// Road marks cells a road (carve_region path or connector road) runs
 	// over; the painter gives their tiles the road class
 	Road map[int]bool `json:"-"`
+	// Vanilla maps stay as shipped outside their seam strips: no edge
+	// flatten and no repaint of original tiles (plan option vanilla)
+	Vanilla bool `json:"-"`
 	// NoCarve marks cells no carve may open (walls, pond, tree trunks)
 	NoCarve map[int]bool `json:"-"`
 	// Decor lists models the plan adds (houses, trees, walls, bridges):

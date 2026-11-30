@@ -24,9 +24,11 @@ type PlanFile struct {
 	FillVoids bool `yaml:"fill_voids"`
 	VoidGap   int  `yaml:"void_gap"`
 	// MatchCliffs joins the cliffs on both sides of every crossing (t427u).
-	MatchCliffs bool        `yaml:"match_cliffs"`
-	Entries     []PlanEntry `yaml:"entries"`
-	Focus       []PlanFocus `yaml:"focus"`
+	MatchCliffs bool `yaml:"match_cliffs"`
+	// Vanilla lists maps kept as shipped outside their seam strips (t447u).
+	Vanilla []string    `yaml:"vanilla"`
+	Entries []PlanEntry `yaml:"entries"`
+	Focus   []PlanFocus `yaml:"focus"`
 }
 
 // PlanEntry is one requested edit.

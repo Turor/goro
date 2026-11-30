@@ -20,6 +20,8 @@ fill_voids: true
 void_gap: 64
 # t427u: pair and join the cliffs that run toward every crossing on both maps
 match_cliffs: true
+# t447u: Britoniah comes back as shipped (terrain, models, castle portals); only its seam strip changes
+vanilla: [gef_fild13]
 entries:
   - id: P01
     request: "Morroc is also missing from where it should be"
@@ -54,8 +56,12 @@ entries:
       (mean of the two moc_fild16 portals); joins the Comodo/south-Morroc group to the main group
   - id: P05
     request: "Geffen 13 and 7 valley"
-    type: valley
-    maps: [gef_fild13, gef_fild07]
+    type: keep_portal
+    maps: [gef_fild13, gef_fild09]
+    notes: >-
+      t447u: the valley link is gone; gef_fild13 (vanilla Britoniah) sits at its gef_fild07 portal (P61) as a
+      plain crossing. Its other field portal, gef_fild09 23,56 <-> gef_fild13 380,56, stays a classic portal
+      (out of the seam solve) so gef_fild13 is placed by gef_fild07 alone.
   - id: P06
     request: "Mjo 10 and 8"
     type: extend_path
@@ -401,10 +407,9 @@ entries:
   - id: P48
     request: "gef_fild13 doesn't need to exist (t415u)"
     type: drop
-    maps: [gef_fild13, gef_fild13_east]
+    maps: [gef_fild13_east]
     notes: >-
-      Britoniah (the Geffen guild field, WoE 1 castles gefg_cas01-05) stays reachable by its classic
-      portals; it is only left out of the seamless layout
+      t447u: gef_fild13 itself is back (P61); only the t403u east extension stays out
   - id: P49
     request: "The void fill bordering gef, and gef fil 00, and prt fild 00 and prt fild 12 and gef fild 01 and gef fild 09 should be water, but a mountain near geffen (t415u)"
     type: fill_style

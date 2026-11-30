@@ -22,6 +22,7 @@ type common struct {
 	edgeBand                                      int
 	edgeThresh                                    float64
 	edges                                         *EdgeFlatten
+	vanilla                                       map[string]bool // maps kept as shipped (no edge flatten)
 }
 
 func (c *common) flags(fs *flag.FlagSet) {
@@ -65,6 +66,11 @@ func (c *common) loadMaps() (map[string]*MapInfo, []Warp, *Archive, error) {
 	maps, err := LoadMaps(a, h, ov)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	for n := range c.vanilla {
+		if m := maps[n]; m != nil {
+			m.Vanilla = true
+		}
 	}
 	c.edges = flattenAll(maps, c.edgeBand, c.edgeThresh)
 	return maps, h.Warps, a, nil

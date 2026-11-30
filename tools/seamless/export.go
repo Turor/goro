@@ -229,6 +229,8 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 					}
 					cell, _ := g.Cell(tx, ty)
 					switch {
+					case m.Vanilla && !band && !carved:
+						// kept as shipped: only the seam strip is repainted
 					case band:
 						want[i] = true
 						pt.stats.WallBand++
@@ -431,7 +433,20 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		idx.Seams = append(idx.Seams, viewerSeam{Kind: "plan", Label: fmt.Sprintf("%s %s %v", e.ID, e.Type, e.Maps), Maps: e.Maps,
 			X: sx / float64(k), Y: sy / float64(k), Z: round2(sz / float64(k))})
 	}
+	// seams of maps restored later (vanilla, t447u) go last so the numbers
+	// of the other seams stay as they were
+	late := func(s viewerSeam) bool {
+		for _, n := range s.Maps {
+			if m := w.Maps[n]; m != nil && m.Vanilla {
+				return true
+			}
+		}
+		return false
+	}
 	sort.SliceStable(idx.Seams, func(i, j int) bool {
+		if li, lj := late(idx.Seams[i]), late(idx.Seams[j]); li != lj {
+			return lj
+		}
 		if idx.Seams[i].Kind != idx.Seams[j].Kind {
 			return idx.Seams[i].Kind == "plan"
 		}
