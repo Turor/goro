@@ -280,6 +280,11 @@ func (m *Manager) loadAttendanceRewards() {
 		}))
 	})
 	if len(rewards) == 0 {
+		for day, reward := range attendanceRewardsFromTable(globals["Reward"]) {
+			rewards[day] = reward
+		}
+	}
+	if len(rewards) == 0 {
 		re := regexp.MustCompile(`InsertCheckAttendanceReward\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)`)
 		for _, match := range re.FindAllSubmatch(data, -1) {
 			day, _ := strconv.Atoi(string(match[1]))
@@ -295,6 +300,39 @@ func (m *Manager) loadAttendanceRewards() {
 			m.attendanceRewards = append(m.attendanceRewards, r)
 		}
 	}
+}
+
+func attendanceRewardsFromTable(table luaValue) map[int]AttendanceReward {
+	rewards := map[int]AttendanceReward{}
+	if table.kind != luaTable {
+		return rewards
+	}
+	for _, value := range table.table {
+		if value.kind != luaTable {
+			continue
+		}
+		day := luaArrayNumber(value, 1)
+		item := luaArrayNumber(value, 2)
+		qty := luaArrayNumber(value, 3)
+		if day > 0 {
+			rewards[day] = AttendanceReward{Day: day, ItemID: item, Quantity: qty}
+		}
+	}
+	return rewards
+}
+
+func luaArrayNumber(table luaValue, index int) int {
+	if table.kind != luaTable {
+		return 0
+	}
+	value, ok := table.table[index]
+	if !ok {
+		value, ok = table.table[float64(index)]
+	}
+	if !ok || value.kind != luaNumber {
+		return 0
+	}
+	return int(value.num)
 }
 
 func luaStringField(table luaValue, key string) string {
