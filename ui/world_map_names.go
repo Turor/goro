@@ -25,12 +25,42 @@ func (w *worldMapWidget) atlasImage() image.Image {
 		}
 		return w.image
 	}
-	if w.named != nil && w.namedFor == w.image {
-		return w.named
+	if w.names == nil {
+		w.names = &worldMapNameCache{}
 	}
-	w.named = bakeWorldMapNames(w.image, w.entries, w.sourceSize)
-	w.namedFor = w.image
-	return w.named
+	return w.names.get(w.image, w.entries, w.sourceSize)
+}
+
+// worldMapNameCache keeps the named atlas across board rebuilds. The window
+// rebuilds its board on every open, map change and layout reload; baking the
+// names again each time repaints every label for an unchanged picture.
+type worldMapNameCache struct {
+	img *image.RGBA
+	key worldMapNameKey
+}
+
+type worldMapNameKey struct {
+	src     image.Image
+	entries *res.WorldMapEntry
+	count   int
+	source  image.Point
+	size    float32
+	height  float32
+	fill    widget.Color
+	text    widget.Color
+}
+
+func (c *worldMapNameCache) get(src image.Image, entries []res.WorldMapEntry, source image.Point) *image.RGBA {
+	key := worldMapNameKey{src: src, count: len(entries), source: source,
+		size: worldMapNameSize, height: worldMapNameH, fill: worldMapLabelFill, text: rotheme.Default.Colors.Text}
+	if len(entries) > 0 {
+		key.entries = &entries[0]
+	}
+	if c.img == nil || c.key != key {
+		c.img = bakeWorldMapNames(src, entries, source)
+		c.key = key
+	}
+	return c.img
 }
 
 func bakeWorldMapNames(src image.Image, entries []res.WorldMapEntry, source image.Point) *image.RGBA {

@@ -28,6 +28,7 @@ type WorldMapWindow struct {
 	board         *worldMapWidget
 	previews      map[string]image.Image
 	showNames     bool
+	names         worldMapNameCache
 	memberBuf     []worldMapMember
 	dotBuf        []worldMapDot
 	marks         []worldMapExploreMark
@@ -160,7 +161,7 @@ func (w *WorldMapWindow) Update(ctx Context) bool {
 	if !w.IsOpen() {
 		return false
 	}
-	w.loadSettledPreview()
+	w.settlePreview(ctx)
 	consumed := w.Window.Update(ctx)
 	w.Publish(ctx)
 	return consumed
@@ -169,6 +170,7 @@ func (w *WorldMapWindow) Update(ctx Context) bool {
 func (w *WorldMapWindow) Close() {
 	w.Confirm.Close(w.ctx)
 	w.Picker.Close()
+	w.clearHover()
 	w.hasPending = false
 	w.warpAfter = false
 	w.lastDungeon = ""
@@ -179,7 +181,7 @@ func (w *WorldMapWindow) widgetTree(ctx Context) widget.Widget {
 	w.board = &worldMapWidget{
 		resources: ctx.Resources, entries: w.activeEntries(ctx),
 		image: w.scaled, sourceSize: w.art.Bounds().Size(), previews: w.previews,
-		hovered: -1, showNames: w.showNames, marks: w.marks,
+		hovered: -1, showNames: w.showNames, marks: w.marks, names: &w.names,
 		onClick: func(index int) { w.clickEntry(ctx, index) },
 	}
 	w.board.SetVisible(true)
@@ -273,7 +275,7 @@ func (w *WorldMapWindow) UpdatePresentation(ctx Context) {
 	w.memberBuf = w.memberBuf[:0]
 	w.dotBuf = w.dotBuf[:0]
 	mapW, mapH := 0, 0
-	showPosition := b.hovered >= 0 && b.entries[b.hovered].MapName == current
+	showPosition := b.previewIndex >= 0 && b.previewIndex < len(b.entries) && b.entries[b.previewIndex].MapName == current
 	if showPosition && ctx.World != nil {
 		mapW, mapH = minimapWorldSize(ctx.World)
 		w.dotBuf = append(w.dotBuf, worldMapDot{X: ctx.World.Player.X, Y: ctx.World.Player.Y})
@@ -416,10 +418,23 @@ func (w *WorldMapWindow) ClearPending() {
 
 func (w *WorldMapWindow) CloseAfterWarp() {
 	w.Picker.Close()
+	w.clearHover()
 	w.lastDungeon = ""
 	w.Confirm.Close(w.ctx)
 	w.ClearPending()
 	w.Window.Close()
+}
+
+// clearHover drops the hovered cell so a closed atlas keeps no highlight or
+// preview, and a reopened one starts clean.
+func (w *WorldMapWindow) clearHover() {
+	if w.board == nil {
+		return
+	}
+	w.board.hovered = -1
+	w.board.previewIndex = -1
+	w.board.hoverArmed = false
+	w.board.placeHighlight()
 }
 
 func (w *WorldMapWindow) redraw(ctx Context) {
@@ -456,25 +471,27 @@ func scaleWorldMap(img image.Image, size image.Point, scaler xdraw.Scaler) image
 
 type worldMapWidget struct {
 	widget.WidgetBase
-	resources    *res.Manager
-	entries      []res.WorldMapEntry
-	image        image.Image
-	sourceSize   image.Point
-	previews     map[string]image.Image
-	hovered      int
-	showNames    bool
-	named        *image.RGBA
-	namedFor     image.Image
-	currentMap   string
-	members      []worldMapMember
-	memberByMap  map[string]uint32
-	dots         []worldMapDot
-	marks        []worldMapExploreMark
-	onClick      func(int)
-	highlight    *worldMapHighlight
-	previewLayer *worldMapPreview
-	hoverArmed   bool
-	mapW, mapH   int
+	resources     *res.Manager
+	entries       []res.WorldMapEntry
+	image         image.Image
+	sourceSize    image.Point
+	previews      map[string]image.Image
+	hovered       int
+	showNames     bool
+	names         *worldMapNameCache
+	currentMap    string
+	members       []worldMapMember
+	memberByMap   map[string]uint32
+	dots          []worldMapDot
+	marks         []worldMapExploreMark
+	onClick       func(int)
+	highlight     *worldMapHighlight
+	previewLayer  *worldMapPreview
+	previewIndex  int
+	cellDamage    *worldMapDamage
+	previewDamage *worldMapDamage
+	hoverArmed    bool
+	mapW, mapH    int
 }
 
 func (w *worldMapWidget) Layout(_ widget.Context, constraints geometry.Constraints) geometry.Size {
@@ -548,7 +565,11 @@ func (w *worldMapWidget) Event(ctx widget.Context, e event.Event) bool {
 	return true
 }
 
-func (w *WorldMapWindow) loadSettledPreview() {
+// settlePreview moves the preview onto the hovered cell once the hover has
+// stayed on it for an update. The first update after a change only lets the
+// highlight paint; a roll across the atlas therefore repaints one cell per
+// frame, and decodes no minimap, until the pointer rests.
+func (w *WorldMapWindow) settlePreview(ctx Context) {
 	b := w.board
 	if b == nil || b.hovered < 0 || b.hovered >= len(b.entries) {
 		if b != nil {
@@ -561,13 +582,17 @@ func (w *WorldMapWindow) loadSettledPreview() {
 		return
 	}
 	name := b.entries[b.hovered].MapName
-	if _, cached := b.previews[name]; cached {
+	_, cached := b.previews[name]
+	if b.previewIndex == b.hovered && cached {
 		return
 	}
-	b.loadPreview(name)
-	if b.previewLayer != nil {
-		b.previewLayer.SetNeedsRedraw(true)
+	if !cached {
+		b.loadPreview(name)
 	}
+	b.previewIndex = b.hovered
+	b.placeHighlight()
+	w.UpdatePresentation(ctx)
+	w.markHighlight(ctx)
 }
 
 func (w *worldMapWidget) loadPreview(name string) {

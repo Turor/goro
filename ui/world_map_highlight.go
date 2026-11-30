@@ -15,28 +15,34 @@ type worldMapLayers struct {
 	board     *worldMapWidget
 	highlight *worldMapHighlight
 	preview   *worldMapPreview
+	damage    [2]*worldMapDamage
 }
 
 func newWorldMapLayers(board *worldMapWidget) *worldMapLayers {
 	highlight := &worldMapHighlight{board: board}
 	preview := &worldMapPreview{board: board}
-	for _, layer := range []widget.Widget{highlight, preview} {
+	cellDamage := &worldMapDamage{board: board}
+	previewDamage := &worldMapDamage{board: board}
+	for _, layer := range []widget.Widget{highlight, preview, cellDamage, previewDamage} {
 		layer.(interface{ SetVisible(bool) }).SetVisible(true)
 		layer.(interface{ SetEnabled(bool) }).SetEnabled(true)
 		layer.(interface{ SetRepaintBoundary(bool) }).SetRepaintBoundary(true)
 	}
 	board.highlight = highlight
 	board.previewLayer = preview
+	board.previewIndex = -1
+	board.cellDamage = cellDamage
+	board.previewDamage = previewDamage
 	board.hoverArmed = false
-	layers := &worldMapLayers{board: board, highlight: highlight, preview: preview}
+	layers := &worldMapLayers{board: board, highlight: highlight, preview: preview, damage: [2]*worldMapDamage{cellDamage, previewDamage}}
 	layers.SetVisible(true)
 	layers.SetEnabled(true)
-	board.SetParent(layers)
-	highlight.SetParent(layers)
-	preview.SetParent(layers)
-	layers.AddChild(board)
-	layers.AddChild(highlight)
-	layers.AddChild(preview)
+	// The damage layers sit under the atlas. They paint nothing and only
+	// carry the rectangles the highlight and preview painted last frame.
+	for _, child := range []widget.Widget{cellDamage, previewDamage, board, highlight, preview} {
+		child.(interface{ SetParent(widget.Widget) }).SetParent(layers)
+		layers.AddChild(child)
+	}
 	return layers
 }
 
@@ -56,6 +62,9 @@ func (s *worldMapLayers) Draw(ctx widget.Context, canvas widget.Canvas) {
 	bounds := s.Bounds()
 	s.board.SetBounds(bounds)
 	s.board.placeHighlight()
+	for _, damage := range s.damage {
+		widget.DrawChild(damage, ctx, canvas)
+	}
 	widget.DrawChild(s.board, ctx, canvas)
 	widget.DrawChild(s.highlight, ctx, canvas)
 	widget.DrawChild(s.preview, ctx, canvas)
@@ -66,6 +75,43 @@ func (s *worldMapLayers) Event(ctx widget.Context, e event.Event) bool {
 		return false
 	}
 	return s.board.Event(ctx, e)
+}
+
+// worldMapDamage paints nothing. The dirty-region pass repaints a widget at the
+// screen rectangle stamped by its last draw, so a layer that moved or emptied
+// would otherwise leave its old pixels behind. When the highlight or preview
+// moves, its previous rectangle is copied here and marked dirty; the next
+// frame clears it and the atlas replays underneath.
+type worldMapDamage struct {
+	widget.WidgetBase
+	board *worldMapWidget
+}
+
+func (d *worldMapDamage) Layout(widget.Context, geometry.Constraints) geometry.Size {
+	return d.Bounds().Size()
+}
+
+func (d *worldMapDamage) Event(ctx widget.Context, e event.Event) bool {
+	if d.board == nil {
+		return false
+	}
+	return d.board.Event(ctx, e)
+}
+
+func (d *worldMapDamage) Draw(widget.Context, widget.Canvas) {}
+
+// add grows the pending damage by rect. Damage that was already painted is
+// replaced, so a later move does not repaint an old union.
+func (d *worldMapDamage) add(rect geometry.Rect, offset geometry.Point) {
+	if d == nil || rect.IsEmpty() {
+		return
+	}
+	if d.NeedsRedraw() && !d.Bounds().IsEmpty() {
+		rect = rect.Union(d.Bounds())
+	}
+	d.SetBounds(rect)
+	d.SetScreenOrigin(offset.Add(rect.Min))
+	d.SetNeedsRedraw(true)
 }
 
 // worldMapHighlight paints only the hovered cell.
@@ -96,8 +142,10 @@ func (h *worldMapHighlight) Draw(_ widget.Context, canvas widget.Canvas) {
 	canvas.StrokeRect(cell, widget.ColorWhite, worldMapHoverStroke)
 }
 
-// worldMapPreview paints the minimap panel. It stays empty until the hover has
-// settled, so rolling across cells does not decode an image per cell.
+// worldMapPreview paints the minimap panel for previewIndex. It follows the
+// hover only once the hover has settled: the panel sits in the atlas corner, so
+// repainting it on every cell of a roll would widen each frame's dirty region
+// from one cell to most of the map.
 type worldMapPreview struct {
 	widget.WidgetBase
 	board *worldMapWidget
@@ -116,55 +164,77 @@ func (p *worldMapPreview) Event(ctx widget.Context, e event.Event) bool {
 
 func (p *worldMapPreview) Draw(_ widget.Context, canvas widget.Canvas) {
 	board := p.board
-	if board == nil || board.hovered < 0 || board.hovered >= len(board.entries) {
+	if board == nil || board.previewIndex < 0 || board.previewIndex >= len(board.entries) {
 		return
 	}
-	board.drawPreview(canvas, board.entries[board.hovered])
+	board.drawPreview(canvas, board.entries[board.previewIndex])
 }
 
 func (w *worldMapWidget) placeHighlight() {
 	if w.highlight == nil {
 		return
 	}
-	if w.hovered < 0 || w.hovered >= len(w.entries) {
-		w.highlight.SetBounds(geometry.Rect{})
-		if w.previewLayer != nil {
-			w.previewLayer.SetBounds(geometry.Rect{})
-		}
-		return
+	var cell, panel geometry.Rect
+	if w.hovered >= 0 && w.hovered < len(w.entries) {
+		cell = w.mapRect(w.entries[w.hovered])
 	}
-	entry := w.entries[w.hovered]
-	w.highlight.SetBounds(w.mapRect(entry))
+	if w.previewIndex >= 0 && w.previewIndex < len(w.entries) {
+		panel = w.previewPanel(w.entries[w.previewIndex])
+	}
+	w.moveLayer(&w.highlight.WidgetBase, w.cellDamage, cell)
 	if w.previewLayer != nil {
-		w.previewLayer.SetBounds(w.previewPanel(entry))
+		w.moveLayer(&w.previewLayer.WidgetBase, w.previewDamage, panel)
 	}
 }
 
-func (w *worldMapWidget) markHoverDirty(ctx widget.Context) {
-	var oldCell, oldPreview geometry.Rect
-	if w.highlight != nil {
-		oldCell = w.highlight.Bounds()
+// screenOffset maps the layers' local frame to window space. The atlas is
+// stamped on every draw, cache hits included, so its origin is current.
+func (w *worldMapWidget) screenOffset() (geometry.Point, bool) {
+	if !w.IsScreenOriginValid() {
+		return geometry.Point{}, false
 	}
-	if w.previewLayer != nil {
-		oldPreview = w.previewLayer.Bounds()
+	return w.ScreenOrigin().Sub(w.Bounds().Min), true
+}
+
+// moveLayer moves a hover layer and keeps its screen rectangle in step.
+//
+// The dirty-region pass repaints a dirty widget at its ScreenBounds: the
+// origin stamped by its last draw plus its current size. A moved layer would
+// be repainted at its old origin with its new size, so the new cell never
+// paints and the old one only partly clears, and an emptied layer repaints
+// nothing. Record the painted rectangle as damage and stamp the new origin now.
+func (w *worldMapWidget) moveLayer(layer *widget.WidgetBase, damage *worldMapDamage, rect geometry.Rect) {
+	old := layer.Bounds()
+	if old == rect {
+		return
+	}
+	offset, ok := w.screenOffset()
+	if ok && !old.IsEmpty() {
+		damage.add(old, offset)
+	}
+	layer.SetBounds(rect)
+	if ok && !rect.IsEmpty() {
+		layer.SetScreenOrigin(offset.Add(rect.Min))
+	}
+}
+
+// markHoverDirty repaints only the highlight on a cell change. Leaving every
+// cell also hides the preview at once; otherwise the preview waits for the
+// hover to settle (see WorldMapWindow.settlePreview).
+func (w *worldMapWidget) markHoverDirty(ctx widget.Context) {
+	if w.hovered < 0 && w.previewIndex >= 0 {
+		w.previewIndex = -1
+		if w.previewLayer != nil {
+			w.previewLayer.SetNeedsRedraw(true)
+		}
 	}
 	w.placeHighlight()
 	w.hoverArmed = false
 	if w.highlight != nil {
 		w.highlight.SetNeedsRedraw(true)
 	}
-	if w.previewLayer != nil {
-		w.previewLayer.SetNeedsRedraw(true)
-	}
-	if ctx == nil {
-		return
-	}
-	ctx.InvalidateRect(oldCell)
-	ctx.InvalidateRect(oldPreview)
-	if w.highlight != nil {
-		ctx.InvalidateRect(w.highlight.Bounds())
-	}
-	if w.previewLayer != nil {
-		ctx.InvalidateRect(w.previewLayer.Bounds())
+	if ctx != nil {
+		// Wake the frame loop. The rectangle itself is not used for clipping.
+		ctx.InvalidateRect(w.Bounds())
 	}
 }

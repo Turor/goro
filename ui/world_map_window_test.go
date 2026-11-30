@@ -65,7 +65,7 @@ func TestWorldMapIdleAndPartySnapshots(t *testing.T) {
 	if allocs := testing.AllocsPerRun(10, func() { w.UpdatePresentation(ctx) }); allocs != 0 {
 		t.Fatalf("idle atlas allocates: %g", allocs)
 	}
-	board.hovered = 0
+	board.hovered, board.previewIndex = 0, 0
 	w.UpdatePresentation(ctx)
 	if len(board.dots) != 2 || board.dots[0].X != 51 || board.dots[1].ID != 2 {
 		t.Fatalf("current-map dots = %+v", board.dots)
@@ -85,7 +85,7 @@ func TestWorldMapIdleAndPartySnapshots(t *testing.T) {
 	if board.previewLayer == nil || !board.previewLayer.NeedsRedraw() {
 		t.Fatal("visible preview did not update")
 	}
-	board.hovered = 1
+	board.hovered, board.previewIndex = 1, 1
 	w.UpdatePresentation(ctx)
 	if len(board.dots) != 0 {
 		t.Fatal("remote preview used stale same-map coordinates")
