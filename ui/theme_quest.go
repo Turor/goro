@@ -15,6 +15,7 @@ var (
 	questDetailGap        = 6
 	questRowH             = 32
 	questDescriptionRunes = 54
+	questListTitleRunes   = 24
 )
 
 func init() {
@@ -29,5 +30,6 @@ func init() {
 	s.Int("detail_padding", &questDetailPad, 0, 48, "detail pane padding")
 	s.Int("detail_gap", &questDetailGap, 0, 32, "gap between detail lines")
 	s.Int("row_height", &questRowH, 16, 96, "quest list row height")
+	s.Int("list_title_runes", &questListTitleRunes, 8, 120, "longest quest title in the list before it is cut")
 	s.Int("description_runes", &questDescriptionRunes, 10, 160, "detail text wrap width in runes")
 }

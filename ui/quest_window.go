@@ -270,7 +270,7 @@ func (w *QuestWindow) questTable(ctx Context) widget.Widget {
 	icons := make([]image.Image, len(rows))
 	for i, quest := range rows {
 		meta := questMetadata(ctx, quest.ID)
-		titles[i] = meta.Title
+		titles[i] = trimRunes(meta.Title, questListTitleRunes)
 		icons[i] = w.questImage(ctx, meta.Icon)
 		switch {
 		case !quest.Active:
