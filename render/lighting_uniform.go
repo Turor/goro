@@ -47,6 +47,7 @@ type LightingStats struct {
 	// skipped, and per-mesh world draws skipped.
 	ShadowCasters int
 	ShadowCulled  int
+	ShadowBatches int
 	WorldCulled   int
 }
 

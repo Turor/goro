@@ -155,14 +155,28 @@ func (r *gpuRenderer) initEnhancedResources() error {
 		return nil
 	}
 	defer shader.Release()
-	pipeline, pipeErr := r.dev.CreateRenderPipeline(&wgpu.RenderPipelineDescriptor{
-		Label:  "goro-shadow-pipeline",
+	pipeline, pipeErr := r.createShadowPipeline(shader, worldVertexStride, "goro-shadow-pipeline")
+	if pipeErr != nil {
+		return nil
+	}
+	r.shadowPipeline = pipeline
+	// Packed position-only casters (E4). Without it the per-mesh loop is used.
+	if packed, err := r.createShadowPipeline(shader, shadowCasterVertexStride, "goro-shadow-packed-pipeline"); err == nil {
+		r.shadowPackedPipeline = packed
+	}
+	r.initShadowSpritePipeline()
+	return nil
+}
+
+func (r *gpuRenderer) createShadowPipeline(shader *wgpu.ShaderModule, stride uint64, label string) (*wgpu.RenderPipeline, error) {
+	return r.dev.CreateRenderPipeline(&wgpu.RenderPipelineDescriptor{
+		Label:  label,
 		Layout: r.shadowLayout,
 		Vertex: wgpu.VertexState{
 			Module:     shader,
 			EntryPoint: "vs_main",
 			Buffers: []gputypes.VertexBufferLayout{{
-				ArrayStride: worldVertexStride,
+				ArrayStride: stride,
 				Attributes:  []gputypes.VertexAttribute{{Format: gputypes.VertexFormatFloat32x3, Offset: 0, ShaderLocation: 0}},
 			}},
 		},
@@ -182,12 +196,6 @@ func (r *gpuRenderer) initEnhancedResources() error {
 			}},
 		},
 	})
-	if pipeErr != nil {
-		return nil
-	}
-	r.shadowPipeline = pipeline
-	r.initShadowSpritePipeline()
-	return nil
 }
 
 func (r *gpuRenderer) makeModelGroup(buf *wgpu.Buffer) (*wgpu.BindGroup, error) {
@@ -367,6 +375,7 @@ func (r *gpuRenderer) releaseEnhanced() {
 	if r.shadowSpriteBGL != nil {
 		r.shadowSpriteBGL.Release()
 	}
+	r.releaseShadowCasters()
 	if r.shadowPipeline != nil {
 		r.shadowPipeline.Release()
 	}
@@ -553,6 +562,7 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 		s.FrameSequence = seq
 		s.ShadowCasters = r.frameCullLast.ShadowDrawn
 		s.ShadowCulled = r.frameCullLast.ShadowCulled
+		s.ShadowBatches = r.frameCullLast.ShadowBatches
 		s.WorldCulled = r.frameCullLast.WorldCulled
 	})
 	if r.shadowUniform == nil {
@@ -594,27 +604,23 @@ func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Fr
 	if err != nil {
 		return err
 	}
-	pass.SetPipeline(r.shadowPipeline)
-	pass.SetBindGroup(0, r.shadowGroup, nil)
-	for _, cmd := range screen.worldMeshes {
-		mesh := cmd.Mesh
-		if mesh == nil || !mesh.options.DepthWrite {
-			continue
+	packed, err := r.drawShadowCastersPacked(pass, screen)
+	if err != nil {
+		_ = pass.End()
+		return err
+	}
+	if !packed {
+		pass.SetPipeline(r.shadowPipeline)
+		pass.SetBindGroup(0, r.shadowGroup, nil)
+		for _, cmd := range screen.worldMeshes {
+			if !shadowCasterMesh(cmd.Mesh) {
+				continue
+			}
+			if err := r.drawShadowMesh(pass, cmd.Mesh); err != nil {
+				_ = pass.End()
+				return err
+			}
 		}
-		if r.meshOutsideShadow(mesh) {
-			r.frameCull.ShadowCulled++
-			continue
-		}
-		r.frameCull.ShadowDrawn++
-		gpuMesh, err := r.ensureWorldMesh(mesh)
-		if err != nil {
-			_ = pass.End()
-			return err
-		}
-		r.bindModelGroup(pass, mesh)
-		pass.SetVertexBuffer(0, gpuMesh.vertexBuf, 0)
-		pass.SetIndexBuffer(gpuMesh.indexBuf, gputypes.IndexFormatUint32, 0)
-		pass.DrawIndexed(gputypes.DrawIndexedArgs{IndexCount: gpuMesh.indexCount, InstanceCount: 1})
 	}
 	if err := r.drawShadowSprites(pass, screen); err != nil {
 		_ = pass.End()
