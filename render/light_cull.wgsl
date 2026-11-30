@@ -7,8 +7,10 @@
 // frustum is unprojected from NDC and the light sphere is tested against its
 // six planes. Both tests are conservative, so shading is unchanged.
 //
-// Output layout (r32uint texture, LIGHT_TILE_TEXELS texels per tile in x):
-// texel 0 is the light count, texels 1.. hold four 8-bit light indices each.
+// Output layout (row-major u32 storage buffer, copied into the r32uint tile
+// texture; LIGHT_TILE_TEXELS words per tile across, rows padded to
+// cull.row.x words): word 0 is the light count, words 1.. hold four 8-bit
+// light indices each.
 
 struct LightingUniforms {
 	sun_dir: vec4<f32>,
@@ -30,11 +32,13 @@ struct CullUniforms {
 	inv3: vec4<f32>,
 	// x tiles x, y tiles y, z per-tile cap, w light count
 	grid: vec4<f32>,
+	// x words per output row
+	row: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> lighting: LightingUniforms;
 @group(0) @binding(1) var<uniform> cull: CullUniforms;
-@group(0) @binding(2) var light_tiles: texture_storage_2d<r32uint, write>;
+@group(0) @binding(2) var<storage, read_write> tile_words: array<u32>;
 
 const LIGHT_TILE_TEXELS: u32 = 9u;
 
@@ -117,9 +121,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 			count += 1u;
 		}
 	}
-	let base = vec2<i32>(i32(id.x * LIGHT_TILE_TEXELS), i32(id.y));
-	textureStore(light_tiles, base, vec4<u32>(count, 0u, 0u, 0u));
+	let base = id.y * cull.row.x + id.x * LIGHT_TILE_TEXELS;
+	tile_words[base] = count;
 	for (var w = 0u; w < 8u; w++) {
-		textureStore(light_tiles, base + vec2<i32>(i32(w) + 1, 0), vec4<u32>(words[w], 0u, 0u, 0u));
+		tile_words[base + 1u + w] = words[w];
 	}
 }

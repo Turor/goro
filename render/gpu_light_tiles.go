@@ -15,8 +15,9 @@ import (
 // Each framebuffer tile (LightTilePixels square) owns lightTileTexels texels
 // of an r32uint texture: the light count, then four 8-bit light indices per
 // texel. The lit shaders read it with textureLoad. Where the device has
-// compute, a compute pass fills the texture each frame (light_cull.wgsl, a
-// port of Korangar's light_culling pass). Otherwise (GLES, or
+// compute, a compute pass fills a storage buffer each frame (light_cull.wgsl,
+// a port of Korangar's light_culling pass) that is then copied into the
+// texture. Otherwise (GLES, or
 // GORO_LIGHT_CULL=cpu) the CPU bins the lights with AssignTileLights and
 // uploads the same layout.
 
@@ -26,7 +27,7 @@ var lightCullShaderWGSL string
 const (
 	// lightTileTexels is one tile's texel run: count + MaxLightsPerTile/4 words.
 	lightTileTexels       = 1 + MaxLightsPerTile/4
-	lightCullUniformBytes = 80
+	lightCullUniformBytes = 96
 	lightCullWorkgroup    = 8
 )
 
@@ -37,6 +38,9 @@ type gpuLightTiles struct {
 	height int
 
 	cullBuf  *wgpu.Buffer
+	outBuf   *wgpu.Buffer
+	outBytes int
+	rowWords int
 	bgl      *wgpu.BindGroupLayout
 	layout   *wgpu.PipelineLayout
 	pipeline *wgpu.ComputePipeline
@@ -81,7 +85,7 @@ func (r *gpuRenderer) initLightCullPipeline() {
 		Entries: []gputypes.BindGroupLayoutEntry{
 			{Binding: 0, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform, MinBindingSize: LightingUniformBytes}},
 			{Binding: 1, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform, MinBindingSize: lightCullUniformBytes}},
-			{Binding: 2, Visibility: wgpu.ShaderStageCompute, StorageTexture: &gputypes.StorageTextureBindingLayout{Access: gputypes.StorageTextureAccessWriteOnly, Format: gputypes.TextureFormatR32Uint, ViewDimension: gputypes.TextureViewDimension2D}},
+			{Binding: 2, Visibility: wgpu.ShaderStageCompute, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeStorage, MinBindingSize: 4}},
 		},
 	})
 	if err != nil {
@@ -142,6 +146,11 @@ func (t *gpuLightTiles) disableLightCull() {
 		t.cullBuf.Release()
 		t.cullBuf = nil
 	}
+	if t.outBuf != nil {
+		t.outBuf.Release()
+		t.outBuf = nil
+	}
+	t.outBytes, t.rowWords = 0, 0
 	t.dispatch = false
 }
 
@@ -159,9 +168,6 @@ func (r *gpuRenderer) ensureLightTileTexture(width, height int) error {
 		height = t.height
 	}
 	usage := wgpu.TextureUsageTextureBinding | wgpu.TextureUsageCopyDst
-	if t.gpuCull() {
-		usage |= wgpu.TextureUsageStorageBinding
-	}
 	tex, err := r.dev.CreateTexture(&wgpu.TextureDescriptor{
 		Label:         "goro-light-tiles",
 		Size:          wgpu.Extent3D{Width: uint32(width), Height: uint32(height), DepthOrArrayLayers: 1},
@@ -193,22 +199,50 @@ func (r *gpuRenderer) ensureLightTileTexture(width, height int) error {
 	}
 	r.releaseLightTileTexture()
 	t.tex, t.view, t.width, t.height = tex, view, width, height
-	if t.gpuCull() {
-		group, err := r.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{
-			Label:  "goro-light-cull-bind",
-			Layout: t.bgl,
-			Entries: []wgpu.BindGroupEntry{
-				{Binding: 0, Buffer: r.lightingBuf, Size: LightingUniformBytes},
-				{Binding: 1, Buffer: t.cullBuf, Size: lightCullUniformBytes},
-				{Binding: 2, TextureView: view},
-			},
-		})
-		if err != nil {
-			t.disableLightCull()
-		} else {
-			t.group = group
-		}
+	return nil
+}
+
+// ensureLightCullOutput sizes the compute output buffer for width texels per
+// row (padded to the 256-byte copy row pitch) and height rows.
+func (r *gpuRenderer) ensureLightCullOutput(width, height int) error {
+	t := &r.lightTiles
+	rowWords := (width + 63) / 64 * 64
+	size := rowWords * height * 4
+	if t.outBuf != nil && t.group != nil && t.outBytes >= size {
+		t.rowWords = rowWords
+		return nil
 	}
+	if t.group != nil {
+		t.group.Release()
+		t.group = nil
+	}
+	if t.outBuf != nil {
+		t.outBuf.Release()
+		t.outBuf = nil
+	}
+	capacity := nextBufferCapacity(size)
+	buf, err := r.dev.CreateBuffer(&wgpu.BufferDescriptor{
+		Label: "goro-light-cull-output",
+		Size:  uint64(capacity),
+		Usage: wgpu.BufferUsageStorage | wgpu.BufferUsageCopySrc,
+	})
+	if err != nil {
+		return err
+	}
+	group, err := r.dev.CreateBindGroup(&wgpu.BindGroupDescriptor{
+		Label:  "goro-light-cull-bind",
+		Layout: t.bgl,
+		Entries: []wgpu.BindGroupEntry{
+			{Binding: 0, Buffer: r.lightingBuf, Size: LightingUniformBytes},
+			{Binding: 1, Buffer: t.cullBuf, Size: lightCullUniformBytes},
+			{Binding: 2, Buffer: buf, Size: uint64(capacity)},
+		},
+	})
+	if err != nil {
+		buf.Release()
+		return err
+	}
+	t.outBuf, t.outBytes, t.rowWords, t.group = buf, capacity, rowWords, group
 	return nil
 }
 
@@ -222,10 +256,6 @@ func (r *gpuRenderer) releaseLightTileTexture() {
 	if t.tex != nil {
 		t.tex.Release()
 		t.tex = nil
-	}
-	if t.group != nil {
-		t.group.Release()
-		t.group = nil
 	}
 	t.width, t.height = 0, 0
 }
@@ -255,10 +285,15 @@ func (r *gpuRenderer) updateLightTiles(lights []PointLight, viewProj [16]float32
 		return err
 	}
 	t.tilesX, t.tilesY = tilesX, tilesY
+	if t.gpuCull() {
+		if err := r.ensureLightCullOutput(tilesX*lightTileTexels, tilesY); err != nil {
+			t.disableLightCull()
+		}
+	}
 	if t.gpuCull() && t.group != nil {
 		inv, ok := invertMatrix4(viewProj)
 		if ok {
-			if err := r.queue.WriteBuffer(t.cullBuf, 0, lightCullUniform(inv, tilesX, tilesY, len(lights))); err != nil {
+			if err := r.queue.WriteBuffer(t.cullBuf, 0, lightCullUniform(inv, tilesX, tilesY, len(lights), t.rowWords)); err != nil {
 				return err
 			}
 			t.dispatch = true
@@ -286,7 +321,7 @@ func (r *gpuRenderer) dispatchLightCull(enc *wgpu.CommandEncoder) error {
 	t.dispatch = false
 	enc.TransitionTextures([]wgpu.TextureBarrier{{
 		Texture: t.tex,
-		Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageTextureBinding, NewUsage: wgpu.TextureUsageStorageBinding},
+		Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageTextureBinding, NewUsage: wgpu.TextureUsageCopyDst},
 	}})
 	pass, err := enc.BeginComputePass(&wgpu.ComputePassDescriptor{Label: "goro-light-cull"})
 	if err != nil {
@@ -298,14 +333,19 @@ func (r *gpuRenderer) dispatchLightCull(enc *wgpu.CommandEncoder) error {
 	if err := pass.End(); err != nil {
 		return err
 	}
+	enc.CopyBufferToTexture(t.outBuf, t.tex, []wgpu.BufferTextureCopy{{
+		BufferLayout: wgpu.ImageDataLayout{BytesPerRow: uint32(t.rowWords * 4), RowsPerImage: uint32(t.tilesY)},
+		TextureBase:  wgpu.ImageCopyTexture{Texture: t.tex, Aspect: gputypes.TextureAspectAll},
+		Size:         wgpu.Extent3D{Width: uint32(t.tilesX * lightTileTexels), Height: uint32(t.tilesY), DepthOrArrayLayers: 1},
+	}})
 	enc.TransitionTextures([]wgpu.TextureBarrier{{
 		Texture: t.tex,
-		Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageStorageBinding, NewUsage: wgpu.TextureUsageTextureBinding},
+		Usage:   wgpu.TextureUsageTransition{OldUsage: wgpu.TextureUsageCopyDst, NewUsage: wgpu.TextureUsageTextureBinding},
 	}})
 	return nil
 }
 
-func lightCullUniform(inv [16]float32, tilesX, tilesY, lights int) []byte {
+func lightCullUniform(inv [16]float32, tilesX, tilesY, lights, rowWords int) []byte {
 	buf := make([]byte, lightCullUniformBytes)
 	for i, v := range inv {
 		binary.LittleEndian.PutUint32(buf[i*4:], math.Float32bits(v))
@@ -316,6 +356,7 @@ func lightCullUniform(inv [16]float32, tilesX, tilesY, lights int) []byte {
 	for i, v := range []float32{float32(tilesX), float32(tilesY), MaxLightsPerTile, float32(lights)} {
 		binary.LittleEndian.PutUint32(buf[64+i*4:], math.Float32bits(v))
 	}
+	binary.LittleEndian.PutUint32(buf[80:], uint32(rowWords))
 	return buf
 }
 
