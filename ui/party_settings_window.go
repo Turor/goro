@@ -14,6 +14,8 @@ import (
 type PartySettingsWindow struct {
 	Window
 	expShare      uint32
+	itemPickup    uint8
+	itemDivision  uint8
 	refuseInvites bool
 }
 
@@ -22,6 +24,8 @@ func (w *PartySettingsWindow) Open(ctx Context) {
 	w.ctx = ctx
 	party := sessionParty(ctx.Session)
 	w.expShare = party.ExpShare
+	w.itemPickup = party.ItemPickup
+	w.itemDivision = party.ItemDivision
 	w.refuseInvites = party.RefuseInvites
 	w.Window.Open(ctx, w.widgetTree(ctx))
 	w.bindLayoutReload()
@@ -76,6 +80,28 @@ func (w *PartySettingsWindow) widgetTree(ctx Context) widget.Widget {
 					}),
 				),
 				rotheme.Checkbox(
+					checkbox.Checked(w.itemPickup != 0),
+					checkbox.LabelOpt("Shared item pickup"),
+					checkbox.OnToggle(func(enabled bool) {
+						if enabled {
+							w.itemPickup = 1
+						} else {
+							w.itemPickup = 0
+						}
+					}),
+				),
+				rotheme.Checkbox(
+					checkbox.Checked(w.itemDivision != 0),
+					checkbox.LabelOpt("Shared item loot"),
+					checkbox.OnToggle(func(enabled bool) {
+						if enabled {
+							w.itemDivision = 1
+						} else {
+							w.itemDivision = 0
+						}
+					}),
+				),
+				rotheme.Checkbox(
 					checkbox.Checked(w.refuseInvites),
 					checkbox.LabelOpt("Refuse party invites"),
 					checkbox.OnToggle(func(enabled bool) {
@@ -99,10 +125,12 @@ func (w *PartySettingsWindow) widgetTree(ctx Context) widget.Widget {
 func (w *PartySettingsWindow) apply(ctx Context) {
 	if ctx.Session != nil {
 		ctx.Session.Party.ExpShare = w.expShare
+		ctx.Session.Party.ItemPickup = w.itemPickup
+		ctx.Session.Party.ItemDivision = w.itemDivision
 		ctx.Session.Party.RefuseInvites = w.refuseInvites
 	}
 	if ctx.Network != nil {
-		if err := ctx.Network.SendPartyOption(w.expShare); err != nil {
+		if err := ctx.Network.SendPartyChangeOption(w.expShare, w.itemPickup, w.itemDivision); err != nil {
 			glog.Warnf("party settings failed: %v", err)
 		}
 		if err := ctx.Network.SendPartyInviteConfig(w.refuseInvites); err != nil {

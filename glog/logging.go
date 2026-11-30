@@ -14,8 +14,9 @@ import (
 var logger = charm.Default()
 
 type LogConfig struct {
-	Level string
-	File  string
+	Level            string
+	File             string
+	UnhandledPackets bool
 }
 
 type fileLogWriter struct {

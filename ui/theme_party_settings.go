@@ -4,7 +4,7 @@ import "github.com/kivutar/goro/ui/rotheme"
 
 var (
 	partySettingsW       = 286
-	partySettingsContent = 132
+	partySettingsContent = 200
 	partySettingsPad     = 14
 	partySettingsGap     = 8
 )

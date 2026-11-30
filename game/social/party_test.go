@@ -92,3 +92,56 @@ func TestSyncLocalPartyVitalsFallsBackToSelectedCharacter(t *testing.T) {
 		t.Fatalf("local party member = %+v, want selected character 40/55", member)
 	}
 }
+
+func TestApplyLivePartyStatePackets(t *testing.T) {
+	s := &session.Session{
+		Party: session.Party{
+			Name: "party",
+			Members: []session.PartyMember{
+				{AccountID: 10, Name: "Leader", Role: 0, Job: 1, Level: 10},
+				{AccountID: 11, Name: "Alice", Role: 1, Job: 2, Level: 20},
+			},
+		},
+	}
+	ctx := client.Context{Session: s}
+
+	ApplyPartyOption(ctx, network.PartyOption{ExpOption: 1, ItemPickup: 1, ItemDivision: 1, HasItemRules: true})
+	if s.Party.ExpShare != 1 || s.Party.ItemPickup != 1 || s.Party.ItemDivision != 1 {
+		t.Fatalf("party option not applied: %+v", s.Party)
+	}
+
+	ApplyPartyMemberJobLevel(ctx, network.PartyMemberJobLevel{AccountID: 11, Job: 4002, Level: 99})
+	ApplyPartyMemberAlive(ctx, network.PartyMemberAlive{AccountID: 11, Dead: true})
+	ApplyPartyLeaderChanged(ctx, network.PartyLeaderChanged{PrevAccountID: 10, NewAccountID: 11})
+
+	leader := findPartyMember(&s.Party, 10)
+	alice := findPartyMember(&s.Party, 11)
+	if leader == nil || alice == nil {
+		t.Fatal("missing members")
+	}
+	if leader.Leader() {
+		t.Fatalf("previous leader still marked leader: %+v", leader)
+	}
+	if !alice.Leader() || alice.Job != 4002 || alice.Level != 99 || !alice.Dead {
+		t.Fatalf("alice not updated: %+v", alice)
+	}
+}
+
+func TestApplyPartyMemberJoinShareRules(t *testing.T) {
+	s := &session.Session{AccountID: 10}
+	ctx := client.Context{Session: s}
+	ApplyPartyMemberJoin(ctx, network.PartyMember{
+		AccountID: 11, Name: "Bob", GroupName: "party", Role: 1,
+		SharePickup: 1, ShareLoot: 0, HasShareRules: true,
+	})
+	if s.Party.ItemPickup != 1 || s.Party.ItemDivision != 0 || s.Party.Name != "" {
+		t.Fatalf("share rules/name = %+v", s.Party)
+	}
+	ApplyPartyMemberJoin(ctx, network.PartyMember{
+		AccountID: 10, Name: "Me", GroupName: "party", Role: 0,
+		SharePickup: 1, ShareLoot: 1, HasShareRules: true,
+	})
+	if s.Party.Name != "party" || s.Party.ItemDivision != 1 {
+		t.Fatalf("self join = %+v", s.Party)
+	}
+}

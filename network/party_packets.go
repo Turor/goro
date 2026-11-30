@@ -19,36 +19,63 @@ const (
 	PacketCZPartyJoinReq        uint16 = 0x02C4
 	PacketCZPartyJoinReqAck     uint16 = 0x02C7
 	PacketCZPartyConfig         uint16 = 0x02C8
+	PacketCZPartyChangeOption   uint16 = 0x07D7
+	PacketCZPartyChangeLeader   uint16 = 0x07DA
 
-	PacketZCAckMakeGroup        uint16 = 0x00FA
-	PacketZCGroupList           uint16 = 0x00FB
-	PacketZCAckReqJoinGroup     uint16 = 0x00FD
-	PacketZCReqJoinGroup        uint16 = 0x00FE
-	PacketZCGroupInfoChange     uint16 = 0x0101
-	PacketZCAddMemberToGroup    uint16 = 0x0104
-	PacketZCAddMemberToGroup2   uint16 = 0x01E9
-	PacketZCDeleteMemberFromGrp uint16 = 0x0105
-	PacketZCNotifyHPToGroup     uint16 = 0x0106
-	PacketZCNotifyPositionToGrp uint16 = 0x0107
-	PacketZCNotifyChatParty     uint16 = 0x0109
-	PacketZCItemPickupParty     uint16 = 0x02B8
-	PacketZCPartyJoinReqAck     uint16 = 0x02C5
-	PacketZCPartyJoinReq        uint16 = 0x02C6
-	PacketZCPartyConfig         uint16 = 0x02C9
-	PacketZCNotifyHPToGroupR2   uint16 = 0x080E
+	PacketZCAckMakeGroup         uint16 = 0x00FA
+	PacketZCGroupList            uint16 = 0x00FB
+	PacketZCAckReqJoinGroup      uint16 = 0x00FD
+	PacketZCReqJoinGroup         uint16 = 0x00FE
+	PacketZCGroupInfoChange      uint16 = 0x0101
+	PacketZCAddMemberToGroup     uint16 = 0x0104
+	PacketZCAddMemberToGroup2    uint16 = 0x01E9
+	PacketZCDeleteMemberFromGrp  uint16 = 0x0105
+	PacketZCNotifyHPToGroup      uint16 = 0x0106
+	PacketZCNotifyPositionToGrp  uint16 = 0x0107
+	PacketZCNotifyChatParty      uint16 = 0x0109
+	PacketZCItemPickupParty      uint16 = 0x02B8
+	PacketZCPartyJoinReqAck      uint16 = 0x02C5
+	PacketZCPartyJoinReq         uint16 = 0x02C6
+	PacketZCPartyConfig          uint16 = 0x02C9
+	PacketZCGroupInfoChange2     uint16 = 0x07D8
+	PacketZCPartyLeaderChanged   uint16 = 0x07FC
+	PacketZCNotifyHPToGroupR2    uint16 = 0x080E
+	PacketZCGroupIsAlive         uint16 = 0x0AB2
+	PacketZCNotifyMemberInfo     uint16 = 0x0ABD
+	PacketZCAddMemberToGroup2017 uint16 = 0x0AE4
+	PacketZCGroupList2017        uint16 = 0x0AE5
+	PacketZCItemPickupParty2017  uint16 = 0x0B67
+)
+
+// Live Hercules PACKETVER 20250716 sizes from packets_struct.h
+// (NAME_LENGTH 24, MAP_NAME_LENGTH_EXT 16, GID + job/level present).
+const (
+	partyListHeaderLen     = 28
+	partyListMemberLen     = 46
+	partyListMemberLen2017 = 54
+	partyAddMemberLen      = 79
+	partyAddMemberLen2017  = 89
+	partyItemPickupLen     = 22
+	partyItemPickupLen2017 = 33
 )
 
 const partyNameLength = 24
 
 type PartyMember struct {
-	AccountID uint32
-	GroupName string
-	Name      string
-	MapName   string
-	Role      uint32
-	State     uint8
-	X         int
-	Y         int
+	AccountID     uint32
+	CharID        uint32
+	GroupName     string
+	Name          string
+	MapName       string
+	Role          uint32
+	State         uint8
+	X             int
+	Y             int
+	Job           int16
+	Level         int16
+	SharePickup   uint8
+	ShareLoot     uint8
+	HasShareRules bool
 }
 
 type PartyList struct {
@@ -71,7 +98,10 @@ type PartyInviteAnswer struct {
 }
 
 type PartyOption struct {
-	ExpOption uint32
+	ExpOption    uint32
+	ItemPickup   uint8
+	ItemDivision uint8
+	HasItemRules bool
 }
 
 type PartyInviteConfig struct {
@@ -96,6 +126,22 @@ type PartyMemberPosition struct {
 	Y         int
 }
 
+type PartyMemberJobLevel struct {
+	AccountID uint32
+	Job       int16
+	Level     int16
+}
+
+type PartyMemberAlive struct {
+	AccountID uint32
+	Dead      bool
+}
+
+type PartyLeaderChanged struct {
+	PrevAccountID uint32
+	NewAccountID  uint32
+}
+
 type PartyChat struct {
 	AccountID uint32
 	Message   string
@@ -105,26 +151,46 @@ type PartyItemPickup struct {
 	AccountID  uint32
 	ItemID     uint32
 	Identified bool
+	Damaged    bool
 	Type       uint8
 	Refine     uint8
+	Grade      uint8
+	Location   uint16
 	Cards      [4]uint32
 }
 
 func ParsePartyItemPickup(packet Packet) (PartyItemPickup, bool, error) {
-	if packet.ID != PacketZCItemPickupParty {
+	switch packet.ID {
+	case PacketZCItemPickupParty2017:
+		if len(packet.Data) < partyItemPickupLen2017 {
+			return PartyItemPickup{}, true, fmt.Errorf("ZC_ITEM_PICKUP_PARTY 0x%04X too short: %d", packet.ID, len(packet.Data))
+		}
+		return PartyItemPickup{
+			AccountID:  binary.LittleEndian.Uint32(packet.Data[2:6]),
+			ItemID:     binary.LittleEndian.Uint32(packet.Data[6:10]),
+			Identified: packet.Data[10] != 0,
+			Damaged:    packet.Data[11] != 0,
+			Cards:      readItemCards(packet.Data, 12),
+			Location:   binary.LittleEndian.Uint16(packet.Data[28:30]),
+			Type:       packet.Data[30],
+			Refine:     packet.Data[31],
+			Grade:      packet.Data[32],
+		}, true, nil
+	case PacketZCItemPickupParty:
+		if len(packet.Data) < partyItemPickupLen {
+			return PartyItemPickup{}, true, fmt.Errorf("ZC_ITEM_PICKUP_PARTY too short: %d", len(packet.Data))
+		}
+		return PartyItemPickup{
+			AccountID:  binary.LittleEndian.Uint32(packet.Data[2:6]),
+			ItemID:     uint32(binary.LittleEndian.Uint16(packet.Data[6:8])),
+			Identified: packet.Data[8] != 0,
+			Type:       packet.Data[21],
+			Refine:     packet.Data[10],
+			Cards:      readItemCards(packet.Data, 11),
+		}, true, nil
+	default:
 		return PartyItemPickup{}, false, nil
 	}
-	if len(packet.Data) < 22 {
-		return PartyItemPickup{}, false, fmt.Errorf("ZC_ITEM_PICKUP_PARTY too short: %d", len(packet.Data))
-	}
-	return PartyItemPickup{
-		AccountID:  binary.LittleEndian.Uint32(packet.Data[2:6]),
-		ItemID:     uint32(binary.LittleEndian.Uint16(packet.Data[6:8])),
-		Identified: packet.Data[8] != 0,
-		Type:       packet.Data[21],
-		Refine:     packet.Data[10],
-		Cards:      readItemCards(packet.Data, 11),
-	}, true, nil
 }
 
 func ParsePartyCreateResult(packet Packet) (PartyCreateResult, bool, error) {
@@ -138,29 +204,48 @@ func ParsePartyCreateResult(packet Packet) (PartyCreateResult, bool, error) {
 }
 
 func ParsePartyList(packet Packet) (PartyList, bool, error) {
-	if packet.ID != PacketZCGroupList {
+	switch packet.ID {
+	case PacketZCGroupList2017:
+		return parsePartyList(packet, partyListMemberLen2017, true)
+	case PacketZCGroupList:
+		return parsePartyList(packet, partyListMemberLen, false)
+	default:
 		return PartyList{}, false, nil
 	}
-	if len(packet.Data) < 28 {
-		return PartyList{}, true, fmt.Errorf("ZC_GROUP_LIST too short: %d", len(packet.Data))
+}
+
+func parsePartyList(packet Packet, memberLen int, withJob bool) (PartyList, bool, error) {
+	if len(packet.Data) < partyListHeaderLen {
+		return PartyList{}, true, fmt.Errorf("ZC_GROUP_LIST 0x%04X too short: %d", packet.ID, len(packet.Data))
 	}
-	body := packet.Data[28:]
-	if len(body)%46 != 0 {
-		return PartyList{}, true, fmt.Errorf("ZC_GROUP_LIST bad member body len: %d", len(body))
+	body := packet.Data[partyListHeaderLen:]
+	if memberLen <= 0 || len(body)%memberLen != 0 {
+		return PartyList{}, true, fmt.Errorf("ZC_GROUP_LIST 0x%04X bad member body len: %d", packet.ID, len(body))
 	}
 	list := PartyList{
-		Name:    fixedPacketString(packet.Data[4:28]),
-		Members: make([]PartyMember, 0, len(body)/46),
+		Name:    fixedPacketString(packet.Data[4:partyListHeaderLen]),
+		Members: make([]PartyMember, 0, len(body)/memberLen),
 	}
 	for len(body) > 0 {
-		list.Members = append(list.Members, PartyMember{
+		member := PartyMember{
 			AccountID: binary.LittleEndian.Uint32(body[0:4]),
-			Name:      fixedPacketString(body[4:28]),
-			MapName:   fixedPacketString(body[28:44]),
-			Role:      uint32(body[44]),
-			State:     body[45],
-		})
-		body = body[46:]
+		}
+		nameOff := 4
+		if withJob {
+			member.CharID = binary.LittleEndian.Uint32(body[4:8])
+			nameOff = 8
+		}
+		member.Name = fixedPacketString(body[nameOff : nameOff+partyNameLength])
+		member.MapName = fixedPacketString(body[nameOff+partyNameLength : nameOff+partyNameLength+16])
+		stateOff := nameOff + partyNameLength + 16
+		member.Role = uint32(body[stateOff])
+		member.State = body[stateOff+1]
+		if withJob {
+			member.Job = int16(binary.LittleEndian.Uint16(body[stateOff+2 : stateOff+4]))
+			member.Level = int16(binary.LittleEndian.Uint16(body[stateOff+4 : stateOff+6]))
+		}
+		list.Members = append(list.Members, member)
+		body = body[memberLen:]
 	}
 	return list, true, nil
 }
@@ -194,13 +279,25 @@ func ParsePartyInviteRequest(packet Packet) (PartyInviteRequest, bool, error) {
 }
 
 func ParsePartyOption(packet Packet) (PartyOption, bool, error) {
-	if packet.ID != PacketZCGroupInfoChange {
+	switch packet.ID {
+	case PacketZCGroupInfoChange2:
+		if len(packet.Data) < 8 {
+			return PartyOption{}, true, fmt.Errorf("ZC_GROUPINFO_CHANGE 0x%04X too short: %d", packet.ID, len(packet.Data))
+		}
+		return PartyOption{
+			ExpOption:    binary.LittleEndian.Uint32(packet.Data[2:6]),
+			ItemPickup:   packet.Data[6],
+			ItemDivision: packet.Data[7],
+			HasItemRules: true,
+		}, true, nil
+	case PacketZCGroupInfoChange:
+		if len(packet.Data) < 6 {
+			return PartyOption{}, true, fmt.Errorf("ZC_GROUPINFO_CHANGE too short: %d", len(packet.Data))
+		}
+		return PartyOption{ExpOption: binary.LittleEndian.Uint32(packet.Data[2:6])}, true, nil
+	default:
 		return PartyOption{}, false, nil
 	}
-	if len(packet.Data) < 6 {
-		return PartyOption{}, true, fmt.Errorf("ZC_GROUPINFO_CHANGE too short: %d", len(packet.Data))
-	}
-	return PartyOption{ExpOption: binary.LittleEndian.Uint32(packet.Data[2:6])}, true, nil
 }
 
 func ParsePartyInviteConfig(packet Packet) (PartyInviteConfig, bool, error) {
@@ -215,22 +312,82 @@ func ParsePartyInviteConfig(packet Packet) (PartyInviteConfig, bool, error) {
 
 func ParsePartyMemberJoin(packet Packet) (PartyMember, bool, error) {
 	switch packet.ID {
+	case PacketZCAddMemberToGroup2017:
+		if len(packet.Data) < partyAddMemberLen2017 {
+			return PartyMember{}, true, fmt.Errorf("ZC_ADD_MEMBER_TO_GROUP 0x%04X too short: %d", packet.ID, len(packet.Data))
+		}
+		return PartyMember{
+			AccountID:     binary.LittleEndian.Uint32(packet.Data[2:6]),
+			CharID:        binary.LittleEndian.Uint32(packet.Data[6:10]),
+			Role:          binary.LittleEndian.Uint32(packet.Data[10:14]),
+			Job:           int16(binary.LittleEndian.Uint16(packet.Data[14:16])),
+			Level:         int16(binary.LittleEndian.Uint16(packet.Data[16:18])),
+			X:             int(int16(binary.LittleEndian.Uint16(packet.Data[18:20]))),
+			Y:             int(int16(binary.LittleEndian.Uint16(packet.Data[20:22]))),
+			State:         packet.Data[22],
+			GroupName:     fixedPacketString(packet.Data[23:47]),
+			Name:          fixedPacketString(packet.Data[47:71]),
+			MapName:       fixedPacketString(packet.Data[71:87]),
+			SharePickup:   packet.Data[87],
+			ShareLoot:     packet.Data[88],
+			HasShareRules: true,
+		}, true, nil
 	case PacketZCAddMemberToGroup, PacketZCAddMemberToGroup2:
+		if len(packet.Data) < partyAddMemberLen {
+			return PartyMember{}, true, fmt.Errorf("ZC_ADD_MEMBER_TO_GROUP 0x%04X too short: %d", packet.ID, len(packet.Data))
+		}
+		return PartyMember{
+			AccountID: binary.LittleEndian.Uint32(packet.Data[2:6]),
+			Role:      binary.LittleEndian.Uint32(packet.Data[6:10]),
+			X:         int(int16(binary.LittleEndian.Uint16(packet.Data[10:12]))),
+			Y:         int(int16(binary.LittleEndian.Uint16(packet.Data[12:14]))),
+			State:     packet.Data[14],
+			GroupName: fixedPacketString(packet.Data[15:39]),
+			Name:      fixedPacketString(packet.Data[39:63]),
+			MapName:   fixedPacketString(packet.Data[63:79]),
+		}, true, nil
 	default:
 		return PartyMember{}, false, nil
 	}
-	if len(packet.Data) < 79 {
-		return PartyMember{}, true, fmt.Errorf("ZC_ADD_MEMBER_TO_GROUP 0x%04X too short: %d", packet.ID, len(packet.Data))
+}
+
+func ParsePartyMemberJobLevel(packet Packet) (PartyMemberJobLevel, bool, error) {
+	if packet.ID != PacketZCNotifyMemberInfo {
+		return PartyMemberJobLevel{}, false, nil
 	}
-	return PartyMember{
+	if len(packet.Data) < 10 {
+		return PartyMemberJobLevel{}, true, fmt.Errorf("ZC_NOTIFY_MEMBERINFO_TO_GROUPM too short: %d", len(packet.Data))
+	}
+	return PartyMemberJobLevel{
 		AccountID: binary.LittleEndian.Uint32(packet.Data[2:6]),
-		Role:      binary.LittleEndian.Uint32(packet.Data[6:10]),
-		X:         int(int16(binary.LittleEndian.Uint16(packet.Data[10:12]))),
-		Y:         int(int16(binary.LittleEndian.Uint16(packet.Data[12:14]))),
-		State:     packet.Data[14],
-		GroupName: fixedPacketString(packet.Data[15:39]),
-		Name:      fixedPacketString(packet.Data[39:63]),
-		MapName:   fixedPacketString(packet.Data[63:79]),
+		Job:       int16(binary.LittleEndian.Uint16(packet.Data[6:8])),
+		Level:     int16(binary.LittleEndian.Uint16(packet.Data[8:10])),
+	}, true, nil
+}
+
+func ParsePartyMemberAlive(packet Packet) (PartyMemberAlive, bool, error) {
+	if packet.ID != PacketZCGroupIsAlive {
+		return PartyMemberAlive{}, false, nil
+	}
+	if len(packet.Data) < 7 {
+		return PartyMemberAlive{}, true, fmt.Errorf("ZC_GROUP_ISALIVE too short: %d", len(packet.Data))
+	}
+	return PartyMemberAlive{
+		AccountID: binary.LittleEndian.Uint32(packet.Data[2:6]),
+		Dead:      packet.Data[6] != 0,
+	}, true, nil
+}
+
+func ParsePartyLeaderChanged(packet Packet) (PartyLeaderChanged, bool, error) {
+	if packet.ID != PacketZCPartyLeaderChanged {
+		return PartyLeaderChanged{}, false, nil
+	}
+	if len(packet.Data) < 10 {
+		return PartyLeaderChanged{}, true, fmt.Errorf("ZC_PARTY_LEADER_CHANGED too short: %d", len(packet.Data))
+	}
+	return PartyLeaderChanged{
+		PrevAccountID: binary.LittleEndian.Uint32(packet.Data[2:6]),
+		NewAccountID:  binary.LittleEndian.Uint32(packet.Data[6:10]),
 	}, true, nil
 }
 
@@ -354,6 +511,22 @@ func BuildPartyOptionPacket(expOption uint32) []byte {
 	return w.Bytes()
 }
 
+func BuildPartyChangeOptionPacket(expOption uint32, itemPickup, itemDivision uint8) []byte {
+	var w Writer
+	w.Uint16(PacketCZPartyChangeOption)
+	w.Uint32(expOption)
+	w.Uint8(itemPickup)
+	w.Uint8(itemDivision)
+	return w.Bytes()
+}
+
+func BuildPartyChangeLeaderPacket(accountID uint32) []byte {
+	var w Writer
+	w.Uint16(PacketCZPartyChangeLeader)
+	w.Uint32(accountID)
+	return w.Bytes()
+}
+
 func BuildPartyInviteConfigPacket(refuseInvites bool) []byte {
 	var w Writer
 	w.Uint16(PacketCZPartyConfig)
@@ -439,12 +612,27 @@ func (c *Client) SendLeaveParty() error {
 }
 
 func (c *Client) SendPartyOption(expOption uint32) error {
-	packet := BuildPartyOptionPacket(expOption)
+	return c.SendPartyChangeOption(expOption, 0, 0)
+}
+
+func (c *Client) SendPartyChangeOption(expOption uint32, itemPickup, itemDivision uint8) error {
+	packet := BuildPartyChangeOptionPacket(expOption, itemPickup, itemDivision)
 	err := c.Send(packet)
 	if err == nil {
-		glog.Debugf("sent CZ_CHANGE_GROUPEXPOPTION opcode=0x%04X exp=%d client_date=%d", ID(packet), expOption, c.clientDate)
+		glog.Debugf("sent CZ_PARTY_CONFIG option opcode=0x%04X exp=%d pickup=%d loot=%d client_date=%d", ID(packet), expOption, itemPickup, itemDivision, c.clientDate)
 	} else {
-		glog.Warnf("send CZ_CHANGE_GROUPEXPOPTION failed opcode=0x%04X len=%d exp=%d client_date=%d: %v", ID(packet), len(packet), expOption, c.clientDate, err)
+		glog.Warnf("send CZ_PARTY_CONFIG option failed opcode=0x%04X len=%d exp=%d pickup=%d loot=%d client_date=%d: %v", ID(packet), len(packet), expOption, itemPickup, itemDivision, c.clientDate, err)
+	}
+	return err
+}
+
+func (c *Client) SendPartyChangeLeader(accountID uint32) error {
+	packet := BuildPartyChangeLeaderPacket(accountID)
+	err := c.Send(packet)
+	if err == nil {
+		glog.Debugf("sent CZ_CHANGE_GROUPMASTER opcode=0x%04X aid=%d client_date=%d", ID(packet), accountID, c.clientDate)
+	} else {
+		glog.Warnf("send CZ_CHANGE_GROUPMASTER failed opcode=0x%04X len=%d aid=%d client_date=%d: %v", ID(packet), len(packet), accountID, c.clientDate, err)
 	}
 	return err
 }

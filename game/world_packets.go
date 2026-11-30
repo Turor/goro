@@ -1043,6 +1043,24 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.social().HandlePartyItemPickup(ctx, pickup)
 		return nil, false
 	}
+	if jobLevel, ok, err := network.ParsePartyMemberJobLevel(pkt); err != nil {
+		glog.Errorf("parse party member info 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		social.ApplyPartyMemberJobLevel(ctx, jobLevel)
+		return nil, false
+	}
+	if alive, ok, err := network.ParsePartyMemberAlive(pkt); err != nil {
+		glog.Errorf("parse party member death 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		social.ApplyPartyMemberAlive(ctx, alive)
+		return nil, false
+	}
+	if leader, ok, err := network.ParsePartyLeaderChanged(pkt); err != nil {
+		glog.Errorf("parse party leader change 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		social.ApplyPartyLeaderChanged(ctx, leader)
+		return nil, false
+	}
 	if tradeRequest, ok, err := network.ParseTradeRequest(pkt); err != nil {
 		glog.Errorf("parse trade request 0x%04X: %v", pkt.ID, err)
 	} else if ok {
@@ -1600,7 +1618,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.upsertNetworkActor(ctx, entry)
 		m.actors().ApplyWarpPortalEntry(ctx, entry)
 	} else {
-		glog.Debugf("world packet 0x%04X len=%d not handled by the generic parsers", pkt.ID, len(pkt.Data))
+		network.LogUnhandledPacket(pkt.ID, len(pkt.Data))
 	}
 
 	return nil, false

@@ -87,6 +87,7 @@ func (m *PartyContextMenu) widgetTree() widget.Widget {
 		rows = append(rows, m.button("1:1 Chat", FriendsWindowActionPartyMemberWhisper))
 	}
 	if m.canManage && !m.isSelf {
+		rows = append(rows, m.button("Change Leader", FriendsWindowActionPartyMemberLeader))
 		rows = append(rows, m.button("Expel", FriendsWindowActionPartyMemberExpel))
 	}
 	if m.isSelf {
@@ -108,7 +109,7 @@ func (m *PartyContextMenu) height() int {
 		rows++
 	}
 	if m.canManage && !m.isSelf {
-		rows++
+		rows += 2
 	}
 	if m.isSelf {
 		rows++

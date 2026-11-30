@@ -237,6 +237,13 @@ func (m *System) UpdateFriendsWindow(ctx client.Context) bool {
 			m.bindings.Windows.WhisperWindows.Open(ctx, action.PartyMember.Name)
 		case gameui.FriendsWindowActionPartyMemberExpel:
 			m.openExpelPartyMemberConfirm(ctx, action.PartyMember)
+		case gameui.FriendsWindowActionPartyMemberLeader:
+			if ctx.Network == nil {
+				m.bindings.Console.AddErrorMessage("Change party leader failed: not connected.")
+			} else if err := ctx.Network.SendPartyChangeLeader(action.PartyMember.AccountID); err != nil {
+				m.bindings.Console.AddErrorMessage("Change party leader failed.")
+				glog.Warnf("change party leader failed aid=%d: %v", action.PartyMember.AccountID, err)
+			}
 		}
 		return true
 	}

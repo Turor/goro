@@ -198,6 +198,10 @@ func ApplyPartyMemberJoin(ctx client.Context, member network.PartyMember) {
 		return
 	}
 	next := sessionPartyMemberFromNetwork(member)
+	if member.HasShareRules {
+		ctx.Session.Party.ItemPickup = member.SharePickup
+		ctx.Session.Party.ItemDivision = member.ShareLoot
+	}
 	if member.AccountID == ctx.Session.AccountID {
 		ctx.Session.Party.Name = member.GroupName
 	}
@@ -243,7 +247,49 @@ func ApplyPartyOption(ctx client.Context, option network.PartyOption) {
 		return
 	}
 	ctx.Session.Party.ExpShare = option.ExpOption
-	glog.Debugf("party option exp=%d", option.ExpOption)
+	if option.HasItemRules {
+		ctx.Session.Party.ItemPickup = option.ItemPickup
+		ctx.Session.Party.ItemDivision = option.ItemDivision
+	}
+	glog.Debugf("party option exp=%d pickup=%d loot=%d", option.ExpOption, option.ItemPickup, option.ItemDivision)
+}
+
+func ApplyPartyMemberJobLevel(ctx client.Context, info network.PartyMemberJobLevel) {
+	if ctx.Session == nil || !ctx.Session.Party.Active() {
+		return
+	}
+	member := findPartyMember(&ctx.Session.Party, info.AccountID)
+	if member == nil {
+		return
+	}
+	member.Job = info.Job
+	member.Level = info.Level
+}
+
+func ApplyPartyMemberAlive(ctx client.Context, alive network.PartyMemberAlive) {
+	if ctx.Session == nil || !ctx.Session.Party.Active() {
+		return
+	}
+	member := findPartyMember(&ctx.Session.Party, alive.AccountID)
+	if member == nil {
+		return
+	}
+	member.Dead = alive.Dead
+}
+
+func ApplyPartyLeaderChanged(ctx client.Context, change network.PartyLeaderChanged) {
+	if ctx.Session == nil || !ctx.Session.Party.Active() {
+		return
+	}
+	for i := range ctx.Session.Party.Members {
+		member := &ctx.Session.Party.Members[i]
+		switch member.AccountID {
+		case change.PrevAccountID:
+			member.Role = 1
+		case change.NewAccountID:
+			member.Role = 0
+		}
+	}
 }
 
 func ApplyPartyInviteConfig(ctx client.Context, config network.PartyInviteConfig) {
@@ -341,12 +387,15 @@ func findPartyMember(p *session.Party, accountID uint32) *session.PartyMember {
 func sessionPartyMemberFromNetwork(member network.PartyMember) session.PartyMember {
 	return session.PartyMember{
 		AccountID: member.AccountID,
+		CharID:    member.CharID,
 		Name:      member.Name,
 		MapName:   member.MapName,
 		Role:      member.Role,
 		State:     member.State,
 		X:         member.X,
 		Y:         member.Y,
+		Job:       member.Job,
+		Level:     member.Level,
 	}
 }
 
@@ -370,6 +419,15 @@ func mergePartyMemberVitals(dst *session.PartyMember, src session.PartyMember) {
 	}
 	if dst.Y == 0 {
 		dst.Y = src.Y
+	}
+	if dst.CharID == 0 {
+		dst.CharID = src.CharID
+	}
+	if dst.Job == 0 && src.Job != 0 {
+		dst.Job = src.Job
+	}
+	if dst.Level == 0 && src.Level != 0 {
+		dst.Level = src.Level
 	}
 	dst.Dead = src.Dead
 }
