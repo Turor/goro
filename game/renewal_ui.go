@@ -12,6 +12,27 @@ import (
 )
 
 func (m *WorldMode) handleRenewalUIPacket(ctx client.Context, pkt network.Packet) bool {
+	if open, ok, err := network.ParseCashShopOpen(pkt); err != nil {
+		glog.Errorf("parse cash shop open 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.cashShop.ApplyOpen(ctx, open)
+		return true
+	}
+	if sched, ok, err := network.ParseCashShopSchedule(pkt); err != nil {
+		glog.Errorf("parse cash shop schedule 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.cashShop.ApplySchedule(ctx, sched)
+		return true
+	}
+	if ack, ok, err := network.ParseCashShopBuyAck(pkt); err != nil {
+		glog.Errorf("parse cash shop buy 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.console.AddSystemMessage("%s", m.ui.cashShop.ApplyBuyAck(ctx, ack))
+		return true
+	}
 	if ui, ok, err := network.ParseUIOpen(pkt); err != nil {
 		glog.Errorf("parse UI open 0x%04X: %v", pkt.ID, err)
 		return true

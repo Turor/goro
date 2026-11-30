@@ -32,6 +32,7 @@ type BasicMenuCallbacks struct {
 	OnEden        func()
 	OnSearch      func()
 	OnSwitch      func()
+	OnCashShop    func()
 }
 
 type basicMenuButton struct {
@@ -57,6 +58,7 @@ var basicMenuButtons = []basicMenuButton{
 	{key: "search", label: "Search"},
 	{key: "switch", label: "Switch"},
 	{key: "eden", label: "Eden"},
+	{key: "cash", label: "Cash"},
 }
 
 func (m *BasicMenu) Update(ctx client.Context, callbacks BasicMenuCallbacks) bool {
@@ -329,6 +331,8 @@ func (m *BasicMenu) invoke(key string) {
 		callback = m.callbacks.OnSearch
 	case "switch":
 		callback = m.callbacks.OnSwitch
+	case "cash":
+		callback = m.callbacks.OnCashShop
 	}
 	if callback != nil {
 		callback()
