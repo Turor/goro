@@ -117,3 +117,53 @@ func TestLevelUpNotificationRebindPreservesStateAndRefreshesCallbacks(t *testing
 		t.Fatal("rebound callback still mutated the previous owner")
 	}
 }
+
+func TestLevelUpNotificationOmitsResizeGrip(t *testing.T) {
+	manager := NewManager()
+	ctx := client.Context{UIManager: manager, ScreenW: 800, ScreenH: 600}
+	var notifications LevelUpNotifications
+	notifications.NotifyBase()
+	notifications.NotifyJob()
+	notifications.Update(ctx)
+	manager.root.Layout(widget.NewContext(), geometry.Tight(geometry.Sz(800, 600)))
+
+	if !overlayHidesResizeGrip(notifications.base.root) {
+		t.Fatal("base level-up icon kept a resize grip")
+	}
+	if !overlayHidesResizeGrip(notifications.job.root) {
+		t.Fatal("job level-up icon kept a resize grip")
+	}
+
+	window := NewWindow(160, 120)
+	window.Open(ctx, newInertOverlay())
+	window.Publish(ctx)
+	if overlayHidesResizeGrip(window.Widget()) {
+		t.Fatal("regular window lost its resize grip")
+	}
+}
+
+func TestDismissForOpenWindowsClearsMatchingIconsOnly(t *testing.T) {
+	var notifications LevelUpNotifications
+	notifications.NotifyBase()
+	notifications.NotifyJob()
+
+	notifications.DismissForOpenWindows(true, false)
+	if notifications.BaseVisible() {
+		t.Fatal("open stats window did not clear the base icon")
+	}
+	if !notifications.JobVisible() {
+		t.Fatal("open stats window cleared the job icon")
+	}
+
+	notifications.DismissForOpenWindows(false, true)
+	if notifications.JobVisible() {
+		t.Fatal("open skill window did not clear the job icon")
+	}
+
+	notifications.NotifyBase()
+	notifications.NotifyJob()
+	notifications.DismissForOpenWindows(false, false)
+	if !notifications.BaseVisible() || !notifications.JobVisible() {
+		t.Fatal("closed windows dismissed a notification")
+	}
+}

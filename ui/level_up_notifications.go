@@ -67,6 +67,32 @@ func (n *LevelUpNotifications) JobVisible() bool {
 	return n != nil && n.showJob
 }
 
+func (n *LevelUpNotifications) DismissBase() {
+	if n != nil {
+		n.showBase = false
+	}
+}
+
+func (n *LevelUpNotifications) DismissJob() {
+	if n != nil {
+		n.showJob = false
+	}
+}
+
+// DismissForOpenWindows clears the matching icon when a window that shows
+// stats or skills is already open or has just been opened, by any route.
+func (n *LevelUpNotifications) DismissForOpenWindows(statsOpen, skillsOpen bool) {
+	if n == nil {
+		return
+	}
+	if statsOpen {
+		n.DismissBase()
+	}
+	if skillsOpen {
+		n.DismissJob()
+	}
+}
+
 // Rebind detaches callbacks captured by a previous WorldMode while preserving
 // pending notifications across a map change.
 func (n *LevelUpNotifications) Rebind(ctx Context) {
@@ -118,7 +144,7 @@ func (n *LevelUpNotifications) syncIcon(ctx Context, icon *levelUpNotificationIc
 		icon.unpublish(ctx)
 		icon.x, icon.y = x, y
 		icon.width, icon.height = width, height
-		icon.root = positionedWidget(icon.widget, x, y, width, height)
+		icon.root = positionedFixedWidget(icon.widget, x, y, width, height)
 	}
 	if imageChanged {
 		icon.widget.SetNeedsRedraw(true)
