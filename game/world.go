@@ -568,7 +568,6 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	progressBlocksActions := m.npc().UpdateProgress(ctx, now)
 	if !ctx.Config.Headless {
 		m.ui.inventoryBag.UpdatePresentation(ctx, &m.ui.itemWindows)
-		m.ui.inventoryBag.UpdateCardSplash(ctx, m)
 		m.ui.inventoryBag.UpdateHoverPreview(ctx, now)
 		m.ui.cartWindow.UpdateHoverPreview(ctx, &m.ui.itemWindows, now)
 		m.ui.statsWindow.UpdatePresentation(ctx)
@@ -1557,9 +1556,7 @@ func (m *WorldMode) DrawUIOverlay(ctx client.Context, screen *render.Frame) {
 	m.ui.announcement.Draw(screen, now)
 	m.drawPendingTargetBanner(screen, ctx)
 	m.ui.poptips.Draw(screen, now)
-	m.ui.inventoryBag.DrawTooltip(ctx, screen)
 	m.ui.equipmentWindow.DrawTooltip(ctx, screen)
-	m.ui.cartWindow.DrawTooltip(ctx, screen)
 	m.ui.itemWindows.DrawTooltip(ctx, screen)
 	m.ui.skillWindow.DrawTooltip(ctx, screen)
 	m.ui.companions.HomunculusSkill.DrawTooltip(ctx, screen)

@@ -26,8 +26,6 @@ var (
 	inventoryBagEquipSize        float32 = 12
 	inventoryBagEquippedColor            = widget.RGBA8(54, 128, 76, 255)
 	inventoryBagMenuGap                  = 8
-	inventoryBagTooltipBelow             = 18
-	inventoryBagTooltipAbove             = 6
 
 	inventoryBagTabRail int
 	inventoryBagWidth   int
@@ -66,8 +64,6 @@ func init() {
 	s.Float("equipped_size", &inventoryBagEquipSize, 8, 40, "equipped marker size")
 	s.Color("equipped_color", &inventoryBagEquippedColor, "equipped marker color")
 	s.Int("menu_gap", &inventoryBagMenuGap, 0, 32, "gap between the basic menu and the inventory")
-	s.Int("tooltip_below", &inventoryBagTooltipBelow, 0, 64, "tooltip offset below the cursor")
-	s.Int("tooltip_above", &inventoryBagTooltipAbove, 0, 48, "tooltip offset above the cursor")
 	rotheme.OnLayoutApplied(recomputeInventoryBagMetrics)
 	recomputeInventoryBagMetrics()
 }

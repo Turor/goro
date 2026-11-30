@@ -259,20 +259,23 @@ func TestItemHoverPreviewRectStaysClearAndOnScreen(t *testing.T) {
 		{"bag right edge", image.Rect(1620, 300, 1900, 560), 1880},
 		{"bag top", image.Rect(20, 0, 300, 260), 150},
 		{"bag bottom", image.Rect(20, 820, 300, 1080), 150},
+		{"cart right", image.Rect(1640, 118, 1916, 300), 1700},
 	} {
 		for my := tc.owner.Min.Y + 10; my < tc.owner.Max.Y; my += 60 {
-			splash, _ := cardHoverSplashRects(sw, sh, tc.mx, my)
-			r := itemHoverPreviewRect(sw, sh, w, h, tc.owner, hoverAvoidRect(splash), tc.mx, my)
+			r := itemHoverPreviewRect(sw, sh, w, h, tc.owner, tc.mx, my)
 			if !r.In(screen) {
 				t.Errorf("%s y=%d: %v off screen", tc.name, my, r)
-			}
-			if r.Overlaps(splash) {
-				t.Errorf("%s y=%d: %v covers the card splash %v", tc.name, my, r, splash)
 			}
 			if r.Overlaps(tc.owner) {
 				t.Errorf("%s y=%d: %v covers the window %v", tc.name, my, r, tc.owner)
 			}
 		}
+	}
+	// A window as wide as the screen leaves no side free: the description
+	// still stays on screen and off the pointer.
+	r := itemHoverPreviewRect(800, 600, w, h, image.Rect(0, 100, 800, 300), 400, 200)
+	if !r.In(image.Rect(0, 0, 800, 600)) || image.Pt(400, 200).In(r) {
+		t.Fatalf("narrow screen: %v off screen or under the pointer", r)
 	}
 }
 
@@ -308,4 +311,36 @@ func BenchmarkInventoryHoverDescriptionSwitch(b *testing.B) {
 		area += fx.paintedArea()
 	}
 	b.ReportMetric(area/float64(b.N), "px²/switch")
+}
+
+// The cart goes through the same path: hovering a cart item shows only the
+// description, beside the cart.
+func TestCartHoverOpensOnlyTheDescription(t *testing.T) {
+	fx := newInventoryHoverPreviewFixture(t)
+	fx.ctx.Session.Cart.Items = append([]session.InventoryItem(nil), fx.ctx.Session.Inventory.Items[:4]...)
+	cart := &CartWindow{}
+	cart.OpenWindow(fx.ctx)
+	item := fx.ctx.Session.Cart.Items[2]
+	fx.ctx.Input.MouseX, fx.ctx.Input.MouseY = cart.x+cart.width/2, cart.y+cart.height/2
+	cart.setHover(item)
+	now := fx.now
+	for range 10 {
+		now = now.Add(16 * time.Millisecond)
+		cart.UpdateHoverPreview(fx.ctx, fx.items, now)
+	}
+	if got := fx.items.HoverItem(); got != item {
+		t.Fatalf("cart hover description = %+v, want %+v", got, item)
+	}
+	owner := image.Rect(cart.x, cart.y, cart.x+cart.width, cart.y+cart.height)
+	if fx.items.HoverRect().Overlaps(owner) {
+		t.Fatalf("description %v covers the cart %v", fx.items.HoverRect(), owner)
+	}
+	cart.clearHover()
+	for range 15 {
+		now = now.Add(16 * time.Millisecond)
+		cart.UpdateHoverPreview(fx.ctx, fx.items, now)
+	}
+	if fx.items.hover.open() {
+		t.Fatal("cart description stayed open after leaving")
+	}
 }

@@ -39,7 +39,6 @@ var paletteRefs = map[string]string{
 	"button.highlight":                  "@background",
 	"button.shadow_far":                 "@shadow lighten(40%) alpha(0.149)",
 	"button.shadow_near":                "@shadow lighten(40%) alpha(0.349)",
-	"card_hover_splash.frame_color":     "@shadow spin(-120) saturate(7.7%) lighten(10.2%)",
 	"char_create.graph_fill":            "@accent spin(0.2) saturate(14.8%) darken(26.3%) alpha(0.863)",
 	"char_create.graph_spoke":           "@border spin(-0.8) desaturate(9.5%) lighten(11.2%) alpha(0.588)",
 	"char_select.selected_background":   "@panel_alt saturate(10.6%) darken(2.7%)",

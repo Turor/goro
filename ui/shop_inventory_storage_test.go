@@ -630,22 +630,24 @@ func TestInventoryBagShowsCartButtonOnlyWhenPlayerHasCart(t *testing.T) {
 	}
 }
 
-func TestInventoryBagTooltipTracksHoveredItem(t *testing.T) {
+func TestInventoryBagHoverTracksHoveredItem(t *testing.T) {
 	window := InventoryBagWindow{}
 	item := session.InventoryItem{Index: 8, ItemID: 501, Identified: true}
-	ctx := Context{Input: input.NewState(), ScreenW: 800, ScreenH: 600, UIManager: NewManager()}
 
-	window.showTooltip(ctx, item)
-	if !window.tooltip.Open() {
-		t.Fatal("tooltip should be open")
+	window.setHover(item)
+	if window.hoverItem != item {
+		t.Fatalf("hover item = %+v", window.hoverItem)
 	}
-	if got := window.tooltip.Text(); got != "item 501" {
-		t.Fatalf("tooltip text = %q", got)
+	window.dragActive = true
+	window.setHover(item)
+	if window.hoverItem.ItemID != 0 {
+		t.Fatal("a drag kept the hover")
 	}
-
-	window.hideTooltip()
-	if window.tooltip.Open() {
-		t.Fatal("tooltip not cleared")
+	window.dragActive = false
+	window.setHover(item)
+	window.clearHover()
+	if window.hoverItem.ItemID != 0 {
+		t.Fatal("hover not cleared")
 	}
 }
 

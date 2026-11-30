@@ -8,14 +8,13 @@ import (
 )
 
 // ItemHoverRequest is what a window with an item grid reports every update:
-// the item under the pointer (zero when none), the window's own rectangle and
-// any overlay beside the pointer the description must not cover, such as
-// the card splash. Cancel closes the description at once, e.g. on a drag.
+// the item under the pointer (zero when none) and the window's own rectangle,
+// which the description must not cover. Cancel closes the description at
+// once, e.g. on a drag.
 type ItemHoverRequest struct {
 	Owner  any
 	Item   session.InventoryItem
 	Window image.Rectangle
-	Avoid  image.Rectangle
 	MouseX int
 	MouseY int
 	Cancel bool
@@ -23,7 +22,8 @@ type ItemHoverRequest struct {
 }
 
 // itemHoverPreview is the unpinned description: one ItemInfoWindow reused
-// for every hovered item. It appears after a short rest, follows the hovered
+// for every hovered item. It is the only thing hovering shows; a card's own
+// illustration is embedded in it. It appears after a short rest, follows the hovered
 // item after a shorter one, stays up across the gaps between cells and while
 // the pointer is on it, and closes shortly after the pointer leaves. The
 // description is built only when the shown item changes, so moving inside a
@@ -95,7 +95,6 @@ func (w *ItemWindows) UpdateHover(ctx Context, r ItemHoverRequest) {
 	p.seenAt = r.Now
 	if p.open() && r.Item == p.item {
 		p.pending = session.InventoryItem{}
-		p.keepClear(ctx, r)
 		return
 	}
 	if r.Item != p.pending {
@@ -127,31 +126,7 @@ func (p *itemHoverPreview) show(ctx Context, r ItemHoverRequest) {
 
 func (p *itemHoverPreview) position(ctx Context, r ItemHoverRequest, width, height int) image.Rectangle {
 	screenW, screenH := ctx.ScreenSize()
-	return itemHoverPreviewRect(screenW, screenH, width, height, r.Window, hoverAvoidRect(r.Avoid), r.MouseX, r.MouseY)
-}
-
-func (p *itemHoverPreview) place(ctx Context, r ItemHoverRequest) {
-	at := p.position(ctx, r, p.info.width, p.info.height)
-	p.info.setPosition(ctx, at.Min.X, at.Min.Y)
-	p.info.Publish(ctx)
-}
-
-// keepClear moves the description only when the splash, which follows the
-// pointer inside a cell, has slid under it.
-func (p *itemHoverPreview) keepClear(ctx Context, r ItemHoverRequest) {
-	if r.Avoid.Empty() || !p.rect().Overlaps(r.Avoid) {
-		return
-	}
-	p.place(ctx, r)
-}
-
-// hoverAvoidRect widens the splash by one cell each way, since the splash
-// follows the pointer across the cell while the description stays put.
-func hoverAvoidRect(r image.Rectangle) image.Rectangle {
-	if r.Empty() {
-		return r
-	}
-	return image.Rect(r.Min.X-inventoryBagCell, r.Min.Y, r.Max.X+inventoryBagCell, r.Max.Y)
+	return itemHoverPreviewRect(screenW, screenH, width, height, r.Window, r.MouseX, r.MouseY)
 }
 
 func (w *ItemWindows) pinned(item session.InventoryItem) bool {
