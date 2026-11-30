@@ -440,6 +440,7 @@ func setPlayerMovementPathAt(ctx client.Context, path []worldstate.WalkStep, fro
 	ctx.World.Player.Y = toY
 	ctx.World.Player.Dir = finalDir
 	ctx.World.Player.HeadDir = 0
+	actors.ClearActorSlide(&ctx.World.Player)
 	ctx.World.Player.FromX = fromX
 	ctx.World.Player.FromY = fromY
 	ctx.World.Player.ToX = toX

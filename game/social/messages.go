@@ -24,6 +24,9 @@ func FormatConsoleMessage(manager *res.Manager, chat network.ChatMessage) string
 	if text == "" {
 		text = fmt.Sprintf("message #%d", chat.MessageID)
 	}
+	if chat.FormatArg != "" {
+		text = applyFormatArg(text, chat.FormatArg)
+	}
 	if chat.Value != 0 {
 		if strings.Contains(text, "%") {
 			text = fmt.Sprintf(text, chat.Value)
@@ -140,6 +143,74 @@ func whisperIgnoreAckFailure(ack network.WhisperIgnoreAck) string {
 		return "Allow whisper failed."
 	}
 	return "Block whisper failed."
+}
+
+func applyFormatArg(template, arg string) string {
+	if strings.Contains(template, "%s") {
+		return strings.Replace(template, "%s", arg, 1)
+	}
+	return strings.TrimSpace(template + " " + arg)
+}
+
+func applyFormatArgs(template string, args ...string) string {
+	text := template
+	for _, arg := range args {
+		if strings.Contains(text, "%s") {
+			text = strings.Replace(text, "%s", arg, 1)
+			continue
+		}
+		text = strings.TrimSpace(text + " " + arg)
+	}
+	return text
+}
+
+func messageOrFallback(manager *res.Manager, id int, fallback string) string {
+	if manager != nil {
+		if text, ok := manager.MsgString(id); ok && strings.TrimSpace(text) != "" {
+			return text
+		}
+	}
+	return fallback
+}
+
+func itemDisplayName(manager *res.Manager, itemID uint32) string {
+	if manager != nil {
+		if name, ok := manager.ItemDisplayName(int(itemID), true); ok && name != "" {
+			return name
+		}
+	}
+	return fmt.Sprintf("item %d", itemID)
+}
+
+// FormatPackageItemAnnounce builds the official broadcast line for 0x0BBA.
+// Box obtains use msgstringtable 1628 ("%s has opened [%s] and received [%s].");
+// monster/NPC obtains use 1276 ("%s has acquired %s.").
+func FormatPackageItemAnnounce(manager *res.Manager, announce network.PackageItemAnnounce) string {
+	item := itemDisplayName(manager, announce.ItemID)
+	if announce.RefineLevel > 0 {
+		item = fmt.Sprintf("+%d %s", announce.RefineLevel, item)
+	}
+	name := announce.Name
+	if name == "" {
+		name = "Someone"
+	}
+	switch announce.Type {
+	case network.ItemObtainTypeBoxItem:
+		box := itemDisplayName(manager, announce.BoxItemID)
+		return applyFormatArgs(messageOrFallback(manager, 1628, "%s has opened [%s] and received [%s]."), name, box, item)
+	default:
+		return applyFormatArgs(messageOrFallback(manager, 1276, "%s has acquired %s."), name, item)
+	}
+}
+
+func PackageItemAnnounceChat(manager *res.Manager, announce network.PackageItemAnnounce) network.ChatMessage {
+	// Same default yellow as ZC_BROADCAST (0x0000FFFF in BGR / ROClientColor).
+	return network.ChatMessage{
+		Text:         FormatPackageItemAnnounce(manager, announce),
+		Color:        0x0000FFFF,
+		HasColor:     true,
+		Announcement: true,
+	}
 }
 
 func whisperAckMessage(manager *res.Manager, ack network.WhisperAck) string {
