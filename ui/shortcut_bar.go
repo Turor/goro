@@ -25,7 +25,8 @@ const (
 	shortcutTotalSlots = network.HotkeyListSlots2025
 )
 
-// shortcutMaxRows is the 2008 hotkey list divided by the column token.
+// shortcutMaxRows is the number of key rows the bar can show: F1-F9, 1-9,
+// Q-O and A-L, limited by the hotkey list length.
 var shortcutMaxRows = hotbarMaxRows(shortcutCols)
 
 func hotbarMaxRows(cols int) int {
@@ -33,6 +34,9 @@ func hotbarMaxRows(cols int) int {
 		cols = 1
 	}
 	rows := shortcutTotalSlots / cols
+	if rows > len(shortcutRowLabels) {
+		rows = len(shortcutRowLabels)
+	}
 	if rows < 1 {
 		return 1
 	}
@@ -45,19 +49,31 @@ var shortcutFunctionKeys = [...]input.Key{
 	input.KeyF1, input.KeyF2, input.KeyF3, input.KeyF4, input.KeyF5, input.KeyF6, input.KeyF7, input.KeyF8, input.KeyF9,
 }
 
-// Classic /bm uses physical positions, including the punctuation keys on the
-// bottom QWERTY row. These positions remain usable on AZERTY without Shift.
-var shortcutBattleKeys = [...]input.KeyCode{
-	gpucontext.KeyZ, gpucontext.KeyX, gpucontext.KeyC, gpucontext.KeyV, gpucontext.KeyB, gpucontext.KeyN, gpucontext.KeyM, gpucontext.KeyComma, gpucontext.KeyPeriod,
-	gpucontext.KeyQ, gpucontext.KeyW, gpucontext.KeyE, gpucontext.KeyR, gpucontext.KeyT, gpucontext.KeyY, gpucontext.KeyU, gpucontext.KeyI, gpucontext.KeyO,
-	gpucontext.KeyA, gpucontext.KeyS, gpucontext.KeyD, gpucontext.KeyF, gpucontext.KeyG, gpucontext.KeyH, gpucontext.KeyJ, gpucontext.KeyK, gpucontext.KeyL,
+// shortcutRowKeys are the physical keys of each row. Row 0 (F1-F9) uses
+// shortcutFunctionKeys; the rows added with + use the number row, then the
+// top and home letter rows. They fire only while their row is shown and chat
+// is not being typed in.
+var shortcutRowKeys = [...][9]input.KeyCode{
+	{},
+	{gpucontext.Key1, gpucontext.Key2, gpucontext.Key3, gpucontext.Key4, gpucontext.Key5, gpucontext.Key6, gpucontext.Key7, gpucontext.Key8, gpucontext.Key9},
+	{gpucontext.KeyQ, gpucontext.KeyW, gpucontext.KeyE, gpucontext.KeyR, gpucontext.KeyT, gpucontext.KeyY, gpucontext.KeyU, gpucontext.KeyI, gpucontext.KeyO},
+	{gpucontext.KeyA, gpucontext.KeyS, gpucontext.KeyD, gpucontext.KeyF, gpucontext.KeyG, gpucontext.KeyH, gpucontext.KeyJ, gpucontext.KeyK, gpucontext.KeyL},
 }
 
-var shortcutBattleLabels = [...]string{
-	"Z", "X", "C", "V", "B", "N", "M", ",", ".",
-	"Q", "W", "E", "R", "T", "Y", "U", "I", "O",
-	"A", "S", "D", "F", "G", "H", "J", "K", "L",
+var shortcutRowLabels = [...][9]string{
+	{"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"},
+	{"1", "2", "3", "4", "5", "6", "7", "8", "9"},
+	{"Q", "W", "E", "R", "T", "Y", "U", "I", "O"},
+	{"A", "S", "D", "F", "G", "H", "J", "K", "L"},
 }
+
+// Classic /bm keeps the bottom QWERTY row on the F-key row. These are
+// physical positions, so they also work on AZERTY without Shift.
+var shortcutBattleKeys = [...]input.KeyCode{
+	gpucontext.KeyZ, gpucontext.KeyX, gpucontext.KeyC, gpucontext.KeyV, gpucontext.KeyB, gpucontext.KeyN, gpucontext.KeyM, gpucontext.KeyComma, gpucontext.KeyPeriod,
+}
+
+var shortcutBattleLabels = [...]string{"Z", "X", "C", "V", "B", "N", "M", ",", "."}
 
 type shortcutKind int
 
@@ -76,11 +92,19 @@ type shortcutSlotState struct {
 	skillLevel int
 }
 
+// shortcutPress is a left press on a slot. It activates on release, or
+// becomes a drag once the pointer leaves the slop.
+type shortcutPress struct {
+	active   bool
+	slot     int
+	x, y     int
+	dragging bool
+}
+
 type ShortcutBar struct {
 	layoutGen     uint64
 	slots         [shortcutTotalSlots]shortcutSlotState
 	visibleRows   int
-	activeRow     int
 	hotkeyTab     uint16
 	hotkeyVersion int
 	window        Window
@@ -89,9 +113,11 @@ type ShortcutBar struct {
 	ctx           Context
 	actions       GameActions
 	assets        AssetProvider
+	info          *ItemWindows
 	icons         map[shortcutItemIconKey]image.Image
 	iconMiss      map[shortcutItemIconKey]struct{}
 	tooltip       tooltipState
+	press         shortcutPress
 }
 
 type shortcutItemIconKey struct {
@@ -99,17 +125,23 @@ type shortcutItemIconKey struct {
 	identified bool
 }
 
+// SetInfoWindows is where a right-click opens the skill or item info.
+func (b *ShortcutBar) SetInfoWindows(info *ItemWindows) { b.info = info }
+
 func (b *ShortcutBar) Update(ctx Context, actions GameActions) bool {
 	if ctx.Input == nil {
 		return false
 	}
 	assets, _ := actions.(AssetProvider)
 	b.Publish(ctx, actions, assets)
+	if b.updatePress(ctx, actions) {
+		return true
+	}
 	if blocker, ok := actions.(KeyboardShortcutBlocker); ok && blocker.KeyboardShortcutsBlocked(ctx) {
 		return false
 	}
 	consumed := b.window.Update(ctx)
-	if b.window.dragging {
+	if b.window.dragging || b.window.resizing {
 		b.hideTooltip()
 	}
 	return consumed
@@ -124,28 +156,99 @@ func (b *ShortcutBar) UpdateKeyboardInput(ctx Context, actions GameActions, chat
 		return false
 	}
 	b.SyncFromSession(ctx)
-	if ctx.Input.JustPressed(input.KeyF12) {
-		b.activeRow = (b.activeRow + 1) % shortcutMaxRows
-		b.rebuild(ctx)
-		return true
-	}
 	for i, key := range shortcutFunctionKeys {
-		if ctx.Input.JustPressed(key) {
-			b.activate(ctx, actions, b.activeRow*shortcutCols+i)
+		if i < shortcutCols && ctx.Input.JustPressed(key) {
+			b.activate(ctx, actions, i)
 			b.redraw()
 			return true
 		}
 	}
-	if ctx.Session != nil && ctx.Session.BattleMode && !chatActive {
-		for slot, key := range shortcutBattleKeys {
-			if ctx.Input.ConsumeKeyCodePress(key) {
-				b.activate(ctx, actions, slot)
+	if chatActive {
+		return false
+	}
+	if ctx.Session != nil && ctx.Session.BattleMode {
+		for i, key := range shortcutBattleKeys {
+			if i < shortcutCols && ctx.Input.ConsumeKeyCodePress(key) {
+				b.activate(ctx, actions, i)
+				b.redraw()
+				return true
+			}
+		}
+	}
+	for row := 1; row < b.visibleRowCount(); row++ {
+		for i, key := range shortcutRowKeys[row] {
+			if i < shortcutCols && ctx.Input.ConsumeKeyCodePress(key) {
+				b.activate(ctx, actions, row*shortcutCols+i)
 				b.redraw()
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// RowKeyBound reports whether code is a hotkey of a shown added row. The
+// world uses it so that key does not also start typing in chat.
+func (b *ShortcutBar) RowKeyBound(code input.KeyCode) bool {
+	if code == gpucontext.KeyUnknown {
+		return false
+	}
+	for row := 1; row < b.visibleRowCount(); row++ {
+		for i, key := range shortcutRowKeys[row] {
+			if i < shortcutCols && key == code {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// barScale is the uniform scale of the bar: 1 at the token size, or the
+// player's corner-drag size. Width alone carries it; height follows rows.
+func (b *ShortcutBar) barScale() float32 {
+	if !b.window.userSized || b.window.userWidth <= 0 {
+		return 1
+	}
+	return shortcutScaleForWidth(b.window.userWidth)
+}
+
+// barSize is the window size for the shown rows at the current scale.
+func (b *ShortcutBar) barSize() (int, int) {
+	return shortcutBarSize(b.visibleRowCount(), b.barScale())
+}
+
+// constrainResize locks a corner drag to the grid aspect for the shown rows.
+func (b *ShortcutBar) constrainResize(ctx Context, width, height int) (int, int) {
+	maxW, maxH := 0, 0
+	if ctx.ScreenW > 0 || ctx.ScreenH > 0 {
+		screenW, screenH := ctx.ScreenSize()
+		maxW = maxInt(1, screenW-windowScreenMargin-b.window.x)
+		maxH = maxInt(1, screenH-windowScreenMargin-b.window.y)
+	}
+	startW, startH := b.window.resizeStartW, b.window.resizeStartH
+	if startW <= 0 || startH <= 0 {
+		startW, startH = b.window.width, b.window.height
+	}
+	scale := shortcutResizeScale(b.visibleRowCount(), startW, startH, width, height, maxW, maxH)
+	return shortcutBarSize(b.visibleRowCount(), scale)
+}
+
+// syncUserSize keeps a player size on the locked aspect: a saved size or a
+// row change keeps the button size (from width) and sets the height.
+func (b *ShortcutBar) syncUserSize() {
+	if !b.window.userSized || b.window.resizing {
+		return
+	}
+	w, h := b.barSize()
+	if b.window.userWidth == w && b.window.userHeight == h {
+		return
+	}
+	b.window.rememberSize(w, h)
+	b.window.applyUserFrame()
+	if overlay := b.window.positionedOverlay(); overlay != nil {
+		overlay.setFrame(b.window.x, b.window.y, b.window.width, b.window.height)
+	}
+	b.contentDirty = true
 }
 
 func (b *ShortcutBar) Publish(ctx Context, actions GameActions, assets AssetProvider) {
@@ -161,13 +264,15 @@ func (b *ShortcutBar) Publish(ctx Context, actions GameActions, assets AssetProv
 		b.layoutGen = gen
 		b.contentDirty = true
 	}
-	w, h := shortcutBarWidth(), shortcutBarHeightForRows(b.visibleRowCount())
 	b.ensureWindow()
+	b.window.resizeConstrain = func(width, height int) (int, int) { return b.constrainResize(b.ctx, width, height) }
 	if !b.window.dragging && !b.window.resizing {
+		b.syncUserSize()
+		w, h := shortcutBarWidth(), shortcutBarHeightForRows(b.visibleRowCount())
 		x, y := b.bounds(ctx)
 		b.window.SetAutoPosition(x, y)
 		b.window.SetSize(w, h)
-		b.window.dragBounds = geometry.NewRect(0, 0, float32(shortcutGripWidth), float32(h))
+		b.window.dragBounds = geometry.NewRect(0, 0, float32(scaleInt(shortcutGripWidth, b.barScale())), float32(b.window.height))
 		b.window.keepOnScreen(ctx)
 		if !b.window.IsOpen() {
 			b.window.Open(ctx, b.widgetTree())
@@ -190,7 +295,7 @@ func (b *ShortcutBar) ensureWindow() {
 
 func (b *ShortcutBar) SavedPosition() config.WindowPosition { return b.window.SavedPosition() }
 
-func (b *ShortcutBar) Dragging() bool { return b.window.dragging }
+func (b *ShortcutBar) Dragging() bool { return b.window.dragging || b.press.dragging }
 
 func (b *ShortcutBar) Resizing() bool { return b.window.Resizing() }
 
@@ -207,11 +312,12 @@ func (b *ShortcutBar) ResetOverlay(ctx Context) {
 	b.window.Unpublish(ctx)
 	b.window.Close()
 	b.hideTooltip()
+	b.press = shortcutPress{}
 }
 
 func (b *ShortcutBar) visibleRowCount() int {
 	if b.visibleRows <= 0 {
-		return shortcutMinRows
+		return clampShortcutRows(shortcutMinRows)
 	}
 	return clampShortcutRows(b.visibleRows)
 }
@@ -222,12 +328,15 @@ func (b *ShortcutBar) SetVisibleRows(ctx Context, rows int) {
 	b.setVisibleRows(ctx, rows)
 }
 
+// setVisibleRows adds or removes rows at the current button size: the bar
+// grows or shrinks vertically by whole rows.
 func (b *ShortcutBar) setVisibleRows(ctx Context, rows int) {
 	rows = clampShortcutRows(rows)
 	if rows == b.visibleRowCount() {
 		return
 	}
 	b.visibleRows = rows
+	b.syncUserSize()
 	b.rebuild(ctx)
 }
 
@@ -339,14 +448,14 @@ func (b *ShortcutBar) ClearDepletedItem(ctx Context, index uint16, itemID uint32
 	return true
 }
 
-// ActivateSlot uses a one-based slot from the active row, just like F1-F9.
+// ActivateSlot uses a one-based slot on the F-key row, just like F1-F9.
 // It returns the skill ID (zero for an item) and whether activation succeeded.
 func (b *ShortcutBar) ActivateSlot(ctx Context, actions GameActions, slot int) (uint16, bool) {
 	if slot < 1 || slot > shortcutCols {
 		return 0, false
 	}
 	b.SyncFromSession(ctx)
-	index := b.activeRow*shortcutCols + slot - 1
+	index := slot - 1
 	if !b.activate(ctx, actions, index) {
 		return 0, false
 	}
@@ -386,23 +495,116 @@ func (b *ShortcutBar) activate(ctx Context, actions GameActions, slot int) bool 
 	return true
 }
 
+// pressSlot starts a left press on a slot. It activates on release unless
+// the pointer leaves the slop first, which drags the icon instead.
+func (b *ShortcutBar) pressSlot(slot, x, y int) {
+	b.press = shortcutPress{active: true, slot: slot, x: x, y: y}
+}
+
+func (b *ShortcutBar) updatePress(ctx Context, actions GameActions) bool {
+	if !b.press.active || ctx.Input == nil {
+		return false
+	}
+	mx, my := ctx.Input.MouseX, ctx.Input.MouseY
+	if ctx.Input.MousePressed(input.MouseButtonLeft) {
+		if !b.press.dragging && shortcutDragMoved(mx-b.press.x, my-b.press.y) &&
+			b.press.slot >= 0 && b.press.slot < shortcutTotalSlots && b.slots[b.press.slot].kind != shortcutEmpty {
+			b.press.dragging = true
+			b.hideTooltip()
+		}
+		return b.press.dragging
+	}
+	press := b.press
+	b.press = shortcutPress{}
+	if press.dragging {
+		b.dropDragged(ctx, press.slot, mx, my)
+		return true
+	}
+	b.activate(ctx, actions, press.slot)
+	b.redraw()
+	return true
+}
+
+// dropDragged moves a dragged slot: onto another slot it swaps, anywhere off
+// the bar it clears the slot.
+func (b *ShortcutBar) dropDragged(ctx Context, from, mx, my int) {
+	if from < 0 || from >= shortcutTotalSlots {
+		return
+	}
+	b.ctx = ctx
+	if to, ok := b.slotAt(ctx, mx, my); ok {
+		if to == from {
+			return
+		}
+		b.slots[from], b.slots[to] = b.slots[to], b.slots[from]
+		b.sendSlotChange(ctx, from)
+		b.sendSlotChange(ctx, to)
+	} else if b.window.IsOpen() && pointInRect(mx, my, b.window.x, b.window.y, b.window.width, b.window.height) {
+		// Released on the bar chrome (grip, gaps, row buttons): keep it.
+		return
+	} else {
+		b.slots[from] = shortcutSlotState{}
+		b.sendSlotChange(ctx, from)
+	}
+	b.hideTooltip()
+	b.redraw()
+	b.invalidate(ctx)
+}
+
+// DrawDragGhost draws the icon under the pointer while a slot is dragged.
+func (b *ShortcutBar) DrawDragGhost(screen *render.Frame, ctx Context, assets AssetProvider) {
+	if !b.press.dragging || screen == nil || ctx.Input == nil || assets == nil {
+		return
+	}
+	entry := b.slots[b.press.slot]
+	size := scaleInt(shortcutSlot, b.barScale())
+	x, y := ctx.Input.MouseX-size/2, ctx.Input.MouseY-size/2
+	switch entry.kind {
+	case shortcutItem:
+		item := session.InventoryItem{ItemID: entry.itemID, Index: entry.itemIndex, Identified: entry.identified, Amount: 1}
+		assets.DrawInventoryItemIcon(screen, ctx.Resources, item, x, y)
+	case shortcutSkill:
+		assets.DrawSkillIcon(screen, ctx.Resources, session.Skill{ID: entry.skillID, Level: entry.skillLevel}, x, y, size)
+	}
+}
+
+// openInfo opens the skill description or item details for a filled slot.
+func (b *ShortcutBar) openInfo(slot, mx, my int) {
+	if b.info == nil || slot < 0 || slot >= shortcutTotalSlots {
+		return
+	}
+	entry := b.slots[slot]
+	switch entry.kind {
+	case shortcutItem:
+		item := session.InventoryItem{ItemID: entry.itemID, Index: entry.itemIndex, Identified: entry.identified, Amount: 1}
+		if live, ok := inventoryItemForShortcut(b.ctx.Session, entry.itemIndex, entry.itemID); ok {
+			item = live
+		}
+		b.info.openItem(b.ctx, item, mx, my)
+	case shortcutSkill:
+		skill, ok := skillForShortcut(b.ctx.Session, entry)
+		if !ok {
+			skill = session.Skill{ID: entry.skillID, Level: entry.skillLevel}
+		}
+		var icon image.Image
+		if b.assets != nil {
+			icon = b.assets.SkillIconImage(b.ctx.Resources, skill)
+		}
+		b.info.openSkill(b.ctx, skill, icon, mx, my)
+	}
+}
+
 func (b *ShortcutBar) slotAt(ctx Context, mx, my int) (int, bool) {
 	if b.window.IsOpen() && !b.window.pointInside(ctx, mx, my) {
 		return 0, false
 	}
-	for i := 0; i < b.visibleRowCount()*shortcutCols; i++ {
-		mod := shortcutMaxRows * shortcutCols
-		if mod < 1 {
-			mod = shortcutTotalSlots
-		}
-		slot := (b.activeRow*shortcutCols + i) % mod
-		if slot >= shortcutTotalSlots {
-			continue
-		}
-		x, y := b.slotBounds(ctx, slot)
-		slotSize := scaleInt(shortcutSlot, b.window.elementScale())
-		if pointInRect(mx, my, x, y, slotSize, slotSize) {
-			return slot, true
+	scale := b.barScale()
+	slotW := scaleInt(shortcutSlot, scale)
+	cellH := scaleInt(shortcutCellHeight(), scale)
+	for i := 0; i < b.visibleRowCount()*shortcutCols && i < shortcutTotalSlots; i++ {
+		x, y := b.slotBounds(ctx, i)
+		if pointInRect(mx, my, x, y, slotW, cellH) {
+			return i, true
 		}
 	}
 	return 0, false
@@ -413,47 +615,38 @@ func (b *ShortcutBar) bounds(ctx Context) (int, int) {
 		return b.window.x, b.window.y
 	}
 	width, _ := ctx.ScreenSize()
-	return maxInt(windowScreenMargin, (width-shortcutBarWidth())/2), windowScreenMargin
+	barW, _ := b.barSize()
+	return maxInt(windowScreenMargin, (width-barW)/2), windowScreenMargin
 }
 
 func (b *ShortcutBar) slotBounds(ctx Context, slot int) (int, int) {
 	x, y := b.bounds(ctx)
-	scale := b.window.elementScale()
-	row := (slot/shortcutCols - b.activeRow + shortcutMaxRows) % shortcutMaxRows
-	col := slot % shortcutCols
-	return x + scaleInt(shortcutGripWidth+shortcutPad+col*(shortcutSlot+shortcutGap), scale), y + scaleInt(shortcutPad+row*(shortcutSlot+shortcutRowGap), scale)
+	scale := b.barScale()
+	ox, oy := shortcutSlotOrigin(slot, b.visibleRowCount())
+	return x + scaleInt(ox, scale), y + scaleInt(oy, scale)
 }
 
-func shortcutBarWidth() int {
-	return shortcutGripWidth + shortcutGridWidth() + shortcutControlGap + int(rotheme.IconButtonSize) + shortcutControlPad
-}
-
-func shortcutGridWidth() int {
-	return shortcutCols*shortcutSlot + (shortcutCols-1)*shortcutGap + shortcutPad*2
-}
-
-func shortcutBarHeightForRows(rows int) int {
-	rows = clampShortcutRows(rows)
-	return shortcutPad*2 + rows*shortcutSlot + maxInt(0, rows-1)*shortcutRowGap
-}
-
+// widgetTree lays the rows out top to bottom: the newest added row on top,
+// the F-key row at the bottom with the stacked + and - beside it. The tree
+// is the token size; the frame scales it uniformly after a corner drag.
 func (b *ShortcutBar) widgetTree() widget.Widget {
 	visibleRows := b.visibleRowCount()
 	rows := make([]widget.Widget, 0, visibleRows)
-	for row := 0; row < visibleRows; row++ {
+	for visual := 0; visual < visibleRows; visual++ {
+		row := visibleRows - 1 - visual
 		columns := make([]widget.Widget, 0, shortcutCols)
 		for col := 0; col < shortcutCols; col++ {
-			slot := ((b.activeRow+row)%shortcutMaxRows)*shortcutCols + col
-			columns = append(columns, b.slotColumn(slot))
+			columns = append(columns, b.slotColumn(row*shortcutCols+col))
 		}
 		rows = append(rows, primitives.HBox(columns...).
 			Gap(float32(shortcutGap)).
 			CrossAlign(primitives.CrossAxisStart))
 	}
+	height := shortcutBarHeightForRows(visibleRows)
 	return Win(
 		TitleBar(false),
 		Radius(0),
-		Size(float32(shortcutBarWidth()), float32(shortcutBarHeightForRows(visibleRows))),
+		Size(float32(shortcutBarWidth()), float32(height)),
 		Content(
 			primitives.HBox(
 				primitives.Box(
@@ -462,7 +655,7 @@ func (b *ShortcutBar) widgetTree() widget.Widget {
 					primitives.Expanded(primitives.Box()),
 				).
 					Width(float32(shortcutGripWidth)).
-					Height(float32(shortcutBarHeightForRows(visibleRows))).
+					Height(float32(height)).
 					CrossAlign(primitives.CrossAxisCenter),
 				primitives.Box(rows...).
 					Width(float32(shortcutGridWidth())).
@@ -477,47 +670,59 @@ func (b *ShortcutBar) widgetTree() widget.Widget {
 	)
 }
 
+// rowControls is the vertical + / - pair on the right of the F-key row.
 func (b *ShortcutBar) rowControls(visibleRows int) widget.Widget {
 	return primitives.Box(
 		rotheme.IconButtonDisabled(rotheme.IconButtonPlus, visibleRows >= shortcutMaxRows, func() {
 			b.setVisibleRows(b.ctx, b.visibleRowCount()+1)
 		}),
-		rotheme.IconButtonDisabled(rotheme.IconButtonMinus, visibleRows <= shortcutMinRows, func() {
+		rotheme.IconButtonDisabled(rotheme.IconButtonMinus, visibleRows <= clampShortcutRows(shortcutMinRows), func() {
 			b.setVisibleRows(b.ctx, b.visibleRowCount()-1)
-		}),
-		rotheme.Button(fmt.Sprintf("T%d", b.hotkeyTab), func() {
-			b.hotkeyTab = (b.hotkeyTab + 1) % 4
-			b.hotkeyVersion = -1
-			b.redraw()
 		}),
 	).
 		Width(rotheme.IconButtonSize).
 		Gap(float32(shortcutControlGap)).
-		PaddingTop(float32(shortcutPad))
+		PaddingTop(float32(shortcutControlTop(visibleRows)))
 }
 
 func (b *ShortcutBar) slotColumn(slot int) widget.Widget {
 	return newShortcutSlotButton(b, slot)
 }
 
+// shortcutSlotButton is one slot plus the hotkey strip under it.
 type shortcutSlotButton struct {
 	widget.WidgetBase
 	bar     *ShortcutBar
 	slot    int
 	hovered bool
+	scale   float32
 }
 
 func newShortcutSlotButton(bar *ShortcutBar, slot int) *shortcutSlotButton {
-	w := &shortcutSlotButton{bar: bar, slot: slot}
+	w := &shortcutSlotButton{bar: bar, slot: slot, scale: 1}
 	w.SetVisible(true)
 	w.SetEnabled(true)
 	return w
 }
 
 func (w *shortcutSlotButton) Layout(ctx widget.Context, constraints geometry.Constraints) geometry.Size {
-	size := constraints.Constrain(geometry.Sz(float32(shortcutSlot)*rotheme.ContentScale(), float32(shortcutSlot)*rotheme.ContentScale()))
+	w.scale = rotheme.ContentScale()
+	size := constraints.Constrain(geometry.Sz(shortcutSlotSizeAt(w.scale), shortcutSlotSizeAt(w.scale)+shortcutHintHeightAt(w.scale)))
 	w.SetBounds(geometry.FromPointSize(w.Position(), size))
 	return size
+}
+
+// slotRect is the square slot; the hotkey strip is the rest of the bounds.
+func (w *shortcutSlotButton) slotRect() geometry.Rect {
+	bounds := w.Bounds()
+	side := bounds.Width()
+	if hint := shortcutHintHeightAt(w.scale); bounds.Height()-hint < side {
+		side = bounds.Height() - hint
+	}
+	if side < 0 {
+		side = 0
+	}
+	return geometry.NewRect(bounds.Min.X, bounds.Min.Y, bounds.Width(), side)
 }
 
 func (w *shortcutSlotButton) Draw(ctx widget.Context, canvas widget.Canvas) {
@@ -525,17 +730,26 @@ func (w *shortcutSlotButton) Draw(ctx widget.Context, canvas widget.Canvas) {
 		return
 	}
 	bounds := w.Bounds()
+	slot := w.slotRect()
 	fill := rotheme.Default.Colors.Button
 	if w.hovered {
 		fill = rotheme.Default.Colors.ButtonHover
 	}
-	canvas.DrawRect(bounds, fill)
-	canvas.StrokeRect(bounds, rotheme.Default.Colors.ButtonBorder, 1)
-	w.drawContent(canvas, bounds)
+	canvas.DrawRect(slot, fill)
+	canvas.StrokeRect(slot, rotheme.Default.Colors.ButtonBorder, 1)
+	if !(w.bar.press.dragging && w.bar.press.slot == w.slot) {
+		w.drawContent(canvas, slot)
+	}
+	hint := geometry.NewRect(bounds.Min.X, slot.Max.Y, bounds.Width(), bounds.Max.Y-slot.Max.Y)
+	rotheme.DrawText(canvas, shortcutHintLabel(w.slot), hint, shortcutHintFontPx(), rotheme.Default.Colors.MutedText, false, widget.TextAlignCenter)
 }
 
 func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.Rect) {
 	entry := w.bar.slots[w.slot]
+	padX := bounds.Width() * float32(shortcutIconInset) / float32(shortcutSlot)
+	padY := bounds.Height() * float32(shortcutIconInset) / float32(shortcutSlot)
+	iconRect := geometry.NewRect(bounds.Min.X+padX, bounds.Min.Y+padY, bounds.Width()-padX*2, bounds.Height()-padY*2)
+	labelH := bounds.Height() * float32(shortcutLabelH) / float32(shortcutSlot)
 	switch entry.kind {
 	case shortcutItem:
 		item := session.InventoryItem{ItemID: entry.itemID, Index: entry.itemIndex, Identified: entry.identified, Amount: 1}
@@ -543,15 +757,15 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 			item = live
 		}
 		if icon := w.bar.itemIconImage(w.bar.ctx.Resources, item); icon != nil {
-			padX := bounds.Width() * float32(shortcutIconInset) / float32(shortcutSlot)
-			padY := bounds.Height() * float32(shortcutIconInset) / float32(shortcutSlot)
-			drawFittedImage(canvas, icon, geometry.NewRect(bounds.Min.X+padX, bounds.Min.Y+padY, bounds.Width()-padX*2, bounds.Height()-padY*2))
+			drawFittedImage(canvas, icon, iconRect)
 		}
 		if item.Amount > 1 {
+			inset := bounds.Width() * float32(shortcutAmountInset) / float32(shortcutSlot)
+			bottom := bounds.Height() * float32(shortcutAmountBottom) / float32(shortcutSlot)
 			rotheme.DrawText(
 				canvas,
 				fmt.Sprintf("%d", item.Amount),
-				geometry.NewRect(bounds.Min.X+float32(shortcutAmountInset), bounds.Max.Y-bounds.Height()*float32(shortcutAmountBottom)/float32(shortcutSlot), bounds.Width()-float32(shortcutAmountInset)*2, bounds.Height()*float32(shortcutLabelH)/float32(shortcutSlot)),
+				geometry.NewRect(bounds.Min.X+inset, bounds.Max.Y-bottom, bounds.Width()-inset*2, labelH),
 				rotheme.Default.Typography.TextSize,
 				rotheme.Default.Colors.Text,
 				false,
@@ -565,16 +779,16 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 		}
 		if w.bar.assets != nil {
 			if icon := w.bar.assets.SkillIconImage(w.bar.ctx.Resources, skill); icon != nil {
-				padX := bounds.Width() * float32(shortcutIconInset) / float32(shortcutSlot)
-				padY := bounds.Height() * float32(shortcutIconInset) / float32(shortcutSlot)
-				drawFittedImage(canvas, icon, geometry.NewRect(bounds.Min.X+padX, bounds.Min.Y+padY, bounds.Width()-padX*2, bounds.Height()-padY*2))
+				drawFittedImage(canvas, icon, iconRect)
 			}
 		}
-		if skill.Level > 0 {
+		if skill.Level > 0 && shortcutShowsSkillLevel(shortcutSkillMaxLevel(w.bar.ctx.Resources, skill)) {
+			labelX := bounds.Width() * float32(shortcutSkillLabelX) / float32(shortcutSlot)
+			labelInset := bounds.Width() * float32(shortcutSkillLabelInset) / float32(shortcutSlot)
 			rotheme.DrawText(
 				canvas,
-				fmt.Sprintf("Lv%d", maxInt(1, skill.Level)),
-				geometry.NewRect(bounds.Min.X+float32(shortcutSkillLabelX), bounds.Min.Y, bounds.Width()-float32(shortcutSkillLabelInset), bounds.Height()*float32(shortcutLabelH)/float32(shortcutSlot)),
+				fmt.Sprintf("Lv%d", skill.Level),
+				geometry.NewRect(bounds.Min.X+labelX, bounds.Min.Y, bounds.Width()-labelInset, labelH),
 				rotheme.Default.Typography.TextSize,
 				Color(TitleTextColor),
 				false,
@@ -582,6 +796,24 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 			)
 		}
 	}
+}
+
+// shortcutShowsSkillLevel hides the level on single-level skills.
+func shortcutShowsSkillLevel(maxLevel int) bool { return maxLevel > 1 }
+
+func shortcutSkillMaxLevel(manager *res.Manager, skill session.Skill) int {
+	if maxLevel, ok := db.SkillMaxLevel(skill.ID); ok {
+		return maxLevel
+	}
+	if skill.MaxLevel > 0 {
+		return skill.MaxLevel
+	}
+	if manager != nil {
+		if maxLevel, ok := manager.SkillMaxLevel(int(skill.ID)); ok {
+			return maxLevel
+		}
+	}
+	return 0
 }
 
 func (w *shortcutSlotButton) Event(ctx widget.Context, e event.Event) bool {
@@ -596,7 +828,9 @@ func (w *shortcutSlotButton) Event(ctx widget.Context, e event.Event) bool {
 			w.bar.redraw()
 		}
 		ctx.SetCursor(widget.CursorPointer)
-		w.bar.showTooltip(w.slot)
+		if !w.bar.press.dragging {
+			w.bar.showTooltip(w.slot)
+		}
 		return true
 	case event.MouseLeave:
 		if w.hovered {
@@ -608,14 +842,11 @@ func (w *shortcutSlotButton) Event(ctx widget.Context, e event.Event) bool {
 	case event.MousePress:
 		switch mouse.Button {
 		case event.ButtonLeft:
-			w.bar.activate(w.bar.ctx, w.bar.actions, w.slot)
+			w.bar.pressSlot(w.slot, int(mouse.GlobalPosition.X), int(mouse.GlobalPosition.Y))
 			return true
 		case event.ButtonRight:
-			w.bar.slots[w.slot] = shortcutSlotState{}
-			w.bar.sendSlotChange(w.bar.ctx, w.slot)
 			w.bar.hideTooltip()
-			w.bar.redraw()
-			w.bar.invalidate(w.bar.ctx)
+			w.bar.openInfo(w.slot, int(mouse.GlobalPosition.X), int(mouse.GlobalPosition.Y))
 			return true
 		}
 	}
@@ -632,14 +863,15 @@ func (b *ShortcutBar) showTooltip(slot int) {
 		return
 	}
 	barX, barY := b.bounds(b.ctx)
-	b.tooltip.Show(b.ctx, text, barX+shortcutBarWidth()/2, barY+shortcutBarHeightForRows(b.visibleRowCount())+shortcutTooltipGap, barY-shortcutTooltipGap)
+	barW, barH := b.barSize()
+	b.tooltip.Show(b.ctx, text, barX+barW/2, barY+barH+shortcutTooltipGap, barY-shortcutTooltipGap)
 }
 
 func (b *ShortcutBar) tooltipText(slot int) string {
 	if slot < 0 || slot >= shortcutTotalSlots {
 		return ""
 	}
-	label := shortcutLabelForSlot(slot, b.activeRow, b.ctx.Session != nil && b.ctx.Session.BattleMode)
+	label := shortcutLabelForSlot(slot, b.ctx.Session != nil && b.ctx.Session.BattleMode)
 	entry := b.slots[slot]
 	if entry.kind == shortcutEmpty {
 		return label
@@ -674,15 +906,21 @@ func (b *ShortcutBar) tooltipText(slot int) string {
 	return name
 }
 
-func shortcutLabelForSlot(slot, activeRow int, battle bool) string {
+// shortcutHintLabel is the key printed under a slot.
+func shortcutHintLabel(slot int) string {
+	row, col := slot/shortcutCols, slot%shortcutCols
+	if slot < 0 || row >= len(shortcutRowLabels) || col >= len(shortcutRowLabels[row]) {
+		return ""
+	}
+	return shortcutRowLabels[row][col]
+}
+
+func shortcutLabelForSlot(slot int, battle bool) string {
 	if slot < 0 || slot >= shortcutTotalSlots {
 		return ""
 	}
-	label := ""
-	if slot/shortcutCols == activeRow {
-		label = fmt.Sprintf("F%d", slot%shortcutCols+1)
-	}
-	if battle {
+	label := shortcutHintLabel(slot)
+	if battle && slot < shortcutCols && slot < len(shortcutBattleLabels) {
 		if label != "" {
 			label += " / "
 		}

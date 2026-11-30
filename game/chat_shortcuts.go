@@ -38,6 +38,13 @@ func (m *WorldMode) suppressShortcutText(ctx client.Context, code input.KeyCode)
 	if m.windowShortcutAllowed(ctx, code) {
 		return true
 	}
+	// A shown hotbar row (1-9, Q-O, A-L) owns its keys until chat is focused,
+	// so the press fires the slot instead of starting a chat line.
+	if !m.ui.console.Active() && !plainAltDown(ctx.Input) && !plainCtrlDown(ctx.Input) &&
+		!ctx.Input.Pressed(input.KeyAlt) && !ctx.Input.Pressed(input.KeyCtrl) &&
+		!m.ui.nonConsoleKeyboardInputBlocked(ctx) && m.ui.shortcutBar.RowKeyBound(code) {
+		return true
+	}
 	if code == gpucontext.KeyGrave && plainCtrlDown(ctx.Input) && (m.ui.worldMap.IsOpen() || !m.ui.nonConsoleKeyboardInputBlocked(ctx)) {
 		return true
 	}

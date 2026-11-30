@@ -425,6 +425,9 @@ type Window struct {
 	// the token generation the content was last built with.
 	layoutRebuild func()
 	layoutGen     uint64
+	// resizeConstrain, when set, replaces the free corner-drag clamp; the
+	// hotbar uses it to lock the drag to its grid aspect.
+	resizeConstrain func(width, height int) (int, int)
 }
 
 func (w *Window) EnsureWindow(width, height int) bool {

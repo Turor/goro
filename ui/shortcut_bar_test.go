@@ -220,20 +220,38 @@ func TestShortcutBarClearsCachedSlotsOnCharacterChange(t *testing.T) {
 	}
 }
 
-func TestShortcutBarActivatesSecondRowBattleKey(t *testing.T) {
-	inputState := input.NewState()
-	inputState.SetKeyCode(gpucontext.KeyQ, true)
-	actions := &skillWindowTestRenderer{}
-	bar := &ShortcutBar{}
-	bar.slots[shortcutCols] = shortcutSlotState{kind: shortcutSkill, skillID: 6, skillLevel: 2}
-	ctx := shortcutBarActionContext(inputState)
-	ctx.Session.BattleMode = true
-
-	if !bar.UpdateKeyboardInput(ctx, actions, false) {
-		t.Fatal("second-row shortcut key was not consumed")
+func TestShortcutBarAddedRowKeysFireOnlyWhenShown(t *testing.T) {
+	cases := []struct {
+		key  input.KeyCode
+		row  int
+		slot int
+	}{
+		{gpucontext.Key1, 1, shortcutCols},
+		{gpucontext.Key9, 1, 2*shortcutCols - 1},
+		{gpucontext.KeyQ, 2, 2 * shortcutCols},
+		{gpucontext.KeyO, 2, 3*shortcutCols - 1},
+		{gpucontext.KeyA, 3, 3 * shortcutCols},
+		{gpucontext.KeyL, 3, 4*shortcutCols - 1},
 	}
-	if actions.used.ID != 6 || actions.used.Level != 2 {
-		t.Fatalf("used skill = %+v", actions.used)
+	for _, tc := range cases {
+		for rows := 1; rows <= shortcutMaxRows; rows++ {
+			inputState := input.NewState()
+			inputState.SetKeyCode(tc.key, true)
+			actions := &skillWindowTestRenderer{}
+			bar := &ShortcutBar{visibleRows: rows}
+			bar.slots[tc.slot] = shortcutSlotState{kind: shortcutSkill, skillID: 28, skillLevel: 4}
+			ctx := shortcutBarActionContext(inputState)
+			if bar.RowKeyBound(tc.key) != (rows > tc.row) {
+				t.Fatalf("key %v rows %d bound = %v", tc.key, rows, !(rows > tc.row))
+			}
+			if bar.UpdateKeyboardInput(ctx, actions, true) || actions.used.ID != 0 {
+				t.Fatalf("key %v fired while typing in chat", tc.key)
+			}
+			fired := bar.UpdateKeyboardInput(ctx, actions, false)
+			if fired != (rows > tc.row) || fired && actions.used.ID != 28 {
+				t.Fatalf("key %v rows %d fired=%v used=%+v", tc.key, rows, fired, actions.used)
+			}
+		}
 	}
 }
 
@@ -242,6 +260,7 @@ func TestShortcutBarSkipsKeyActivationWhenKeyboardBlocked(t *testing.T) {
 	inputState.SetKey(input.Key1, true)
 	actions := &shortcutBlockingActions{blocked: true}
 	bar := &ShortcutBar{}
+	bar.visibleRows = 2
 	bar.slots[shortcutCols] = shortcutSlotState{kind: shortcutSkill, skillID: 6, skillLevel: 2}
 
 	if bar.Update(shortcutBarActionContext(inputState), actions) {
@@ -252,60 +271,23 @@ func TestShortcutBarSkipsKeyActivationWhenKeyboardBlocked(t *testing.T) {
 	}
 }
 
-func TestShortcutBarActivatesThirdRowBattleKey(t *testing.T) {
-	inputState := input.NewState()
-	inputState.SetKeyCode(gpucontext.KeyA, true)
-	actions := &skillWindowTestRenderer{}
-	bar := &ShortcutBar{}
-	bar.slots[2*shortcutCols] = shortcutSlotState{kind: shortcutSkill, skillID: 28, skillLevel: 4}
-	ctx := shortcutBarActionContext(inputState)
-	ctx.Session.BattleMode = true
-
-	if !bar.UpdateKeyboardInput(ctx, actions, false) {
-		t.Fatal("third-row shortcut key was not consumed")
-	}
-	if actions.used.ID != 28 || actions.used.Level != 4 {
-		t.Fatalf("used skill = %+v", actions.used)
-	}
-}
-
-func TestShortcutBarF12CyclesActiveRow(t *testing.T) {
-	inputState := input.NewState()
-	inputState.SetKey(input.KeyF12, true)
-	bar := &ShortcutBar{}
-
-	if !bar.UpdateKeyboardInput(shortcutBarActionContext(inputState), nil, false) {
-		t.Fatal("F12 shortcut was not consumed")
-	}
-	if bar.activeRow != 1 || bar.visibleRowCount() != 1 {
-		t.Fatal("F12 should change the selected bar, not expand it")
-	}
-
-	bar.activeRow = shortcutMaxRows - 1
-	if !bar.UpdateKeyboardInput(shortcutBarActionContext(inputState), nil, false) {
-		t.Fatal("F12 wrap shortcut was not consumed")
-	}
-	if bar.activeRow != 0 {
-		t.Fatal("F12 did not wrap to the first bar")
-	}
-}
-
-func TestShortcutLabelsMatchClassicBattleMode(t *testing.T) {
+func TestShortcutLabelsFollowKeyRows(t *testing.T) {
 	tests := map[int]string{
 		0:                  "F1 / Z",
 		shortcutCols - 1:   "F9 / .",
-		shortcutCols:       "Q",
-		2*shortcutCols - 1: "O",
-		2 * shortcutCols:   "A",
-		26:                 "L",
+		shortcutCols:       "1",
+		2*shortcutCols - 1: "9",
+		2 * shortcutCols:   "Q",
+		3 * shortcutCols:   "A",
+		35:                 "L",
 	}
 	for slot, want := range tests {
-		if got := shortcutLabelForSlot(slot, 0, true); got != want {
+		if got := shortcutLabelForSlot(slot, true); got != want {
 			t.Fatalf("slot %d label = %q, want %q", slot, got, want)
 		}
 	}
-	if shortcutLabelForSlot(9, 1, false) != "F1" || shortcutLabelForSlot(0, 1, false) != "" {
-		t.Fatal("normal-mode labels did not follow the selected F-key row")
+	if shortcutLabelForSlot(0, false) != "F1" || shortcutHintLabel(shortcutCols) != "1" || shortcutHintLabel(36) != "" {
+		t.Fatal("normal-mode labels did not follow the key rows")
 	}
 }
 
@@ -422,14 +404,12 @@ func TestShortcutBarDragPreservesPositionAndSlotInteractions(t *testing.T) {
 		t.Fatalf("shortcut position = %d,%d", bar.window.x, bar.window.y)
 	}
 	content := bar.window.content
-	ctx.Input.SetKey(input.KeyF12, true)
-	bar.UpdateKeyboardInput(ctx, actions, false)
+	bar.setVisibleRows(ctx, 2)
 	bar.Update(ctx, actions)
 	if bar.window.content != content || app.cancelToken != nil || !app.WindowDragActive() {
 		t.Fatal("changing shortcut row interrupted the drag")
 	}
 	ctx.Input.EndFrame()
-	ctx.Input.SetKey(input.KeyF12, false)
 	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
 	bar.Update(ctx, actions)
 	ctx.Input.EndFrame()
@@ -456,12 +436,15 @@ func TestShortcutBarDragPreservesPositionAndSlotInteractions(t *testing.T) {
 	ctx.Input.SetMousePosition(sx+10, sy+10)
 	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
 	bar.Update(ctx, actions)
-	if bar.window.dragging || actions.used.ID != skill.ID {
-		t.Fatal("clicking the moved slot dragged the bar or failed to activate the skill")
+	if bar.window.dragging || actions.used.ID != 0 {
+		t.Fatal("pressing the moved slot dragged the bar or fired before release")
 	}
 	ctx.Input.EndFrame()
 	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
 	bar.Update(ctx, actions)
+	if actions.used.ID != skill.ID {
+		t.Fatal("releasing on the moved slot did not activate the skill")
+	}
 	bar.setVisibleRows(ctx, 3)
 	if gotX, gotY := bar.bounds(ctx); gotX != x || gotY != y {
 		t.Fatal("expanding shortcut rows reset the position")

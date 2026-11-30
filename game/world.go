@@ -980,6 +980,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.social.GuildWindow.UpdateDrag(ctx, &m.ui.shortcutBar) {
 		return nil, nil
 	}
+	m.ui.shortcutBar.SetInfoWindows(&m.ui.itemWindows)
 	if m.ui.shortcutBar.Update(ctx, m) {
 		return nil, nil
 	}
@@ -1575,6 +1576,7 @@ func (m *WorldMode) drawUIDragGhosts(screen *render.Frame, ctx client.Context) {
 	m.ui.companions.HomunculusSkill.DrawDragGhost(screen, ctx, m)
 	m.ui.companions.MercenarySkill.DrawDragGhost(screen, ctx, m)
 	m.ui.social.GuildWindow.DrawDragGhost(screen, ctx, m)
+	m.ui.shortcutBar.DrawDragGhost(screen, ctx, m)
 }
 
 func clickedAttackTarget(ctx client.Context, projection scene.Projection, mouseX, mouseY int, now time.Time, deadActors map[uint32]time.Time) (worldstate.Actor, bool) {

@@ -59,7 +59,11 @@ func (w *Window) resizeHit(x, y int) bool {
 }
 
 func (w *Window) resizeTo(ctx client.Context, width, height int) {
-	width, height = w.clampResize(ctx, width, height)
+	if w.resizeConstrain != nil {
+		width, height = w.resizeConstrain(width, height)
+	} else {
+		width, height = w.clampResize(ctx, width, height)
+	}
 	if width == w.width && height == w.height {
 		return
 	}

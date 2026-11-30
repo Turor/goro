@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"slices"
 
 	"github.com/kivutar/goro/db"
@@ -24,6 +25,18 @@ func (w *ItemWindows) openItem(ctx Context, item session.InventoryItem, x, y int
 	}
 	info := &ItemInfoWindow{}
 	info.openItem(ctx, item, x, y)
+	info.placeNew(ctx, info.x, info.y)
+	w.descriptions = append(w.descriptions, info)
+}
+
+// openSkill opens a description window for a skill, such as a hotbar
+// right-click. It reuses the item description layout with the skill icon.
+func (w *ItemWindows) openSkill(ctx Context, skill session.Skill, icon image.Image, x, y int) {
+	if skill.ID == 0 {
+		return
+	}
+	info := &ItemInfoWindow{}
+	info.openSkill(ctx, skill, icon, x, y)
 	info.placeNew(ctx, info.x, info.y)
 	w.descriptions = append(w.descriptions, info)
 }

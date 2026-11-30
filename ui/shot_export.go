@@ -70,3 +70,18 @@ func (t *QuestTracker) ShotSize() (int, int) { return t.width, t.height }
 func LoginWindowOuterSize() (int, int) { return loginWindowSize() }
 
 func (w *LoginWindow) ShotWidget() widget.Widget { return w.widgetTree() }
+
+// ShotWidget is the hotbar's window tree, frame scaling included.
+func (b *ShortcutBar) ShotWidget() widget.Widget { return b.window.content }
+
+// ShotSize is the hotbar window size.
+func (b *ShortcutBar) ShotSize() (int, int) { return b.window.width, b.window.height }
+
+// ShotCornerDrag applies a corner drag of dx,dy through the aspect lock.
+func (b *ShortcutBar) ShotCornerDrag(ctx Context, dx, dy int) {
+	b.window.resizeStartW, b.window.resizeStartH = b.window.width, b.window.height
+	b.window.resizeTo(ctx, b.window.width+dx, b.window.height+dy)
+	b.window.resizeStartW, b.window.resizeStartH = 0, 0
+	b.contentDirty = true
+	b.Publish(ctx, b.actions, b.assets)
+}
