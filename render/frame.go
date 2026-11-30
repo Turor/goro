@@ -36,6 +36,7 @@ type Frame struct {
 	shadowVP      [16]float32
 	hasMapLight   bool
 	enhancedLight bool
+	lightDebug    bool
 }
 
 func NewFrame(width, height int) *Frame {
@@ -82,6 +83,15 @@ func (f *Frame) BeginFrame() {
 	f.shadowVP = [16]float32{}
 	f.hasMapLight = false
 	f.enhancedLight = false
+	f.lightDebug = false
+}
+
+// SetLightDebug turns on the light tile heatmap for this frame.
+func (f *Frame) SetLightDebug(enabled bool) {
+	if f == nil {
+		return
+	}
+	f.lightDebug = enabled
 }
 
 // SetMapLighting publishes the map sun, point lights, and shadow matrix for this frame.

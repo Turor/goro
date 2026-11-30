@@ -405,6 +405,11 @@ func drawTextWithFace(dst *Image, text string, x, y int, face font.Face, c color
 	dst.modified()
 }
 
+// FillRect draws a solid screen-space rectangle.
+func FillRect(dst *Frame, x, y, w, h float64, c color.RGBA) {
+	drawSolidQuad(dst, x, y, w, h, c)
+}
+
 func drawSolidQuad(dst *Frame, x, y, w, h float64, c color.RGBA) {
 	if dst == nil {
 		return

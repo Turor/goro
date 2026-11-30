@@ -71,43 +71,67 @@ struct LightingUniforms {
 	shadow_row2: vec4<f32>,
 	shadow_row3: vec4<f32>,
 	shadow_params: vec4<f32>,
-	lights: array<PointLightGPU, 8>,
-	tile_counts: array<vec4<u32>, 64>,
-	tile_indices: array<vec4<u32>, 512>,
+	debug: vec4<f32>,
+	lights: array<vec4<f32>, 128>,
+	tile_words: array<vec4<u32>, 768>,
 }
 
 @group(0) @binding(5) var<uniform> lighting: LightingUniforms;
 @group(0) @binding(6) var shadow_map: texture_depth_2d;
 
+// Each light is two vec4s: position + range, then color + intensity.
 fn light_at(index: u32) -> PointLightGPU {
-	switch index {
-		case 0u: { return lighting.lights[0]; }
-		case 1u: { return lighting.lights[1]; }
-		case 2u: { return lighting.lights[2]; }
-		case 3u: { return lighting.lights[3]; }
-		case 4u: { return lighting.lights[4]; }
-		case 5u: { return lighting.lights[5]; }
-		case 6u: { return lighting.lights[6]; }
-		default: { return lighting.lights[7]; }
-	}
+	return PointLightGPU(lighting.lights[index * 2u], lighting.lights[index * 2u + 1u]);
 }
 
-fn tile_count_at(tile: u32) -> u32 {
-	let packed = lighting.tile_counts[tile / 4u];
-	let lane = tile % 4u;
+fn tile_word(word: u32) -> u32 {
+	let packed = lighting.tile_words[word / 4u];
+	let lane = word % 4u;
 	if (lane == 0u) { return packed.x; }
 	if (lane == 1u) { return packed.y; }
 	if (lane == 2u) { return packed.z; }
 	return packed.w;
+}
+
+// A tile is three words: the light count, then eight one-byte light indices.
+fn tile_count_at(tile: u32) -> u32 {
+	return tile_word(tile * 3u);
 }
 
 fn tile_index_at(tile: u32, slot: u32) -> u32 {
-	let packed = lighting.tile_indices[tile * 2u + slot / 4u];
-	let lane = slot % 4u;
-	if (lane == 0u) { return packed.x; }
-	if (lane == 1u) { return packed.y; }
-	if (lane == 2u) { return packed.z; }
-	return packed.w;
+	let word = tile_word(tile * 3u + 1u + slot / 4u);
+	return (word >> ((slot % 4u) * 8u)) & 255u;
+}
+
+fn framebuffer_tile(pixel: vec2<f32>) -> u32 {
+	let tiles = max(lighting.screen_tile.zw, vec2<f32>(1.0));
+	let screen = max(lighting.screen_tile.xy, vec2<f32>(1.0));
+	let tx = min(u32(pixel.x / screen.x * tiles.x), u32(tiles.x) - 1u);
+	let ty = min(u32(pixel.y / screen.y * tiles.y), u32(tiles.y) - 1u);
+	return ty * u32(tiles.x) + tx;
+}
+
+// light_debug_tint is the light tile heatmap: blue for one light, red at the
+// per-tile cap, dimmed where a tile has none, with dark tile borders.
+fn light_debug_tint(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+	if (lighting.debug.x == 0.0) {
+		return color;
+	}
+	let tiles = max(lighting.screen_tile.zw, vec2<f32>(1.0));
+	let screen = max(lighting.screen_tile.xy, vec2<f32>(1.0));
+	let count = f32(tile_count_at(framebuffer_tile(pixel)));
+	var tint = color * 0.55;
+	if (count > 0.0) {
+		let heat = clamp((count - 1.0) / max(lighting.debug.y - 1.0, 1.0), 0.0, 1.0);
+		let hue = mix(vec3<f32>(0.1, 0.4, 1.0), vec3<f32>(1.0, 0.15, 0.05), heat);
+		tint = mix(color, hue, 0.5);
+	}
+	let cell = fract(pixel / screen * tiles);
+	let edge = min(min(cell.x, cell.y), min(1.0 - cell.x, 1.0 - cell.y));
+	if (edge * min(screen.x / tiles.x, screen.y / tiles.y) < 1.0) {
+		tint = tint * 0.5;
+	}
+	return tint;
 }
 
 fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -131,11 +155,8 @@ fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> 
 }
 
 fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
-	let tiles = max(lighting.screen_tile.zw, vec2<f32>(1.0));
-	let screen = max(lighting.screen_tile.xy, vec2<f32>(1.0));
-	let tx = min(u32(pixel.x / screen.x * tiles.x), u32(tiles.x) - 1u);
-	let ty = min(u32(pixel.y / screen.y * tiles.y), u32(tiles.y) - 1u);
-	let tile = ty * u32(tiles.x) + tx;
+	// framebuffer_tile reads pixel.y / screen.y * tiles.y from the top row.
+	let tile = framebuffer_tile(pixel);
 	let count = min(tile_count_at(tile), 8u);
 	var sum = vec3<f32>(0.0);
 	for (var slot = 0u; slot < 8u; slot++) {
@@ -143,7 +164,7 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 			break;
 		}
 		let index = tile_index_at(tile, slot);
-		if (index < 8u) {
+		if (index < 64u) {
 			sum = sum + point_term(light_at(index), world_pos, normal);
 		}
 	}
@@ -275,6 +296,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 		lit = color.rgb * lightmap.a + clamp(lightmap.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 	}
 	color = vec4<f32>(lit, color.a);
+	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {
 		discard;
 	}
@@ -370,6 +392,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 	if (lighting.sun_dir.w != 0.0) {
 		color = vec4<f32>(enhanced_light(color.rgb, input.normal, input.world_pos, input.clip.xy, false), color.a);
 	}
+	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {
 		discard;
 	}
@@ -458,6 +481,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 	if (lighting.sun_dir.w != 0.0) {
 		color = vec4<f32>(enhanced_light(color.rgb, input.normal, input.world_pos, input.clip.xy, false), color.a);
 	}
+	color = vec4<f32>(light_debug_tint(color.rgb, input.clip.xy), color.a);
 	if (color[3] < 0.01) {
 		discard;
 	}

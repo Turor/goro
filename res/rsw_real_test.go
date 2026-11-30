@@ -78,3 +78,32 @@ func TestByalanDungeonRSWEffectsRealWhenConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestRSWLightColorsAreFileFloatsWhenConfigured(t *testing.T) {
+	grf, name := realDataArchiveFile(t, "pay_dun00.rsw")
+	data, err := grf.ReadFile(name)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	rsw, err := ParseRSW(data)
+	if err != nil {
+		t.Fatalf("parse %s: %v", name, err)
+	}
+	if len(rsw.Lights) == 0 {
+		t.Fatalf("%s has no light objects", name)
+	}
+	soft := 0
+	for _, light := range rsw.Lights {
+		for _, c := range light.ColorF {
+			if c > 0 && c < 1 {
+				soft++
+				break
+			}
+		}
+	}
+	// Reading the floats as int32 made every channel 0 or 255.
+	if soft == 0 {
+		t.Fatalf("all %d light colors are 0 or 1 per channel; colors are not read as floats", len(rsw.Lights))
+	}
+	t.Logf("%s: %d lights, %d with partial channels, first %+v", name, len(rsw.Lights), soft, rsw.Lights[0].ColorF)
+}

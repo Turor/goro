@@ -9,6 +9,12 @@ import (
 )
 
 type System struct {
+	lightStats       LightStats
+	pointLights      []render.PointLight
+	pointLightsRSW   *res.RSW
+	pointLightsGND   *res.GND
+	lightDebugLines  []string
+	lightDebugAt     time.Time
 	WhitePixel       *render.Image
 	tileCursor       *render.Image
 	Textures         map[string]*render.Image

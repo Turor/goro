@@ -75,8 +75,12 @@ type RSWModel struct {
 type RSWObjectLight struct {
 	Name     string
 	Position RSWVector3
-	Color    color.RGBA
-	Range    float32
+	// Color is ColorF rounded to bytes.
+	Color color.RGBA
+	// ColorF is the light color as stored in the file: three 0-1 floats.
+	ColorF [3]float32
+	// Range is in RO world units, unlike Position, which the reader divides by 5.
+	Range float32
 }
 
 type RSWSound struct {
@@ -244,10 +248,13 @@ func readRSWObjectLight(reader *rswReader) RSWObjectLight {
 		Name:     fixedBinaryString(reader.bytes(80)),
 		Position: reader.scaledPosition3(5),
 	}
+	for i := range light.ColorF {
+		light.ColorF[i] = clampUnitFloat(reader.f32())
+	}
 	light.Color = color.RGBA{
-		R: clampByte(reader.i32()),
-		G: clampByte(reader.i32()),
-		B: clampByte(reader.i32()),
+		R: unitFloatByte(light.ColorF[0]),
+		G: unitFloatByte(light.ColorF[1]),
+		B: unitFloatByte(light.ColorF[2]),
 		A: 255,
 	}
 	light.Range = reader.f32()
@@ -281,6 +288,21 @@ func readRSWEffect(reader *rswReader) RSWEffect {
 		effect.Param[i] = reader.f32()
 	}
 	return effect
+}
+
+// clampUnitFloat clamps a file color channel to 0-1. NaN becomes 0.
+func clampUnitFloat(value float32) float32 {
+	if !(value > 0) {
+		return 0
+	}
+	if value > 1 {
+		return 1
+	}
+	return value
+}
+
+func unitFloatByte(value float32) uint8 {
+	return uint8(clampUnitFloat(value)*255 + 0.5)
 }
 
 func clampByte(value int32) uint8 {

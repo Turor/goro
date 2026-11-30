@@ -1,0 +1,46 @@
+package maps
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/kivutar/goro/render"
+	"github.com/kivutar/goro/res"
+)
+
+func TestMapPointLightsUseFileColorAndSceneRange(t *testing.T) {
+	gnd := &res.GND{Width: 100, Height: 80}
+	rsw := &res.RSW{Lights: []res.RSWObjectLight{{
+		Position: res.RSWVector3{X: 3, Y: -4, Z: 5},
+		ColorF:   [3]float32{0.7, 0.7, 0.5},
+		Range:    100,
+	}}}
+	m := &System{}
+	lights := m.mapPointLights(gnd, rsw)
+	if len(lights) != 1 {
+		t.Fatalf("got %d lights", len(lights))
+	}
+	l := lights[0]
+	if l.Position != [3]float32{103, -4, 85} {
+		t.Fatalf("position %v", l.Position)
+	}
+	if l.Color != [3]float32{0.7, 0.7, 0.5} {
+		t.Fatalf("color %v is not the file color", l.Color)
+	}
+	if l.Range != 20 {
+		t.Fatalf("range %v, want 100 RO units / 5", l.Range)
+	}
+	if again := m.mapPointLights(gnd, rsw); &again[0] != &lights[0] {
+		t.Fatal("map lights were rebuilt for the same map")
+	}
+	if m.mapPointLights(nil, rsw) != nil {
+		t.Fatal("lights without a ground")
+	}
+}
+
+func TestLightDebugTextNamesModeAndCounts(t *testing.T) {
+	lines := lightDebugText(LightStats{MapLights: 67, Shaded: 9}, render.LightingStats{Enhanced: true, TilesX: 20, TilesY: 12, TilePixels: 64, BusiestTile: 3})
+	if len(lines) != 3 || !strings.Contains(lines[0], "enhanced: map lights 67") || !strings.Contains(lines[1], "tiles 20x12 @ 64px, busiest tile 3/8") {
+		t.Fatalf("debug text %q", lines)
+	}
+}

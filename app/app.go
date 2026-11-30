@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -131,6 +132,7 @@ func NewWithResources(cfg config.Config, resource *res.Manager) *Game {
 	g.session.LessEffects = cfg.Gameplay.LessEffects
 	g.session.NoEffects = cfg.Gameplay.NoEffects
 	g.session.FogEnabled = cfg.Fog.Enabled
+	g.session.LightDebug = os.Getenv("GORO_LIGHT_DEBUG") == "1"
 	g.session.SimpleAura = cfg.Gameplay.SimpleAura
 	g.session.SnapTargets = cfg.Gameplay.SnapTargets
 	g.session.SnapItems = cfg.Gameplay.SnapItems
