@@ -51,7 +51,7 @@ func (m *WorldMode) SkillIconImage(manager *res.Manager, skill session.Skill) im
 	if img := m.imageCache[key]; img != nil {
 		return img
 	}
-	img, _, err := res.LoadTextureWithin(manager, res.SkillIconTextureCandidates(resourceName, int(skill.ID)), scene.FrameRemoteBudget)
+	img, _, err := res.LoadTextureExactWithin(manager, res.SkillIconTextureCandidates(resourceName, int(skill.ID)), scene.FrameRemoteBudget)
 	if errors.Is(err, res.ErrRemotePending) {
 		return nil
 	}
@@ -154,7 +154,7 @@ func (m *WorldMode) CardIllustrationTexture(manager *res.Manager, itemID uint32,
 	if _, miss := m.mapScene.TextureMiss[sourceKey]; miss {
 		return nil, true
 	}
-	source := m.loadSceneTextureWithin(sourceKey, manager, res.CardIllustrationTextureCandidates(resource), false)
+	source := m.loadSceneTextureWithin(sourceKey, manager, res.CardIllustrationTextureCandidates(resource), false, true)
 	if source == nil {
 		return nil, false
 	}

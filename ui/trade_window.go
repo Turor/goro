@@ -355,7 +355,7 @@ func tradeItemIconImage(manager *res.Manager, item session.InventoryItem) image.
 	if !ok {
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		return nil
 	}

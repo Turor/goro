@@ -598,7 +598,7 @@ func (m *WorldMode) itemIconTexture(manager *res.Manager, itemID uint32, identif
 		return nil
 	}
 	key := fmt.Sprintf("__item_icon_%t_%s_%t", identified, resourceName, manager.IconUpscaling())
-	return m.loadSceneTextureWithin(key, manager, res.ItemIconTextureCandidates(resourceName), true)
+	return m.loadSceneTextureWithin(key, manager, res.ItemIconTextureCandidates(resourceName), true, true)
 }
 
 func (m *WorldMode) itemCollectionTexture(manager *res.Manager, itemID uint32, identified bool) *render.Image {
@@ -610,7 +610,7 @@ func (m *WorldMode) itemCollectionTexture(manager *res.Manager, itemID uint32, i
 		return nil
 	}
 	key := fmt.Sprintf("__item_collection_%t_%s", identified, resourceName)
-	return m.loadSceneTextureWithin(key, manager, res.ItemCollectionTextureCandidates(resourceName), false)
+	return m.loadSceneTextureWithin(key, manager, res.ItemCollectionTextureCandidates(resourceName), false, false)
 }
 
 func (m *WorldMode) drawSkillIcon(screen *render.Frame, manager *res.Manager, skill session.Skill, x, y, size int) {
@@ -642,10 +642,10 @@ func (m *WorldMode) skillIconTexture(manager *res.Manager, skill session.Skill) 
 		resourceName = strings.ToUpper(strings.ReplaceAll(skills.SkillLabel(skill), " ", "_"))
 	}
 	key := fmt.Sprintf("__skill_icon_%d_%s_%t", skill.ID, resourceName, manager.IconUpscaling())
-	return m.loadSceneTextureWithin(key, manager, res.SkillIconTextureCandidates(resourceName, int(skill.ID)), true)
+	return m.loadSceneTextureWithin(key, manager, res.SkillIconTextureCandidates(resourceName, int(skill.ID)), true, true)
 }
 
-func (m *WorldMode) loadSceneTextureWithin(key string, manager *res.Manager, candidates []string, upscaleIcon bool) *render.Image {
+func (m *WorldMode) loadSceneTextureWithin(key string, manager *res.Manager, candidates []string, upscaleIcon bool, exact bool) *render.Image {
 	if m.mapScene.Textures == nil {
 		m.mapScene.Textures = make(map[string]*render.Image)
 	}
@@ -655,7 +655,13 @@ func (m *WorldMode) loadSceneTextureWithin(key string, manager *res.Manager, can
 	if texture, ok := m.mapScene.Textures[key]; ok {
 		return texture
 	}
-	img, _, err := res.LoadTextureWithin(manager, candidates, scene.FrameRemoteBudget)
+	var err error
+	var img image.Image
+	if exact {
+		img, _, err = res.LoadTextureExactWithin(manager, candidates, scene.FrameRemoteBudget)
+	} else {
+		img, _, err = res.LoadTextureWithin(manager, candidates, scene.FrameRemoteBudget)
+	}
 	if errors.Is(err, res.ErrRemotePending) {
 		return nil
 	}

@@ -963,7 +963,7 @@ func (b *ShortcutBar) itemIconImage(manager *res.Manager, item session.Inventory
 		b.markIconMiss(key)
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		b.markIconMiss(key)
 		return nil

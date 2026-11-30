@@ -24,7 +24,7 @@ func cachedIdentifiedItemIcon(manager *res.Manager, itemID uint32, icons *map[id
 		markIdentifiedItemIconMiss(key, misses)
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		markIdentifiedItemIconMiss(key, misses)
 		return nil

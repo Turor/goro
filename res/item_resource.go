@@ -218,12 +218,29 @@ func (m *Manager) ItemCardPostfix(itemID int) bool {
 	return ok && metadata.CardPostfix
 }
 
+// StartItemMetadataLoad begins the first item-table and itemInfo parse in the
+// background so opening a bag does not hitch the game thread. Lookups still
+// wait if they arrive before the parse finishes.
+func (m *Manager) StartItemMetadataLoad() {
+	if m == nil {
+		return
+	}
+	go m.loadItemMetadata()
+}
+
 func (m *Manager) loadItemMetadata() {
+	if m == nil {
+		return
+	}
+	m.itemMetadataMu.Lock()
+	defer m.itemMetadataMu.Unlock()
 	if m.itemMetadataLoaded {
 		return
 	}
-	m.itemMetadataLoaded = true
-	m.itemMetadata = make(map[int]ItemMetadata)
+	built := make(map[int]ItemMetadata)
+	// Temporarily point itemMetadata at the local map so the existing table
+	// readers can fill it. Nothing is published until the end of this call.
+	m.itemMetadata = built
 	for id, item := range db.ItemTable {
 		metadata := m.itemMetadata[id]
 		metadata.ClassNum = item.ClassNum
@@ -301,6 +318,7 @@ func (m *Manager) loadItemMetadata() {
 		}
 	}
 	m.loadItemInfoLuaMetadata()
+	m.itemMetadataLoaded = true
 }
 
 func (m *Manager) loadItemInfoLuaMetadata() {

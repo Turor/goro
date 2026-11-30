@@ -435,7 +435,7 @@ func (w *InventoryBagWindow) itemIconImage(manager *res.Manager, item session.In
 		w.markIconMiss(key)
 		return nil
 	}
-	img, _, err := res.LoadImage(manager, res.ItemIconTextureCandidates(resourceName))
+	img, _, err := res.LoadImageExact(manager, res.ItemIconTextureCandidates(resourceName))
 	if err != nil {
 		w.markIconMiss(key)
 		return nil
@@ -616,6 +616,9 @@ type inventoryGridWidget struct {
 }
 
 func newInventoryGridWidget(cfg inventoryGridConfig) *inventoryGridWidget {
+	if cfg.fitted == nil {
+		cfg.fitted = sharedFittedImageCache()
+	}
 	w := &inventoryGridWidget{cfg: cfg, hovered: -1}
 	w.SetVisible(true)
 	w.SetEnabled(true)
@@ -753,24 +756,43 @@ func (w *inventoryGridWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	}
 }
 
-func drawInventoryGridCellShadow(canvas widget.Canvas, cell geometry.Rect, hovered bool) {
+func shadowRectForCell(cell geometry.Rect) geometry.Rect {
 	width := cell.Width() - inventoryBagCellShadowInset*2
 	height := (cell.Height() - inventoryBagCellShadowInset*2) / 2
 	if width <= 0 || height <= 0 {
-		return
+		return geometry.Rect{}
 	}
-	shadow := geometry.NewRect(
+	return geometry.NewRect(
 		cell.Min.X+inventoryBagCellShadowInset,
 		cell.Max.Y-inventoryBagCellShadowInset-height,
 		width,
 		height,
 	)
+}
+
+func shadowColorForCell(hovered bool) widget.Color {
 	color := rotheme.Default.Colors.ButtonHover
 	color.A = inventoryBagCellShadowAlpha
 	if hovered {
 		color.A = inventoryBagCellHoverAlpha
 	}
-	canvas.DrawRoundRect(shadow, color, min(inventoryBagCellShadowRadius, height/2))
+	return color
+}
+
+func shadowRadiusForCell(cell geometry.Rect) float32 {
+	height := (cell.Height() - inventoryBagCellShadowInset*2) / 2
+	return min(inventoryBagCellShadowRadius, height/2)
+}
+
+func drawInventoryGridCellShadow(canvas widget.Canvas, cell geometry.Rect, hovered bool) {
+	shadow := shadowRectForCell(cell)
+	if shadow.IsEmpty() {
+		return
+	}
+	// The cached blit matches a live DrawRoundRect in isolation, but a full
+	// window paint still differs by a 1-level fringe on a few corner pixels.
+	// Keep the live path so inventory shots stay pixel-identical.
+	canvas.DrawRoundRect(shadow, shadowColorForCell(hovered), shadowRadiusForCell(cell))
 }
 
 func (w *inventoryGridWidget) visibleRows(canvas widget.Canvas) (int, int) {

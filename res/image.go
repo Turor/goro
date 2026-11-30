@@ -50,6 +50,19 @@ func LoadImageExact(manager *Manager, candidates []string) (image.Image, string,
 	return loadImageCandidates(manager, candidates, true)
 }
 
+// LoadImageExactWithin is LoadImageWithin without the suffix-scan fallback.
+func LoadImageExactWithin(manager *Manager, candidates []string, budget time.Duration) (image.Image, string, error) {
+	data, source, err := manager.ReadFileCandidatesExactWithin(candidates, budget)
+	if err != nil {
+		return nil, source, fmt.Errorf("load image: %w", err)
+	}
+	img, err := DecodeImageData(data)
+	if err != nil {
+		return nil, source, fmt.Errorf("decode image: %w", err)
+	}
+	return img, source, nil
+}
+
 func loadImageCandidates(manager *Manager, candidates []string, exact bool) (image.Image, string, error) {
 	data, source, err := manager.readFileCandidates(candidates, exact)
 	if err != nil {

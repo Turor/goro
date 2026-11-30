@@ -291,6 +291,9 @@ func (m *WorldMode) Name() string {
 }
 
 func (m *WorldMode) Enter(ctx client.Context) Mode {
+	if ctx.Resources != nil {
+		ctx.Resources.StartItemMetadataLoad()
+	}
 	if ctx.Session != nil {
 		ctx.Session.SuperNovicePrayer = session.SuperNovicePrayer{}
 	}

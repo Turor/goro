@@ -83,6 +83,12 @@ func LoadTextureWithin(manager *Manager, candidates []string, budget time.Durati
 	return textureFromLoad(img, source, err, candidates)
 }
 
+// LoadTextureExactWithin is LoadImageExactWithin with the missing-texture fallback.
+func LoadTextureExactWithin(manager *Manager, candidates []string, budget time.Duration) (image.Image, string, error) {
+	img, source, err := LoadImageExactWithin(manager, candidates, budget)
+	return textureFromLoad(img, source, err, candidates)
+}
+
 func textureFromLoad(img image.Image, source string, err error, candidates []string) (image.Image, string, error) {
 	if err == nil {
 		return img, source, nil
