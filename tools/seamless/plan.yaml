@@ -148,12 +148,14 @@ entries:
   - id: P25
     request: "Adding Prontera guild castles means connecting fields for prontera 00 and 04, 05 and mjolnir 09, prontera field 02 and 06, and geffen field 13 and geffen field 09"
     type: new_maps
-    maps: [prt_fild12, prt_fild13, prt_fild14, gef_fild15, prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02, gef_fild09, gef_fild13]
+    maps: [prt_fild12, prt_fild13, prt_fild14, gef_fild13_east, prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02, gef_fild09, gef_fild13]
     connectors:
       - {name: prt_fild12, near: prt_fild04, far: prt_fild00, side: N, style: "Prontera meadow (prt_fild00/04 grass), the west road carried north with a gentle rise"}
       - {name: prt_fild13, near: prt_fild05, far: mjolnir_09, side: N, style: "foothills: Prontera grass blending into Mjolnir rock, switchback road up to mjolnir_09"}
       - {name: prt_fild14, near: prt_fild06, far: prt_fild02, side: N, style: "Prontera plains with the north-east road and a stream, guild-field approach toward prt_gld"}
-      - {name: gef_fild15, near: gef_fild09, far: gef_fild13, side: W, style: "Geffen woodland hills (gef_fild09 forest) opening onto the Britoniah guild road"}
+      # t403u: gef_fild13 grows east over the gap instead of a new field (no coordinate shift: new columns
+      # are appended on the east edge). Fallback: drop `extend` and name it gef_fild15 (a 44x89 field).
+      - {name: gef_fild13_east, near: gef_fild09, far: gef_fild13, side: W, extend: far, style: "gef_fild13 (Britoniah) meadow carried east, the guild road meeting the gef_fild09 forest edge"}
     search: {dx: [-300, 20], dy: [0, 420], step: 20}
     align: {a: prontera, b: prt_gld, offset: {x: -3, y: 332}, weight: 0, why: "the real entrance: Prontera north gate 156,360 -> prt_castle -> prt_gld 159,28"}
     seam_overlap: 10
@@ -196,6 +198,33 @@ entries:
     maps: [spl_fild02, mid_camp]
     offset_from_warp: true
     notes: man_fild01 -> mid_camp is a second one-way entrance; the report shows how far it lands from this placement
+  - id: P31
+    request: "The El Dicastes hubs (Dimensional Gap dali, dali02) become walkable world tiles"
+    type: reclassify
+    maps: [dali, dali02]
+    notes: >-
+      dali is the Dimensional Gap with four transport devices (dg001 mid_camp 210,289; dg002 moc_fild22b 227,200;
+      dg003 bif_fild01 318,155; dg004 dic_fild02 237,32), all one-way warps answered by NPC devices on the fields.
+      dali02 is the inner gap (instances return there) with one exit to dali 64,125.
+      Joining dali walkably to moc_fild22 as well (tried as a S-side link with search) drops the Splendide and
+      El Dicastes groups onto the Morroc fields (+297k doubly claimed cells), so the Midgard side stays the
+      dg002 device portal: dali is the walkable hub of the New World sheet (P33-P35), reached from moc_fild22
+      through the rift as today.
+  - id: P33
+    request: "The Dimensional Gap (dali) on mid_camp's east side (dg001 mid_camp 210,289; spl_fild02 holds mid_camp's west)"
+    type: link
+    maps: [mid_camp, dali]
+    place: {side: E, overlap: 10, shift: 0}
+  - id: P34
+    request: "The El Dicastes side (dic_fild02, with dic_fild01 and El Dicastes north of it) on the gap's east, by dg004"
+    type: link
+    maps: [dali, dic_fild02]
+    place: {side: E, overlap: 10, shift: 0}
+  - id: P35
+    request: "The inner gap dali02 south of dali (its exit lands on dali 64,125)"
+    type: link
+    maps: [dali, dali02]
+    place: {side: S, overlap: 10, shift: 0}
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
@@ -212,4 +241,5 @@ focus:
   - {name: woe-fields, title: "War of Emperium fields: prt_gld, pay_gld, alde_gld, sch_gld, aru_gld", maps: [prt_gld, prt_fild01, pay_gld, payon, moc_fild02, alde_gld, aldebaran, sch_gld, yuno, aru_gld, ve_fild02], margin: 60}
   - {name: prt-connectors, title: "Connector fields prt_fild12/13/14, gef_fild15 make room for prt_gld (P25)", maps: [prt_fild12, prt_fild13, prt_fild14, gef_fild15, prt_fild00, prt_fild04, prt_fild05, mjolnir_09, prt_fild02, prt_fild06, gef_fild09, gef_fild13, prt_gld, prt_fild01, prontera], margin: 60}
   - {name: rift, title: "Dimensional rift: moc_fild20/21/22 (P01b P26 P27)", maps: [morocc, moc_fild20, moc_fild21, moc_fild22, moc_fild11], margin: 60}
+  - {name: dimensional-gap, title: "Dimensional Gap dali/dali02 as the walkable hub joining mid_camp (Splendide) and El Dicastes (P31, P33-P35)", maps: [dali, dali02, mid_camp, dic_fild02, dicastes01, spl_fild02], margin: 60}
   - {name: new-world, title: "Rift side: Splendide, Manuk, mid_camp, Mora, El Dicastes (P28-P30)", maps: [mid_camp, spl_fild02, man_fild01, splendide, manuk, mora, bif_fild02, dicastes01, dic_fild01], margin: 60}

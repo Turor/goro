@@ -69,7 +69,7 @@ the maps (real map names). Types:
 | `reclassify` | reports the class and placement of the listed maps |
 | `height_offset` | how far a set of maps (globs allowed, e.g. `"yuno_fild*"`) sits above the outside maps it meets: solved z per map, the *world drop* to the outside maps' median level, the *terrain drop* (edit to the stored heights, no runtime offsets) per map and for the whole set, and every seam's step before and after |
 | `new_map` | a new field `maps[0]` between `maps[1]` and `maps[2]` (on `side` of `maps[1]`), replacing the link entry `replaces` (its `offset`): `search` adds 0..`dy` cells of spacing and +-`dx` sideways, keeping the spacing whose groups claim the fewest walkable cells twice; the field is as wide as the shared span, as deep as the gap plus `seam_overlap` rows into each neighbour, all walkable, with a linear height ramp between the two edges. The report compares the plan with the replaced link against the plan with the new field. |
-| `new_maps` | several connector fields placed together (`connectors`: name, near map, far map, side of the near map, terrain `style`). Their near/far pairs leave the seam solve; when that splits the world in two, the far side moves as one block by the `search` shift with the fewest walkable cells claimed twice (between the two sides, plus other maps under the new fields; ties go to the smaller shift). Each field fills the gap between its pair (at least 20 cells, `seam_overlap` rows into each neighbour) with a height ramp between the two edges on the height baseline. `align: {a, b, offset, weight, why}` adds `weight` x cells of distance from `b` sitting at `offset` in `a`'s frame to the score (weight 0 only reports the distance). |
+| `new_maps` | several connector fields placed together (`connectors`: name, near map, far map, side of the near map, terrain `style`). Their near/far pairs leave the seam solve; when that splits the world in two, the far side moves as one block by the `search` shift with the fewest walkable cells claimed twice (between the two sides, plus other maps under the new fields; ties go to the smaller shift). Each field fills the gap between its pair (at least 20 cells, `seam_overlap` rows into each neighbour) with a height ramp between the two edges on the height baseline. `align: {a, b, offset, weight, why}` adds `weight` x cells of distance from `b` sitting at `offset` in `a`'s frame to the score (weight 0 only reports the distance). A connector with `extend: near` or `extend: far` folds its strip into that map instead of adding a field: the report gives the map's new size, the edge that grows, the shift every existing coordinate (warps, NPCs, spawns) needs when it grows west or south, how many edge rows are walkable there, and whether it stays within 512x512 cells. |
 
 `plan` writes `plan-report.md`/`.json` (per entry: offset source, anchors,
 gap, regions in local cells, estimate; before/after metrics; loops the links
@@ -114,7 +114,18 @@ one self-contained binary with the data) or the `Web` preset
 (`godot --headless --path viewer --export-release Web build-web/index.html`).
 The web build does not pack `data/`: copy the exported `data/` folder next to
 `index.html`; the viewer streams `data/index.json` and then each map's `.swm`
-nearest first (4 requests at a time). The native build streams from the pack.
+nearest first (4 requests at a time). The native build streams from the pack. GPU budget: the web build keeps at
+most 40 maps built, the nearest to the point the camera looks at (`?maps=N`
+in the URL changes it); farther maps are freed with their meshes and
+textures and come back when the camera returns. Ground textures are decoded
+at 1 px per cell (F: the exported resolution), the grid texture only while
+the grid is shown, and materials are shared. When the browser drops the
+WebGL context anyway, the page reloads itself with half the budget and says
+so in the status line. `viewer/version-web.sh build-web` renames the exported
+`index.*` files to a build stamp (`sv-<yyyymmddhhmm>.*`) so a browser that
+cached an older build cannot mix it with the new one; serve the folder with
+`Cache-Control: no-cache` so `index.html` and `data/` revalidate.
+
 Heights: `plan -heights mean` (default; or `median`, `solved`) sets the
 baseline. With mean/median every map's walkable GAT heights are moved by one
 constant so they centre on world zero; that value is the map's render plane

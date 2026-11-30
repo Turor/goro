@@ -14,6 +14,9 @@ type Connector struct {
 	Far   string `yaml:"far"`
 	Side  string `yaml:"side"`
 	Style string `yaml:"style,omitempty"` // terrain suggestion (report only)
+	// Extend grows Near or Far ("near"/"far") over the gap instead of adding
+	// a new field: the strip is reported as that map's new columns/rows.
+	Extend string `yaml:"extend,omitempty"`
 }
 
 // connSide is how a new map's ramp is built once the heights are known.
@@ -60,6 +63,9 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 		sd := Side(strings.ToUpper(c.Side))
 		if sd != North && sd != South && sd != East && sd != West {
 			return fail("%s: side must be N, S, E or W", c.Name)
+		}
+		if x := strings.ToLower(c.Extend); x != "" && x != "near" && x != "far" {
+			return fail("%s: extend must be near or far", c.Name)
 		}
 		if i == 0 {
 			nearComp, farComp = base.Component[c.Near], base.Component[c.Far]
@@ -156,12 +162,19 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 		if sd == East || sd == West {
 			length = w
 		}
-		r.NewMaps = append(r.NewMaps, NewMapResult{Name: c.Name, W: w, H: h, Origin: org, Shift: off, Overlap: best.group, Before: beforeOv,
+		nr := NewMapResult{Name: c.Name, W: w, H: h, Origin: org, Shift: off, Overlap: best.group, Before: beforeOv,
 			SelfCells: best.own[i], RampFrom: round2(from), RampTo: round2(to), Near: c.Near, Far: c.Far, Side: string(sd), Style: c.Style,
-			Grade: round2(math.Abs(to-from) / float64(max(1, length)))})
-		r.Anchors = map[string]Pt{}
+			Grade: round2(math.Abs(to-from) / float64(max(1, length)))}
 		r.EstCells += w * h
-		parts = append(parts, fmt.Sprintf("%s %dx%d %s of %s toward %s", c.Name, w, h, sd, c.Near, c.Far))
+		if x := strings.ToLower(c.Extend); x != "" {
+			ext := extensionOf(base, c, sd, x, rect, off, ov)
+			nr.Extension = &ext
+			parts = append(parts, fmt.Sprintf("%s grows %s by %d cells (%dx%d -> %dx%d, existing coordinates shift %+d,%+d; %d of its %d edge rows there are walkable)",
+				ext.Map, ext.Side, ext.Grow, ext.OldW, ext.OldH, ext.NewW, ext.NewH, ext.CoordShift.X, ext.CoordShift.Y, ext.EdgeWalkRows, ext.Rows))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s %dx%d %s of %s toward %s", c.Name, w, h, sd, c.Near, c.Far))
+		}
+		r.NewMaps = append(r.NewMaps, nr)
 	}
 	r.Anchors = map[string]Pt{}
 	for _, nm := range nms {
@@ -181,4 +194,74 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 	r.Detail = fmt.Sprintf("%d connector fields (%s); the %s side moves as one block by %+d,%+d cells; doubly claimed walkable cells between the two sides %d -> %d, other maps under the new fields %d",
 		len(cs), strings.Join(parts, "; "), c0.Far, best.T.X, best.T.Y, beforeOv, best.group, under)
 	return r, nms, links, sides
+}
+
+// Extension describes a connector strip folded into an existing map.
+type Extension struct {
+	Map          string `json:"map"`
+	Side         string `json:"side"`       // the edge that grows
+	Grow         int    `json:"grow_cells"` // new columns/rows outside the old map
+	OldW         int    `json:"old_w"`
+	OldH         int    `json:"old_h"`
+	NewW         int    `json:"new_w"`
+	NewH         int    `json:"new_h"`
+	CoordShift   Pt     `json:"coord_shift"`   // added to every existing cell coordinate (warps, NPCs, spawns) when it grows west/south
+	Rows         int    `json:"rows"`          // length of the strip along the edge
+	EdgeWalkRows int    `json:"edge_walkable"` // of those, rows whose outermost walkable cell is within 8 cells of the edge
+	MaxSize      bool   `json:"within_max_map_size"`
+}
+
+// extensionOf works out how map Near or Far grows to cover rect (in Near's
+// frame); off is Far's origin in Near's frame.
+func extensionOf(base *World, c Connector, sd Side, which string, rect Rect, off Pt, ov int) Extension {
+	name, side, frame := c.Near, sd, Pt{}
+	if which == "far" {
+		name, side, frame = c.Far, opposite(sd), off
+	}
+	m := base.Maps[name]
+	r := Rect{rect.X0 - frame.X, rect.Y0 - frame.Y, rect.X1 - frame.X, rect.Y1 - frame.Y} // in the grown map's frame
+	e := Extension{Map: name, Side: string(side), OldW: m.W, OldH: m.H, NewW: m.W, NewH: m.H}
+	var lo, hi int // strip span along the edge, clamped to the map
+	switch side {
+	case East:
+		e.Grow = r.X1 + 1 - m.W
+		e.NewW += e.Grow
+		lo, hi = r.Y0, r.Y1
+	case West:
+		e.Grow = -r.X0
+		e.NewW += e.Grow
+		e.CoordShift = Pt{e.Grow, 0}
+		lo, hi = r.Y0, r.Y1
+	case North:
+		e.Grow = r.Y1 + 1 - m.H
+		e.NewH += e.Grow
+		lo, hi = r.X0, r.X1
+	default:
+		e.Grow = -r.Y0
+		e.NewH += e.Grow
+		e.CoordShift = Pt{0, e.Grow}
+		lo, hi = r.X0, r.X1
+	}
+	lo, hi = max(lo, 0), min(hi, map[bool]int{true: m.H - 1, false: m.W - 1}[side == East || side == West])
+	for k := lo; k <= hi; k++ {
+		e.Rows++
+		for d := 0; d < 8; d++ {
+			x, y := m.W-1-d, k
+			switch side {
+			case West:
+				x = d
+			case North:
+				x, y = k, m.H-1-d
+			case South:
+				x, y = k, d
+			}
+			if m.Walk[y*m.W+x] != 0 {
+				e.EdgeWalkRows++
+				break
+			}
+		}
+	}
+	e.MaxSize = e.NewW*e.NewH <= 512*512
+	_ = ov
+	return e
 }

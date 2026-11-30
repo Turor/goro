@@ -334,6 +334,15 @@ func TestNewMapsConnectors(t *testing.T) {
 	if r.Offset.Y < 20 || abs(r.NewMaps[0].Shift.Y-150) > 5 || nms[0].H != r.NewMaps[0].H {
 		t.Fatalf("shift %v far %v", *r.Offset, r.NewMaps[0].Shift)
 	}
+	// extend: the strip folds into the far map, which grows south (its coordinates shift north)
+	ex := e
+	ex.Connectors = append([]Connector{}, e.Connectors...)
+	ex.Connectors[0].Extend = "far"
+	if r3, _, _, _ := resolveNewMaps(before, base, ex); r3.Status != "ok" || r3.NewMaps[0].Extension == nil {
+		t.Fatalf("extend: %s %s", r3.Status, r3.Detail)
+	} else if x := r3.NewMaps[0].Extension; x.Map != "b" || x.Side != "S" || x.Grow <= 0 || x.CoordShift.Y != x.Grow || x.NewH != 100+x.Grow || !x.MaxSize {
+		t.Fatalf("extension %+v", *x)
+	}
 	// a connector pair still joined some other way is refused
 	e2 := e
 	e2.Connectors = e.Connectors[:1]

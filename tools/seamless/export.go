@@ -122,6 +122,7 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 	world := func(n string, p Pt) Pt { return p.Add(w.Pos[n]).Add(shift[w.Component[n]]) }
 	idx := viewerIndex{Version: 2, Step: step, TexPx: TexPx}
 	isNew := map[string]bool{}
+	extOf := map[string]string{} // connector strips folded into an existing map
 	base := "normalized (" + mode + " walkable height = 0)"
 	if mode == "solved" {
 		base = "solved per-map offsets"
@@ -142,6 +143,9 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		}
 		for _, n := range e.NewMaps {
 			isNew[n.Name] = true
+			if n.Extension != nil {
+				extOf[n.Name] = n.Extension.Map
+			}
 		}
 		if h := e.Height; h != nil && e.Status == "ok" {
 			label := setLabel(h.Maps)
@@ -167,6 +171,9 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		cls := m.Class
 		if isNew[n] {
 			cls = "new"
+		}
+		if p, ok := extOf[n]; ok {
+			cls = "ext:" + p
 		}
 		idx.Maps = append(idx.Maps, viewerMap{n, cls, w.Component[n], o.X, o.Y, round2(w.Z[n]), m.W, m.H, file})
 		var t *Terrain
