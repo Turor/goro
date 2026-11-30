@@ -61,6 +61,7 @@ type Session struct {
 	Cart                 Cart
 	Stats                Stats
 	Skills               Skills
+	Spirits              Spirits
 	Hotkeys              Hotkeys
 	Quests               Quests
 	Instance             Instance
@@ -107,6 +108,7 @@ func (s *Session) SelectCharacter(character Character) {
 	s.Cart = Cart{}
 	s.Stats = StatsFromCharacter(character)
 	s.Skills = Skills{}
+	s.Spirits = Spirits{}
 	s.Hotkeys = Hotkeys{}
 	s.Quests = Quests{}
 	s.Instance = Instance{}
@@ -468,8 +470,9 @@ type Stats struct {
 }
 
 type Skills struct {
-	Points int
-	List   []Skill
+	Points    int
+	List      []Skill
+	Cooldowns map[uint16]SkillCooldown
 }
 
 type Skill struct {

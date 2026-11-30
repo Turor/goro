@@ -73,6 +73,8 @@ type SkillWindow struct {
 	icons          map[uint16]skillIconImages
 	iconMiss       map[uint16]struct{}
 	lastIconAssets bool
+	cooldownShown  bool
+	cooldownDrawAt time.Time
 	assets         AssetProvider
 	actions        GameActions
 	table          *rotheme.TableViewWidget
@@ -128,6 +130,7 @@ func (w *SkillWindow) Update(ctx Context, shortcuts *ShortcutBar, actions GameAc
 		w.SetContent(w.widgetTree(ctx, actions))
 	}
 	w.clampScroll(ctx)
+	w.tickCooldowns(ctx)
 	consumed := w.Window.Update(ctx)
 	if w.dirty {
 		w.dirty = false
@@ -140,6 +143,26 @@ func (w *SkillWindow) Update(ctx Context, shortcuts *ShortcutBar, actions GameAc
 	}
 	w.Publish(ctx)
 	return consumed
+}
+
+// tickCooldowns repaints the skill grid while a reuse delay is running.
+func (w *SkillWindow) tickCooldowns(ctx Context) {
+	running := skillCooldownsRunning(ctx.Session)
+	if !running && !w.cooldownShown {
+		return
+	}
+	now := skillCooldownNow()
+	if running && w.cooldownShown && now.Sub(w.cooldownDrawAt) < skillCooldownRedrawEvery {
+		return
+	}
+	w.cooldownShown = running
+	w.cooldownDrawAt = now
+	if w.grid != nil {
+		w.grid.SetNeedsRedraw(true)
+	}
+	if ctx.UIApp != nil {
+		ctx.UIApp.Invalidate()
+	}
 }
 
 func (w *SkillWindow) UpdateDrag(ctx Context, shortcuts *ShortcutBar) bool {
@@ -328,6 +351,9 @@ func (w *SkillWindow) skillGridWidget(ctx Context, assets AssetProvider, actions
 		onLeave: func() {
 			w.hasHover = false
 			w.hideTooltip()
+		},
+		cooldown: func(skillID uint16) (skillCooldown, bool) {
+			return skillCooldownFor(ctx.Session, skillID)
 		},
 	})
 	w.grid = grid

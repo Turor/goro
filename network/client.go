@@ -466,6 +466,17 @@ func (c *Client) SendSelectAutoSpell(skillID uint16) error {
 	return err
 }
 
+func (c *Client) SendSkillSelectResponse(flag uint32, skillID uint16) error {
+	packet := BuildSkillSelectResponsePacket(flag, skillID)
+	err := c.Send(packet)
+	if err == nil {
+		glog.Debugf("sent CZ_SKILL_SELECT_RESPONSE flag=%d skill=%d", flag, skillID)
+	} else {
+		glog.Warnf("send CZ_SKILL_SELECT_RESPONSE failed flag=%d skill=%d: %v", flag, skillID, err)
+	}
+	return err
+}
+
 func (c *Client) SendUseSkillToID(skillID, level uint16, targetID uint32) error {
 	packet := BuildUseSkillToIDPacketForClientDate(skillID, level, targetID, c.clientDate)
 	err := c.Send(packet)

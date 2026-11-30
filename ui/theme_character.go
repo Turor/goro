@@ -33,6 +33,8 @@ var (
 	characterWeightCautionPct              = 50
 	characterWeightOverweightPct           = 90
 	characterNameLineH             float32 = 16
+	characterSpiritsCellW          float32 = 150
+	characterSpiritsColor                  = color.RGBA{R: 44, G: 92, B: 168, A: 255}
 	characterWindowEXPColor                = color.RGBA{R: 118, G: 160, B: 206, A: 255}
 	characterWindowJobEXPColor             = color.RGBA{R: 118, G: 160, B: 206, A: 255}
 	characterHPBarColor                    = color.RGBA{R: 16, G: 239, B: 33, A: 255}
@@ -72,6 +74,8 @@ func init() {
 	s.Int("weight_caution_percent", &characterWeightCautionPct, 1, 100, "weight caution band")
 	s.Int("weight_overweight_percent", &characterWeightOverweightPct, 1, 100, "weight overweight band")
 	s.Float("name_line_height", &characterNameLineH, 8, 40, "name line height beside the portrait")
+	s.Float("spirits_cell_width", &characterSpiritsCellW, 40, 300, "soul energy and charm label width on the name line")
+	s.RGBA("spirits_color", &characterSpiritsColor, "soul energy and charm label color")
 	s.RGBA("exp_color", &characterWindowEXPColor, "base exp bar")
 	s.RGBA("job_exp_color", &characterWindowJobEXPColor, "job exp bar")
 	s.RGBA("hp_bar_color", &characterHPBarColor, "HP bar fill")

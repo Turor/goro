@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"time"
 
 	"github.com/gogpu/gpucontext"
 	"github.com/gogpu/ui/event"
@@ -118,6 +119,10 @@ type ShortcutBar struct {
 	iconMiss      map[shortcutItemIconKey]struct{}
 	tooltip       tooltipState
 	press         shortcutPress
+	// cooldownShown is true while a slot draws a reuse-delay shade, so the
+	// frame after the last delay ends still repaints the clean icon.
+	cooldownShown  bool
+	cooldownDrawAt time.Time
 }
 
 type shortcutItemIconKey struct {
@@ -259,6 +264,7 @@ func (b *ShortcutBar) Publish(ctx Context, actions GameActions, assets AssetProv
 	b.ctx = ctx
 	b.actions = actions
 	b.assets = assets
+	b.tickCooldowns(ctx)
 	if gen := rotheme.Generation(); gen != b.layoutGen {
 		// A reloaded ui-layout.ini may resize slots: rebuild at the new size.
 		b.layoutGen = gen
@@ -775,6 +781,9 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 				drawFittedImage(canvas, icon, iconRect)
 			}
 		}
+		if cd, ok := skillCooldownFor(w.bar.ctx.Session, skill.ID); ok {
+			drawSkillCooldownOverlay(canvas, iconRect, cd)
+		}
 		if skill.Level > 0 && shortcutShowsSkillLevel(shortcutSkillMaxLevel(w.bar.ctx.Resources, skill)) {
 			labelX := bounds.Width() * float32(shortcutSkillLabelX) / float32(shortcutSlot)
 			labelInset := bounds.Width() * float32(shortcutSkillLabelInset) / float32(shortcutSlot)
@@ -927,6 +936,23 @@ func shortcutLabelForSlot(slot int, battle bool) string {
 
 func (b *ShortcutBar) hideTooltip() {
 	b.tooltip.Hide()
+}
+
+// tickCooldowns repaints the bar while a reuse delay is running, at most
+// every skillCooldownRedrawEvery, plus once after the last delay ends.
+func (b *ShortcutBar) tickCooldowns(ctx Context) {
+	running := skillCooldownsRunning(ctx.Session)
+	if !running && !b.cooldownShown {
+		return
+	}
+	now := skillCooldownNow()
+	if running && b.cooldownShown && now.Sub(b.cooldownDrawAt) < skillCooldownRedrawEvery {
+		return
+	}
+	b.cooldownShown = running
+	b.cooldownDrawAt = now
+	b.redraw()
+	b.invalidate(ctx)
 }
 
 func (b *ShortcutBar) redraw() {

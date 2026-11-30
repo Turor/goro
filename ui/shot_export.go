@@ -128,3 +128,7 @@ func StylingTabHairStyle() int { return stylingTabHairStyle }
 func StylingTabHairColor() int { return stylingTabHairColor }
 
 func StylingTabHeadgear() int { return stylingTabHeadgear }
+
+func AutoSpellWindowOuterSize() (int, int) { return autoSpellWindowWidth, autoSpellWindowHeight }
+
+func (w *AutoSpellWindow) ShotWidget(ctx Context) widget.Widget { return w.widgetTree(ctx) }

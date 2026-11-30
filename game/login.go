@@ -133,6 +133,9 @@ func applyLoginWorldPacket(ctx client.Context, pkt network.Packet, console *game
 	if handled, err := applyLoginCartPacket(ctx, pkt); handled {
 		return true, err
 	}
+	if handled, err := applySkillStatePacket(ctx, pkt, time.Now()); handled {
+		return true, err
+	}
 	if hotkeys, ok, err := network.ParseHotkeyList(pkt); err != nil {
 		return true, fmt.Errorf("parse hotkey list: %w", err)
 	} else if ok {
