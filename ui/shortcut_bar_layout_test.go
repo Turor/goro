@@ -383,3 +383,9 @@ func TestHotbarLevelTextHasAnOutline(t *testing.T) {
 		t.Fatal("skill level text has no contrasting outline")
 	}
 }
+
+func TestHotbarLevelIsABareNumber(t *testing.T) {
+	if got := shortcutLevelLabel(10); got != "10" {
+		t.Fatalf("level label = %q, want the bare number", got)
+	}
+}
