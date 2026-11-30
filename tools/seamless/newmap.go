@@ -197,11 +197,12 @@ type NewMapResult struct {
 	RampFrom  float64 `json:"ramp_from"`             // world height at the maps[1] edge
 	RampTo    float64 `json:"ramp_to"`               // world height at the maps[2] edge
 	// new_maps connectors
-	Near  string  `json:"near,omitempty"`
-	Far   string  `json:"far,omitempty"`
-	Side  string  `json:"side,omitempty"`
-	Style string  `json:"style,omitempty"`
-	Grade float64 `json:"grade,omitempty"`
+	Near      string     `json:"near,omitempty"`
+	Far       string     `json:"far,omitempty"`
+	Side      string     `json:"side,omitempty"`
+	Style     string     `json:"style,omitempty"`
+	Grade     float64    `json:"grade,omitempty"`
+	Extension *Extension `json:"extension,omitempty"` // the strip is folded into an existing map
 }
 
 // resolveNewMap searches the spacing a new field between maps[1] (moving

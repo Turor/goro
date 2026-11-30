@@ -11,7 +11,15 @@ extends Node3D
 
 const DATA := "res://data/"
 const COL_NEW := Color(0.95, 0.36, 0.78)
+const COL_EXT := Color(0.98, 0.72, 0.25)  # strip folded into an existing map (extend)
 const FETCHERS := 4
+## GPU budget: the web build keeps at most this many maps built (nearest to
+## where the camera looks; ?maps=N in the URL overrides it), the native build
+## keeps them all. A 400x400 map at half detail is about 2.5 MB of GPU memory
+## (mesh ~1.4 MB, ground texture at 1 px/cell ~0.85 MB, grid 0.64 MB only
+## while the grid is shown).
+const WEB_MAX_MAPS := 40
+const HYSTERESIS := 8
 const GRID_MODES := ["grid off", "grid overlay (owner, red = claimed by two maps, yellow = seam, orange = blocked seam, magenta = flattened edge, white = plan region)", "grid only (cell lines, no texture)"]
 
 const TERRAIN_SHADER := """
@@ -77,6 +85,15 @@ var queue: Array = []
 var busy := 0
 var loaded := 0
 var waiting_index := true
+var max_maps := 100000
+var fetching := {}  # name -> true while its request is in flight
+var rank := {}  # name -> distance rank from the focus point
+var stream_t := 0.0
+var lost_note := false
+var mat_outline: StandardMaterial3D
+var mat_water: StandardMaterial3D
+var mat_box: StandardMaterial3D
+var box_mesh: BoxMesh
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
@@ -102,10 +119,17 @@ func _ready() -> void:
 	seam_root = Node3D.new()
 	add_child(seam_root)
 	_build_ui()
+	_shared_materials()
 	web = OS.has_feature("web")
 	if web:
 		var href = JavaScriptBridge.eval("window.location.href.split('#')[0].split('?')[0]")
 		base_url = String(href).get_base_dir() + "/data/"
+		max_maps = WEB_MAX_MAPS
+		var q = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('maps') || ''")
+		if String(q).is_valid_int() and int(String(q)) > 0:
+			max_maps = int(String(q))
+		lost_note = String(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('lost') || ''")) == "1"
+		_watch_context_loss()
 		_fetch("index.json", func(buf: PackedByteArray): _got_index(buf.get_string_from_utf8()))
 	else:
 		_got_index(FileAccess.get_file_as_string(DATA + "index.json"))
@@ -125,18 +149,97 @@ func _got_index(txt: String) -> void:
 	_fill_groups()
 	_fill_seams(-1)
 	_jump_to_map("prontera")
-	# nearest first from the start view
-	var c := Vector2(cam.position.x, -cam.position.z)
-	var order: Array = index["maps"].duplicate()
-	order.sort_custom(func(a, b): return _dist(a, c) < _dist(b, c))
-	for m in order:
-		queue.append(m)
+	_stream_update()
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0 and args[0] == "--shots":
 		_shots.call_deferred(args.slice(1))
 
+## distance from c (world cells, y north) to map m's rectangle
 func _dist(m: Dictionary, c: Vector2) -> float:
-	return Vector2(float(m["x"]) + m["w"] * 0.5, float(m["y"]) + m["h"] * 0.5).distance_to(c)
+	var dx := maxf(maxf(float(m["x"]) - c.x, c.x - float(m["x"]) - m["w"]), 0.0)
+	var dy := maxf(maxf(float(m["y"]) - c.y, c.y - float(m["y"]) - m["h"]), 0.0)
+	return Vector2(dx, dy).length()
+
+## the ground point the camera looks at (ray on the y = 0 plane, at most
+## 1500 cells ahead), in world cells with y north
+func _focus() -> Vector2:
+	var f := -cam.global_transform.basis.z
+	var p := cam.position
+	var t := 1500.0
+	if f.y < -0.05:
+		t = minf(p.y / -f.y, 1500.0)
+	var g := p + f * t
+	return Vector2(g.x, -g.z)
+
+## _stream_update keeps the max_maps maps nearest to the focus point built:
+## farther ones (beyond max_maps + HYSTERESIS) are freed with their GPU
+## textures and meshes, missing ones are queued nearest first.
+func _stream_update() -> void:
+	if index.is_empty():
+		return
+	var c := _focus()
+	var order: Array = index["maps"].duplicate()
+	order.sort_custom(func(a, b): return _dist(a, c) < _dist(b, c))
+	rank.clear()
+	for i in order.size():
+		rank[order[i]["name"]] = i
+	for n in maps_data.keys():
+		if rank[n] >= max_maps + HYSTERESIS:
+			_unload(n)
+	queue.clear()
+	for i in mini(max_maps, order.size()):
+		var n: String = order[i]["name"]
+		if not maps_data.has(n) and not fetching.has(n):
+			queue.append(order[i])
+
+func _unload(n: String) -> void:
+	if map_roots.has(n):
+		map_roots[n].queue_free()
+		map_roots.erase(n)
+	maps_data.erase(n)
+
+func _wanted_total() -> int:
+	return mini(max_maps, index["maps"].size()) if not index.is_empty() else 0
+
+func _shared_materials() -> void:
+	mat_outline = StandardMaterial3D.new()
+	mat_outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_outline.albedo_color = Color(0.45, 0.48, 0.55)
+	mat_water = StandardMaterial3D.new()
+	mat_water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_water.albedo_color = Color(0.16, 0.42, 0.78, 0.55)
+	mat_water.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_water.roughness = 0.2
+	mat_box = StandardMaterial3D.new()
+	mat_box.albedo_color = Color(0.58, 0.52, 0.44)
+	mat_box.roughness = 0.9
+	box_mesh = BoxMesh.new()
+
+## Browsers drop the WebGL context when the GPU runs out of memory; Godot
+## cannot restore it, so reload at once with half the map budget (?maps=N,
+## lost=1 makes the status line say why).
+func _watch_context_loss() -> void:
+	JavaScriptBridge.eval("""
+(function () {
+	var c = document.querySelector('canvas');
+	if (!c || c.__goroWatch) return;
+	c.__goroWatch = true;
+	c.addEventListener('webglcontextlost', function (e) {
+		e.preventDefault();
+		e.stopImmediatePropagation();  // before the engine's blocking alert()
+		var u = new URL(window.location.href);
+		var n = parseInt(u.searchParams.get('maps') || '%d', 10);
+		n = Math.max(8, Math.floor(n / 2));
+		var d = document.createElement('div');
+		d.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#111a;color:#eee;font:18px sans-serif;z-index:99;text-align:center';
+		d.textContent = "The browser ran out of GPU memory (WebGL context lost). Reloading with at most " + n + " maps loaded at once...";
+		document.body.appendChild(d);
+		u.searchParams.set('maps', String(n));
+		u.searchParams.set('lost', '1');
+		window.location.replace(u.toString());
+	}, true);
+})();
+""" % WEB_MAX_MAPS)
 
 # ---------------------------------------------------------------- loading
 
@@ -158,8 +261,10 @@ func _pump() -> void:
 		while busy < FETCHERS and queue.size() > 0:
 			var m: Dictionary = queue.pop_front()
 			busy += 1
+			fetching[m["name"]] = true
 			_fetch(m["file"], func(buf: PackedByteArray):
 				busy -= 1
+				fetching.erase(m["name"])
 				_got_map(m, buf))
 	else:
 		for i in 3:
@@ -169,16 +274,19 @@ func _pump() -> void:
 			_got_map(m, FileAccess.get_file_as_bytes(DATA + m["file"]))
 
 func _got_map(m: Dictionary, buf: PackedByteArray) -> void:
+	if rank.get(m["name"], 0) >= max_maps + HYSTERESIS:
+		return  # the camera moved on while it was loading
 	loaded += 1
 	var d := _parse_swm(buf)
 	if d.is_empty():
 		push_warning("%s: %d bytes, not SWM2" % [m["file"], buf.size()])
+		maps_data[m["name"]] = {"bad": true}  # counted as done, never retried
 		return
 	maps_data[m["name"]] = d
 	_build_map(m)
 	if queue.is_empty() and busy == 0:
 		_status_line()
-		print("streamed %d maps (%d built), camera at %s" % [loaded, maps_data.size(), cam.position])
+		print("streamed %d maps (%d built of %d wanted, budget %d), camera at %s" % [loaded, maps_data.size(), _wanted_total(), max_maps, cam.position])
 
 ## SWM2: see export.go.
 func _parse_swm(buf: PackedByteArray) -> Dictionary:
@@ -206,18 +314,11 @@ func _parse_swm(buf: PackedByteArray) -> Dictionary:
 	o += nm * 28
 	var jl := buf.decode_u32(o)
 	o += 4
-	if jl > 0:
-		var img := Image.new()
-		if img.load_jpg_from_buffer(buf.slice(o, o + jl)) == OK:
-			img.generate_mipmaps()
-			d["albedo"] = ImageTexture.create_from_image(img)
+	d["jpg"] = [o, jl]
 	o += jl
 	var gl := buf.decode_u32(o)
 	o += 4
-	if gl > 0:
-		var gi := Image.new()
-		if gi.load_png_from_buffer(buf.slice(o, o + gl)) == OK:
-			d["grid"] = ImageTexture.create_from_image(gi)
+	d["png"] = [o, gl]
 	d["buf"] = buf
 	return d
 
@@ -249,6 +350,8 @@ func _raw_mode() -> bool:
 func _map_tint(m: Dictionary) -> Color:
 	if m["class"] == "new":
 		return COL_NEW
+	if String(m["class"]).begins_with("ext:"):
+		return COL_EXT
 	if m["class"] == "town":
 		return Color(0.78, 0.68, 0.45)
 	return Color(0.45, 0.52, 0.42)
@@ -256,6 +359,8 @@ func _map_tint(m: Dictionary) -> Color:
 func _add_label(m: Dictionary) -> void:
 	var lab := Label3D.new()
 	lab.text = m["name"] + (" (new)" if m["class"] == "new" else "")
+	if String(m["class"]).begins_with("ext:"):
+		lab.text = String(m["class"]).substr(4) + " extension"
 	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lab.pixel_size = 0.6
 	lab.font_size = 48
@@ -278,6 +383,8 @@ func _build_map(m: Dictionary) -> void:
 	if not maps_data.has(n):
 		return
 	var d: Dictionary = maps_data[n]
+	if d.has("bad"):
+		return
 	var buf: PackedByteArray = d["buf"]
 	var w: int = d["w"]
 	var h: int = d["h"]
@@ -342,12 +449,11 @@ func _build_map(m: Dictionary) -> void:
 	mat.shader = shader
 	mat.set_shader_parameter("tint", _map_tint(m))
 	mat.set_shader_parameter("cells", Vector2(mw, mh))
-	if d.has("albedo"):
-		mat.set_shader_parameter("albedo_tex", d["albedo"])
+	var alb := _albedo(d)
+	if alb != null:
+		mat.set_shader_parameter("albedo_tex", alb)
 		mat.set_shader_parameter("has_albedo", true)
-	if d.has("grid"):
-		mat.set_shader_parameter("grid_tex", d["grid"])
-		mat.set_shader_parameter("has_grid", true)
+	mat.set_meta("map", n)
 	_apply_grid(mat)
 	var root := Node3D.new()
 	var mi := MeshInstance3D.new()
@@ -364,10 +470,7 @@ func _build_map(m: Dictionary) -> void:
 		im.surface_add_vertex(Vector3(ox + p.x, y0, -(oy + p.y)))
 	im.surface_end()
 	outline.mesh = im
-	var lm := StandardMaterial3D.new()
-	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	lm.albedo_color = Color(0.45, 0.48, 0.55)
-	outline.material_override = lm
+	outline.material_override = mat_outline
 	root.add_child(outline)
 	# water plane
 	var wz: float = d["water"]
@@ -376,12 +479,7 @@ func _build_map(m: Dictionary) -> void:
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(mw, mh)
 		wm.mesh = pm
-		var wmat := StandardMaterial3D.new()
-		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		wmat.albedo_color = Color(0.16, 0.42, 0.78, 0.55)
-		wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		wmat.roughness = 0.2
-		wm.material_override = wmat
+		wm.material_override = mat_water
 		wm.position = Vector3(ox + mw * 0.5, (wz + oz) * vscale, -(oy + mh * 0.5))
 		root.add_child(wm)
 	# model boxes (simplified RSW models)
@@ -389,7 +487,7 @@ func _build_map(m: Dictionary) -> void:
 	if show_models and nm > 0:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = BoxMesh.new()
+		mm.mesh = box_mesh
 		mm.instance_count = nm
 		var mo: int = d["models"]
 		for k in nm:
@@ -405,16 +503,59 @@ func _build_map(m: Dictionary) -> void:
 			mm.set_instance_transform(k, Transform3D(basis, Vector3(ox + cx, (z + oz) * vscale + bh * 0.5, -(oy + cy))))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		var bmat := StandardMaterial3D.new()
-		bmat.albedo_color = Color(0.58, 0.52, 0.44)
-		bmat.roughness = 0.9
-		mmi.material_override = bmat
+		mmi.material_override = mat_box
 		mmi.visibility_range_end = 3000.0
 		root.add_child(mmi)
 	add_child(root)
 	map_roots[n] = root
 
+## _albedo decodes the ground texture on demand: 1 px per cell at half
+## detail (a quarter of the exported size), the exported tex_px with F.
+func _albedo(d: Dictionary) -> Texture2D:
+	var px := 0 if stride == 1 else 1
+	if d.has("albedo") and d["albedo_px"] == px:
+		return d["albedo"]
+	var jo: Array = d["jpg"]
+	if jo[1] <= 0:
+		return null
+	var img := Image.new()
+	if img.load_jpg_from_buffer(d["buf"].slice(jo[0], jo[0] + jo[1])) != OK:
+		return null
+	var cw: int = d["w"] * d["step"]  # map size in cells (w, h are per sample step)
+	var ch: int = d["h"] * d["step"]
+	if px == 1 and img.get_width() > cw:
+		img.resize(cw, ch, Image.INTERPOLATE_BILINEAR)
+	img.convert(Image.FORMAT_RGB8)
+	img.generate_mipmaps()
+	d["albedo"] = ImageTexture.create_from_image(img)
+	d["albedo_px"] = px
+	return d["albedo"]
+
+## _grid_tex decodes the GAT grid overlay only while the grid is shown.
+func _grid_tex(d: Dictionary) -> Texture2D:
+	if d.has("grid"):
+		return d["grid"]
+	var po: Array = d["png"]
+	if po[1] <= 0:
+		return null
+	var gi := Image.new()
+	if gi.load_png_from_buffer(d["buf"].slice(po[0], po[0] + po[1])) != OK:
+		return null
+	d["grid"] = ImageTexture.create_from_image(gi)
+	return d["grid"]
+
 func _apply_grid(mat: ShaderMaterial) -> void:
+	var n: String = mat.get_meta("map", "")
+	var d: Dictionary = maps_data.get(n, {})
+	if grid_mode == 0:
+		if d.has("grid"):
+			d.erase("grid")  # free the overlay texture
+		mat.set_shader_parameter("grid_tex", null)
+		mat.set_shader_parameter("has_grid", false)
+	elif not d.is_empty():
+		var g := _grid_tex(d)
+		mat.set_shader_parameter("grid_tex", g)
+		mat.set_shader_parameter("has_grid", g != null)
 	mat.set_shader_parameter("grid_mix", 0.0 if grid_mode == 0 else 0.85)
 	mat.set_shader_parameter("tex_mix", 0.0 if grid_mode == 2 else 1.0)
 
@@ -531,7 +672,12 @@ func _status_line() -> void:
 	if index.is_empty():
 		return
 	var total: int = index["maps"].size()
-	var ld := "" if loaded >= total else "loading %d/%d maps, " % [loaded, total]
+	var want := _wanted_total()
+	var ld := "%d/%d maps loaded%s, " % [maps_data.size(), total, "" if want >= total else " (budget %d nearest)" % max_maps]
+	if not queue.is_empty() or busy > 0:
+		ld = "loading %d/%d nearest maps (%d placed), " % [maps_data.size(), want, total]
+	if lost_note:
+		ld = "GPU memory ran out (WebGL context lost): reloaded with a budget of %d maps. " % max_maps + ld
 	status.text = "%sheight x%.0f, detail %s, %s, %s%s%s" % [ld, vscale, "full" if stride == 1 else "half", preset_pick.get_item_text(preset), GRID_MODES[grid_mode].split(" (")[0], "" if show_models else ", no models", "" if show_water else ", no water"]
 
 func _fill_presets() -> void:
@@ -654,6 +800,10 @@ func _rebuild() -> void:
 	_status_line()
 
 func _process(dt: float) -> void:
+	stream_t += dt
+	if stream_t > 0.4:
+		stream_t = 0.0
+		_stream_update()
 	if not queue.is_empty():
 		_pump()
 		if Engine.get_process_frames() % 10 == 0:
@@ -689,7 +839,7 @@ func _snap(dir: String, name: String) -> void:
 func _shots(args: Array) -> void:
 	var dir: String = args[0] if args.size() > 0 else "user://shots"
 	DirAccess.make_dir_recursive_absolute(dir)
-	while not queue.is_empty() or busy > 0:
+	while maps_data.size() < _wanted_total() or busy > 0:
 		await get_tree().process_frame
 	vscale = 3.0
 	_rebuild()

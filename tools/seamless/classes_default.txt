@@ -14,8 +14,8 @@ moscovia    town
 glast_01    field     # Glast Heim (ruined city, beside gef_fild06)
 # Dimensional rift: the Dimensional Gap is a portal hub (transport devices
 # to moc_fild22b, bif_fild01, dic_fild02, mid_camp); it stays a portal.
-dali        interior
-dali02      interior
+dali        field
+dali02      field
 # moc_fild22b is the rift-state copy of moc_fild22 (same ground, after the
 # event); it overlaps moc_fild22 and is reached only by transport device.
 moc_fild22b variant
