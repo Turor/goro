@@ -12,7 +12,17 @@ import (
 const (
 	gearStatTabBasic = 0
 	gearStatTabTrait = 1
+
+	gearLeftTabEquip   = 0
+	gearLeftTabCostume = 1
 )
+
+func clampGearLeftTab(tab int) int {
+	if tab != gearLeftTabCostume {
+		return gearLeftTabEquip
+	}
+	return tab
+}
 
 // gearWindowSize is the player Gear window. The paperdoll keeps its width.
 // The status column sits beside it. Composite stats are a full-width band
@@ -20,7 +30,7 @@ const (
 // paperdoll size.
 func gearWindowSize() (int, int) {
 	width := equipmentWindowWidth + equipmentWindowPad + gearStatsColumnWidth()
-	contentH := equipmentPaperdollColumnHeight(true)
+	contentH := equipmentLeftColumnHeight()
 	if statsH := gearStatsContentHeight(); statsH > contentH {
 		contentH = statsH
 	}

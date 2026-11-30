@@ -17,11 +17,17 @@ func BasicMenuOuterSize(collapsed bool) (int, int) { return basicMenuSize(collap
 
 func GearStatTabTrait() int { return gearStatTabTrait }
 
+func GearLeftTabEquip() int { return gearLeftTabEquip }
+
+func GearLeftTabCostume() int { return gearLeftTabCostume }
+
 func (w *EquipmentWindow) ShotWidget(ctx Context) widget.Widget {
 	return w.widgetTree(ctx, w.itemInfo, w.cart)
 }
 
 func (w *EquipmentWindow) ShowGearStatTab(tab int) { w.showStatTab(tab) }
+
+func (w *EquipmentWindow) ShowGearLeftTab(tab int) { w.showLeftTab(tab) }
 
 func (w *CharacterWindow) ShotWidget(ctx Context) widget.Widget { return w.widgetTree(ctx) }
 

@@ -42,8 +42,12 @@ func TestRenderWindowShots(t *testing.T) {
 	gear.Update(ctx, nil, nil, assets)
 	gear.Update(ctx, nil, nil, assets)
 	gw, gh := gameui.GearWindowOuterSize()
-	writeShot(t, filepath.Join(out, "gear-basic.png"), gear.ShotWidget(ctx), gw+48, gh+48)
+	writeShot(t, filepath.Join(out, "gear-equip.png"), gear.ShotWidget(ctx), gw+48, gh+48)
 
+	gear.ShowGearLeftTab(gameui.GearLeftTabCostume())
+	writeShot(t, filepath.Join(out, "gear-costume.png"), gear.ShotWidget(ctx), gw+48, gh+48)
+
+	gear.ShowGearLeftTab(gameui.GearLeftTabEquip())
 	gear.ShowGearStatTab(gameui.GearStatTabTrait())
 	writeShot(t, filepath.Join(out, "gear-4th.png"), gear.ShotWidget(ctx), gw+48, gh+48)
 

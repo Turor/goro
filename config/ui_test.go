@@ -15,7 +15,7 @@ func TestUISettingsRoundTrip(t *testing.T) {
 	}
 	want := UISettings{
 		InventoryOpen: true, SkillsOpen: true, PetOpen: true,
-		CompanionOpen: true, CompanionTab: 3,
+		CompanionOpen: true, CompanionTab: 3, EquipmentTab: 1,
 		HomunculusSkillsOpen: true, MercenaryOpen: true, CartOpen: true,
 		BasicInfoCompact: true, BasicMenuCollapsed: true, SkillTree: true,
 		MinimapHidden: true, ShortcutRows: 3,
@@ -78,6 +78,7 @@ func TestUISettingsValidation(t *testing.T) {
 	for _, entry := range []string{
 		"shortcut_rows = 0", "shortcut_rows = 4", "shortcut_rows = three", "skills_open = sometimes", "bogus = true",
 		"companion_tab = -1", "companion_tab = 4", "companion_tab = pet",
+		"equipment_tab = -1", "equipment_tab = 2", "equipment_tab = robe",
 		"shortcut_position = 10", "console_position = x,20", "console_position = 10,20,30",
 		"stats_position = 10,no",
 		"skills_position = 10,20,30", "homunculus_skills_position = nowhere",

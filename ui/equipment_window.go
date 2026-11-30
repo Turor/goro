@@ -29,6 +29,7 @@ type EquipmentWindow struct {
 	deferPreview  bool
 	tooltip       tooltipState
 	statTab       int
+	leftTab       int
 	lastClickItem uint16
 	lastClickAt   time.Time
 	icons         map[equipmentItemIconKey]image.Image
@@ -173,6 +174,115 @@ func (w *EquipmentWindow) showStatTab(tab int) {
 	w.Publish(w.ctx)
 }
 
+func (w *EquipmentWindow) LeftTab() int {
+	if w == nil {
+		return gearLeftTabEquip
+	}
+	return clampGearLeftTab(w.leftTab)
+}
+
+func (w *EquipmentWindow) SetLeftTab(tab int) {
+	if w == nil {
+		return
+	}
+	w.showLeftTab(tab)
+}
+
+func (w *EquipmentWindow) showLeftTab(tab int) {
+	if w == nil {
+		return
+	}
+	tab = clampGearLeftTab(tab)
+	if tab == w.leftTab {
+		return
+	}
+	w.leftTab = tab
+	if !w.IsOpen() {
+		return
+	}
+	w.SetContent(w.widgetTree(w.ctx, w.itemInfo, w.cart))
+	w.Publish(w.ctx)
+}
+
+func (w *EquipmentWindow) gearLeftTabs() widget.Widget {
+	return primitives.HBox(
+		gearStatTabButton("Equip", w.leftTab == gearLeftTabEquip, func() { w.showLeftTab(gearLeftTabEquip) }),
+		gearStatTabButton("Costume", w.leftTab == gearLeftTabCostume, func() { w.showLeftTab(gearLeftTabCostume) }),
+	).Gap(rotheme.TableGap).Height(float32(gearLeftTabChromeHeight()))
+}
+
+func (w *EquipmentWindow) slotColumn(ctx Context, itemInfo *ItemWindows, slots []equipmentSlotDef, width int) widget.Widget {
+	children := make([]widget.Widget, 0, len(slots))
+	for _, slot := range slots {
+		children = append(children, w.slotWidget(ctx, itemInfo, slot, width))
+	}
+	return primitives.Box(children...).Width(float32(width)).Gap(0)
+}
+
+func (w *EquipmentWindow) gearEquipBody(ctx Context, itemInfo *ItemWindows) widget.Widget {
+	preview := primitives.Box(
+		newStaticImageWidget(w.preview, equipmentCenterColW, equipmentPreviewImageH),
+		w.slotWidget(ctx, itemInfo, equipmentSlotAmmo, equipmentCenterColW),
+	).Width(float32(equipmentCenterColW)).Height(float32(equipmentCenterColH)).Gap(0)
+	return primitives.Box(
+		primitives.HBox(
+			w.slotColumn(ctx, itemInfo, []equipmentSlotDef{
+				equipmentSlotHeadTop,
+				equipmentSlotHeadLow,
+				equipmentSlotWeapon,
+				equipmentSlotGarment,
+				equipmentSlotAccessory,
+				equipmentSlotShadowWep,
+				equipmentSlotShadowShd,
+				equipmentSlotShadowAccL,
+			}, equipmentLeftColW),
+			preview,
+			w.slotColumn(ctx, itemInfo, []equipmentSlotDef{
+				equipmentSlotHeadMid,
+				equipmentSlotArmor,
+				equipmentSlotShield,
+				equipmentSlotShoes,
+				equipmentSlotAccessory2,
+				equipmentSlotShadowArm,
+				equipmentSlotShadowSho,
+				equipmentSlotShadowAccR,
+			}, equipmentRightColW),
+		).CrossAlign(primitives.CrossAxisStart).Gap(0),
+		w.loadoutBar(ctx),
+	).Gap(0)
+}
+
+func (w *EquipmentWindow) gearCostumeBody(ctx Context, itemInfo *ItemWindows) widget.Widget {
+	preview := newStaticImageWidget(w.preview, equipmentCenterColW, equipmentPreviewImageH)
+	return primitives.HBox(
+		w.slotColumn(ctx, itemInfo, []equipmentSlotDef{
+			equipmentSlotCHeadTop,
+			equipmentSlotCHeadLow,
+		}, equipmentLeftColW),
+		preview,
+		w.slotColumn(ctx, itemInfo, []equipmentSlotDef{
+			equipmentSlotCHeadMid,
+			equipmentSlotCRobe,
+		}, equipmentRightColW),
+	).CrossAlign(primitives.CrossAxisStart).Gap(0)
+}
+
+func (w *EquipmentWindow) gearLeftColumn(ctx Context, itemInfo *ItemWindows) widget.Widget {
+	body := w.gearEquipBody(ctx, itemInfo)
+	if clampGearLeftTab(w.leftTab) == gearLeftTabCostume {
+		body = w.gearCostumeBody(ctx, itemInfo)
+	}
+	return primitives.Box(
+		w.gearLeftTabs(),
+		body,
+	).Width(float32(equipmentWindowWidth)).
+		PaddingLeft(float32(equipmentWindowPad)).
+		PaddingRight(float32(equipmentWindowPad)).
+		PaddingTop(float32(equipmentWindowPad)).
+		Gap(0).
+		Height(float32(equipmentLeftColumnHeight()))
+}
+
 func (w *EquipmentWindow) widgetTree(ctx Context, itemInfo *ItemWindows, cart *CartWindow) widget.Widget {
 	gearW, gearH := gearWindowSize()
 	return Win(
@@ -186,49 +296,7 @@ func (w *EquipmentWindow) widgetTree(ctx Context, itemInfo *ItemWindows, cart *C
 		Content(
 			primitives.Box(
 				primitives.HBox(
-					primitives.Box(
-						primitives.HBox(
-							primitives.Box(
-								w.slotWidget(ctx, itemInfo, equipmentSlotHeadTop, equipmentLeftColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotHeadLow, equipmentLeftColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotWeapon, equipmentLeftColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotGarment, equipmentLeftColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotAccessory, equipmentLeftColW),
-							).
-								Width(float32(equipmentLeftColW)).
-								Gap(0),
-
-							primitives.Box(
-								newStaticImageWidget(w.preview, equipmentCenterColW, equipmentPreviewImageH),
-								w.slotWidget(ctx, itemInfo, equipmentSlotAmmo, equipmentCenterColW),
-							).
-								Width(float32(equipmentCenterColW)).
-								Height(float32(equipmentCenterColH)).
-								Gap(0),
-
-							primitives.Box(
-								w.slotWidget(ctx, itemInfo, equipmentSlotHeadMid, equipmentRightColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotArmor, equipmentRightColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotShield, equipmentRightColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotShoes, equipmentRightColW),
-								w.slotWidget(ctx, itemInfo, equipmentSlotAccessory2, equipmentRightColW),
-							).
-								Width(float32(equipmentRightColW)).
-								Gap(0),
-						).
-							Gap(0),
-						w.slotPair(ctx, itemInfo, equipmentSlotCHeadTop, equipmentSlotCHeadMid),
-						w.slotPair(ctx, itemInfo, equipmentSlotCHeadLow, equipmentSlotCRobe),
-						w.slotPair(ctx, itemInfo, equipmentSlotShadowWep, equipmentSlotShadowArm),
-						w.slotPair(ctx, itemInfo, equipmentSlotShadowShd, equipmentSlotShadowSho),
-						w.slotPair(ctx, itemInfo, equipmentSlotShadowAccL, equipmentSlotShadowAccR),
-						w.loadoutBar(ctx),
-					).
-						Width(float32(equipmentWindowWidth)).
-						PaddingLeft(float32(equipmentWindowPad)).
-						PaddingRight(float32(equipmentWindowPad)).
-						PaddingTop(float32(equipmentWindowPad)).
-						Gap(0),
+					w.gearLeftColumn(ctx, itemInfo),
 					gearStatsColumn(ctx, w.statTab, w.showStatTab),
 				).
 					Gap(float32(equipmentWindowPad)).
