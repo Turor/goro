@@ -187,6 +187,11 @@ func removeLocalGuildMember(ctx client.Context, name string, charID uint32) (ses
 	if charID == ctx.Session.CharID {
 		return session.GuildMember{AccountID: ctx.Session.AccountID, CharID: charID}, true
 	}
+	if strings.TrimSpace(name) == "" {
+		// Unknown char id and no name: never fall through to a name match,
+		// which would remove the first nameless (0x0AA5) entry.
+		return session.GuildMember{}, false
+	}
 	return removeLocalGuildMemberByName(ctx, name)
 }
 
