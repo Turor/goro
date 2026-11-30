@@ -298,10 +298,23 @@ fn night_grade(c: vec3<f32>) -> vec3<f32> {
 	return mix(mix(c, moon, 0.2), c, warm);
 }
 
-// STARLIGHT_HALO scales the lamp halo; STARLIGHT_LAMP_PEAK lets lamp light
-// push a surface past white so it glows (and blooms) instead of saturating.
-const STARLIGHT_HALO: f32 = 0.6;
+// STARLIGHT_HALO is the most a lamp halo adds; STARLIGHT_LAMP_PEAK is the
+// most lamp light multiplies a surface by. Both approach their limit softly,
+// so towns full of overlapping lamps (Comodo) glow instead of washing out.
+const STARLIGHT_HALO: f32 = 0.3;
 const STARLIGHT_LAMP_PEAK: f32 = 1.6;
+
+fn soft_limit(x: vec3<f32>, limit: f32) -> vec3<f32> {
+	let v = max(x, vec3<f32>(0.0));
+	return v * limit / (v + vec3<f32>(limit));
+}
+
+// night_shoulder rolls bright night colour off above 0.8 toward white, per
+// channel, so lamp-lit surfaces stay coloured.
+fn night_shoulder(c: vec3<f32>) -> vec3<f32> {
+	let over = max(c - vec3<f32>(0.8), vec3<f32>(0.0));
+	return min(c, vec3<f32>(0.8)) + over / (vec3<f32>(1.0) + over / 0.2);
+}
 
 // lit_color combines a linear albedo with ambient + sun and the point
 // lights, in sRGB. By day (and on plain nights) the sum saturates at one,
@@ -310,9 +323,9 @@ const STARLIGHT_LAMP_PEAK: f32 = 1.6;
 fn lit_color(base: vec3<f32>, ambient_sun: vec3<f32>, points: vec3<f32>) -> vec3<f32> {
 	let albedo = srgb_to_linear(base);
 	if (lighting.debug.w >= 0.5) {
-		let lamps = clamp(points, vec3<f32>(0.0), vec3<f32>(STARLIGHT_LAMP_PEAK));
-		let lit = albedo * clamp(ambient_sun, vec3<f32>(0.0), vec3<f32>(1.0)) + albedo * lamps + point_halo * STARLIGHT_HALO;
-		return linear_to_srgb(night_grade(lit));
+		let lamps = soft_limit(points, STARLIGHT_LAMP_PEAK);
+		let lit = albedo * clamp(ambient_sun, vec3<f32>(0.0), vec3<f32>(1.0)) + albedo * lamps + soft_limit(point_halo, STARLIGHT_HALO);
+		return linear_to_srgb(night_shoulder(night_grade(lit)));
 	}
 	return linear_to_srgb(albedo * clamp(ambient_sun + points, vec3<f32>(0.0), vec3<f32>(1.0)));
 }

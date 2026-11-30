@@ -17,7 +17,7 @@ func TestLightingUniformFlagsStarlightNight(t *testing.T) {
 	if strings.Count(lightingShaderWGSL, "lit_color(base,") != 2 {
 		t.Fatal("world and sprite lighting do not share lit_color")
 	}
-	if !strings.Contains(lightingShaderWGSL, "point_halo * STARLIGHT_HALO") {
+	if !strings.Contains(lightingShaderWGSL, "soft_limit(point_halo, STARLIGHT_HALO)") {
 		t.Fatal("starlight lamps have no halo")
 	}
 	if strings.Contains(lightingShaderWGSL, "vec3<f32>(0.008, 0.010, 0.020)") {
