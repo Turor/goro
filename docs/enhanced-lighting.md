@@ -66,4 +66,5 @@ sun's direction, a raised moonlit ambient so the world stays readable,
 lamps 1.5x brighter, and a colour grade that lifts shadows toward blue and
 keeps lamp-lit pixels warm. `starlight_night = false` (`--starlight-night=false`,
 or the settings checkbox) keeps the plain dimmed night. The offline preview
-can start at night with `GORO_PREVIEW_NIGHT=1`.
+can start at night with `GORO_PREVIEW_NIGHT=1`. Caves and dungeons, whose sun is
+already dim, keep their day look at night, as with the plain night.
