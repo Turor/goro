@@ -12,6 +12,8 @@ import (
 // differs from the catalog still open the floor picker.
 var worldMapDungeonAlias = map[string]string{
 	"izlu2dun":   "iz_dun00",
+	"alb2trea":   "treasure01",
+	"nameless_n": "abbey01",
 	"mosk_dun01": "mosk_dun01",
 	"mosk_dun02": "mosk_dun01",
 	"mosk_dun03": "mosk_dun01",

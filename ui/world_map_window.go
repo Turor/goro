@@ -69,7 +69,11 @@ func (w *WorldMapWindow) Toggle(ctx Context) error {
 }
 
 func (w *WorldMapWindow) OpenWindow(ctx Context) error {
-	w.atlases = res.LiveWorldMapAtlases()
+	if ctx.Resources != nil {
+		w.atlases = ctx.Resources.WorldMapAtlases()
+	} else {
+		w.atlases = res.LiveWorldMapAtlases()
+	}
 	if w.art == nil && ctx.Resources != nil && len(w.atlases) > 0 {
 		if img, _, err := res.LoadImage(ctx.Resources, res.WorldMapImageCandidates(w.atlases[0].ID)); err == nil {
 			w.art = img

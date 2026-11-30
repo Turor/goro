@@ -90,6 +90,9 @@ type Manager struct {
 	attendanceRewardsLoaded  bool
 	worldMapEntries          []WorldMapEntry
 	worldMapEntriesLoaded    bool
+	worldMapAtlases          []WorldMapAtlas
+	worldMapAtlasesLoaded    bool
+	worldMapAtlasesOK        bool
 	hatEffectPlayback        map[int]int
 	hatEffectsLoaded         bool
 	mapDisplayNames          map[string]string

@@ -74,11 +74,19 @@ func (a WorldMapAtlas) Entries() []WorldMapEntry {
 }
 
 func WorldMapImageCandidates(id string) []string {
-	return []string{
-		"data/texture/유저인터페이스/" + id,
-		"data/texture/interface/" + id,
-		id,
+	names := []string{id}
+	if lower := strings.ToLower(id); lower != id {
+		names = append(names, lower)
 	}
+	var out []string
+	for _, name := range names {
+		out = append(out,
+			"data/texture/유저인터페이스/"+name,
+			"data/texture/interface/"+name,
+			name,
+		)
+	}
+	return out
 }
 
 func LiveWorldMapAtlases() []WorldMapAtlas {
