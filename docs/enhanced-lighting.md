@@ -59,10 +59,10 @@ their lamp colour comes back, as the lightmap glow below.
   shadow (the ellipse under the feet) is drawn as well, in both modes.
 - Point lights use Korangar's falloff, `(1 - (d/r)^2)^2`, at intensity 10.
   Maps that use their RSW lights as dense decorative fill get a per-map
-  scale (`game/map/lamp_scale.go`): Comodo's 393 lights run at 0.2. With
-  the lightmap glow its day reads brighter than Classic (mean grey 141
-  against 108 at 188,160; 106 at the old 0.1) and its night 189 (148 at 0.1);
-  0.2 was picked by eye over that. No general rule singled those maps out: the baked lightmap glow is
+  scale (`game/map/lamp_scale.go`): Comodo's 393 lights run at 0.1 by day
+  and 0.2 at night, easing between the two over 2 s when night starts or
+  ends. With the lightmap glow its day reads 123 mean grey at 188,160
+  (Classic 109) and its night 191 (Classic 106). No general rule singled those maps out: the baked lightmap glow is
   about 0.17 of the intensity-10 sum on every lit map, and light-density
   measures rank the sewers, which are darker than Classic, above Comodo.
 - Lightmap glow: Enhanced adds 0.3 of the GND lightmap colour, the lamp
