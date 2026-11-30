@@ -62,6 +62,27 @@ type PlanEntry struct {
 	EdgeBand     int               `yaml:"edge_band,omitempty"`   // remove_walls: depth of an edges side in cells (default 32)
 	Smooth       int               `yaml:"smooth,omitempty"`      // carve_region: feather band (cells) of the terrain blend at every join
 	SmoothMax    int               `yaml:"smooth_max,omitempty"`  // carve_region: widest feather for a big step (keeps the blend grade low)
+	Paths        []PathSpec        `yaml:"paths,omitempty"`       // carve_region: explicit joins (carved, walked)
+	Roads        bool              `yaml:"roads,omitempty"`       // carve_region: connector joins are carved and marked road
+	Wind         float64           `yaml:"wind,omitempty"`        // carve_region roads: meander cost
+	Crops        []CropSpec        `yaml:"crops,omitempty"`       // crop: cells taken out of a map
+	Field        *FieldSpec        `yaml:"field,omitempty"`       // new_field: a connector field placed by offset
+	Fill         *FillSpec         `yaml:"fill,omitempty"`        // fill_style: a void fill patch restyled
+	Guards       []GuardSpec       `yaml:"guards,omitempty"`      // walls: guarded entrances walled off
+	Decor        *DecorSpec        `yaml:"decor,omitempty"`       // decorate: models added along a map
+	Bridge       *BridgeSpec       `yaml:"bridge,omitempty"`      // bridge: a deck between two walkable areas
+	Design       *DesignSpec       `yaml:"design,omitempty"`      // design: a hand-shaped connector field
+	Sources      []string          `yaml:"sources,omitempty"`     // paint_style: source maps for maps' painting
+	Lake         bool              `yaml:"lake,omitempty"`        // new_map: a lake crossed by a bridge (Width deck)
+	Shore        int               `yaml:"shore,omitempty"`       // new_map lake: shore rows
+	From         *Pt               `yaml:"from,omitempty"`        // new_map: the channel's end on maps[1] (local) when the pair has no portal
+	To           *Pt               `yaml:"to,omitempty"`          // new_map: the channel's end on maps[2] (local)
+}
+
+// PaintStyle limits the painting of Targets to tiles from Sources.
+type PaintStyle struct {
+	Targets []string `json:"targets"`
+	Sources []string `json:"sources"`
 }
 
 // ClearSpec fixes a new_maps shift on one axis to the width of the overlap
@@ -115,7 +136,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)
@@ -187,6 +208,7 @@ type PlanResult struct {
 	Carves        []CarveResult   `json:"carves,omitempty"`       // valley connector fields of a new_maps entry
 	Region        *CarveRegion    `json:"carve_region,omitempty"` // carve_region: seams carved and A* checks
 	Walls         []WallResult    `json:"walls,omitempty"`        // remove_walls: per map
+	Feature       any             `json:"feature,omitempty"`      // crop, new_field, fill_style, walls, decorate, bridge, design, drop: what was done
 	GlobalGap     float64         `json:"global_sheet_gap_cells"` // same link on the global sheet (-1: same offset)
 	Contact       int             `json:"contact_width_cells"`    // lateral cells where both maps are walkable within 3 cells of each other
 	GlobalOverlap int             `json:"global_sheet_overlap_cells,omitempty"`

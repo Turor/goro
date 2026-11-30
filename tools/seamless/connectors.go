@@ -38,6 +38,18 @@ type connSide struct {
 	Entry     string
 	Lake      bool
 	Shore     int
+	From, To  *Pt // channel ends (local on Near / Far) when the pair has no portal crossing
+}
+
+// ends is where a connector's channel starts and ends (local on Near/Far).
+func (cs connSide) ends(before *World) (Pt, Pt, bool) {
+	if a, b, ok := crossingEnds(before, cs.Near, cs.Far); ok {
+		return a, b, true
+	}
+	if cs.From != nil && cs.To != nil {
+		return *cs.From, *cs.To, true
+	}
+	return Pt{}, Pt{}, false
 }
 
 // resolveNewMaps places a set of connector fields that together cut the
@@ -210,7 +222,7 @@ func resolveNewMaps(before, base *World, e PlanEntry) (PlanResult, []*MapInfo, [
 		links = append(links, Link{ID: fmt.Sprintf("%s-%da", e.ID, i+1), A: c.Name, B: c.Near, Offset: Pt{-org.X, -org.Y}},
 			Link{ID: fmt.Sprintf("%s-%db", e.ID, i+1), A: c.Name, B: c.Far, Offset: off.Sub(org)})
 		nms = append(nms, nm)
-		sides[c.Name] = connSide{c.Near, c.Far, sd, c.Valley, c.Width, e.ID, c.Lake, c.Shore}
+		sides[c.Name] = connSide{Near: c.Near, Far: c.Far, Side: sd, Valley: c.Valley, Width: c.Width, Entry: e.ID, Lake: c.Lake, Shore: c.Shore}
 		length := h
 		if sd == East || sd == West {
 			length = w

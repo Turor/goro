@@ -65,7 +65,9 @@ type valleyJoin struct {
 	maps        []string // walk order: near, [connector], far
 	from, to    Pt       // local cells on maps[0] and maps[len-1]
 	width       int
-	conn        string // connector field (all hills but the channel)
+	conn        string  // connector field (all hills but the channel)
+	road        bool    // mark the whole centre line (width cells) as road
+	wind        float64 // meander: extra cost from a smooth noise field
 }
 
 func (j valleyJoin) name() string { return strings.Join(j.maps, " - ") }
@@ -296,8 +298,13 @@ func carveJoin(w *World, z map[string]float64, j valleyJoin) CarveResult {
 		c := 8.0
 		if ok, _, _ := g.walk(p, 0); ok {
 			c = 1
+		} else if noCarveAt(w, j.maps, p) {
+			return -1
 		} else if isConn(p) {
 			c = 2
+		}
+		if j.wind > 0 {
+			c += j.wind * valueNoise(p, 23, 7)
 		}
 		if len(outside) > 0 {
 			if ok, _, _ := og.walk(p, 0); ok {
@@ -358,6 +365,9 @@ func carveJoin(w *World, z map[string]float64, j valleyJoin) CarveResult {
 		h float64
 	}
 	cuts := map[Pt]cut{}
+	if j.road {
+		markRoad(w, j.maps, path, j.width)
+	}
 	for i, p := range path {
 		if !blocked[i] && !isConn(p) {
 			continue
@@ -387,6 +397,9 @@ func carveJoin(w *World, z map[string]float64, j valleyJoin) CarveResult {
 				}
 			}
 			i := q.Y*m.W + q.X
+			if m.NoCarve[i] {
+				continue
+			}
 			if m.Carved == nil {
 				m.Carved = map[int]float32{}
 			}
@@ -589,7 +602,7 @@ func carveValleys(p *PlanFile, res []PlanResult, before, w *World, z map[string]
 		if !cs.Valley {
 			continue
 		}
-		fa, fb, ok := crossingEnds(before, cs.Near, cs.Far)
+		fa, fb, ok := cs.ends(before)
 		if _, placed := w.Pos[nm.Name]; !ok || !placed {
 			continue
 		}
@@ -622,7 +635,7 @@ func carveValleys(p *PlanFile, res []PlanResult, before, w *World, z map[string]
 		reg := &CarveRegion{Maps: expandMaps(w, e.Maps)}
 		res[i].Region = reg
 		for _, j := range regionJoins(e, reg.Maps, w, before, sides) {
-			if j.kind != "seam" {
+			if j.kind != "seam" && j.kind != "path" && !(j.kind == "connector" && e.Roads) {
 				continue
 			}
 			reg.SeamsBefore = append(reg.SeamsBefore, checkJoin(w, z, j))
@@ -667,7 +680,7 @@ func regionJoins(e PlanEntry, region []string, w, before *World, sides map[strin
 		if !in[cs.Near] && !in[cs.Far] {
 			continue
 		}
-		fa, fb, ok := crossingEnds(before, cs.Near, cs.Far)
+		fa, fb, ok := cs.ends(before)
 		if !ok {
 			continue
 		}
@@ -675,7 +688,27 @@ func regionJoins(e PlanEntry, region []string, w, before *World, sides map[strin
 		if cs.Valley {
 			kind = "valley"
 		}
-		js = append(js, valleyJoin{entry: e.ID, kind: kind, maps: []string{cs.Near, n, cs.Far}, from: fa, to: fb, width: wd, conn: n})
+		js = append(js, valleyJoin{entry: e.ID, kind: kind, maps: []string{cs.Near, n, cs.Far}, from: fa, to: fb, width: wd, conn: n, road: e.Roads && !cs.Valley, wind: e.Wind})
+	}
+	for _, ps := range e.Paths {
+		placed := len(ps.Maps) >= 2
+		for _, n := range ps.Maps {
+			if _, ok := w.Pos[n]; !ok {
+				placed = false
+			}
+		}
+		if !placed {
+			continue
+		}
+		pw := ps.Width
+		if pw <= 0 {
+			pw = wd
+		}
+		j := valleyJoin{entry: e.ID, kind: "path", maps: ps.Maps, from: ps.From, to: ps.To, width: pw, road: ps.Road, wind: ps.Wind}
+		if len(ps.Maps) == 3 {
+			j.conn = ps.Maps[1]
+		}
+		js = append(js, j)
 	}
 	return js
 }
@@ -706,12 +739,15 @@ func checkRegions(p *PlanFile, res []PlanResult, before, w *World, z map[string]
 		reg.Passed = 0
 		for _, j := range regionJoins(e, reg.Maps, w, before, sides) {
 			pc := checkJoin(w, z, j)
-			reg.Paths = append(reg.Paths, pc)
-			if pc.Found {
+			if !pc.Found && walledJoin(j) {
+				pc.Kind += " (walled: guard teleport only)"
+				reg.Passed++
+			} else if pc.Found {
 				reg.Passed++
 			} else {
 				fail++
 			}
+			reg.Paths = append(reg.Paths, pc)
 		}
 		res[i].Status = "ok"
 		if reg.Passed < len(reg.Paths) {
@@ -729,153 +765,6 @@ func containsStr(s []string, v string) bool {
 		}
 	}
 	return false
-}
-
-// valley colours for the baked albedo (TexPx pixels per cell)
-var (
-	valleyFloor = color.RGBA{214, 176, 112, 255} // packed-earth path, carved cells
-	valleyGrass = color.RGBA{86, 122, 64, 255}   // connector hills at the floor's level
-	valleyRidge = color.RGBA{58, 84, 46, 255}    // connector hills at the top of the bank
-)
-
-// paintValley paints the carved cells of m as a path on its albedo; a
-// connector field (no baked albedo) gets hills shaded by bank height.
-func paintValley(t *Terrain, m *MapInfo) {
-	if t.Albedo == nil {
-		t.Albedo = image.NewRGBA(image.Rect(0, 0, m.W*TexPx, m.H*TexPx))
-		lo, hi := math.Inf(1), math.Inf(-1)
-		for i := range m.Height {
-			if m.Walk[i] != 0 {
-				lo, hi = math.Min(lo, float64(m.Height[i])), math.Max(hi, float64(m.Height[i]))
-			}
-		}
-		for y := 0; y < m.H; y++ {
-			for x := 0; x < m.W; x++ {
-				c := valleyFloor
-				if m.Walk[y*m.W+x] == 0 {
-					// bank height over the nearest floor is up to 8 cells
-					f := 0.0
-					if !math.IsInf(lo, 1) {
-						f = math.Max(0, math.Min(1, (float64(m.Height[y*m.W+x])-hi)/8+0.5))
-					}
-					c = mixRGBA(valleyGrass, valleyRidge, f)
-				}
-				fillCell(t.Albedo, m, x, y, c)
-			}
-		}
-		return
-	}
-	for i := range m.Carved {
-		if m.Walk[i] != 0 && !m.WallBand[i] {
-			x, y := i%m.W, i/m.W
-			fillCell(t.Albedo, m, x, y, valleyFloor)
-		}
-	}
-}
-
-// paintWallBand repaints the cells a removed city wall stood on with the
-// ground around the band: every band cell takes the colour of the nearest
-// textured cell outside it, then the band is softened with a 5x5 blur.
-func paintWallBand(t *Terrain, m *MapInfo) {
-	if t.Albedo == nil || len(m.WallBand) == 0 {
-		return
-	}
-	paintFromNeighbours(t, m, m.WallBand)
-}
-
-// paintUntextured paints the cells the ground bake left without a surface
-// (its dark default; RO maps leave tiles out where the original client never
-// looked, like the ground behind a city wall) with the ground around them,
-// so they do not read as black voids. It returns the cells painted.
-func paintUntextured(t *Terrain, m *MapInfo) int {
-	if t.Albedo == nil {
-		return 0
-	}
-	band := map[int]bool{}
-	for y := 0; y < m.H; y++ {
-		for x := 0; x < m.W; x++ {
-			c := t.Albedo.RGBAAt(x*TexPx, (m.H-1-y)*TexPx)
-			if c.R == 60 && c.G == 64 && c.B == 70 && !m.Hidden[y*m.W+x] {
-				band[y*m.W+x] = true
-			}
-		}
-	}
-	if len(band) == 0 || len(band) == m.W*m.H {
-		return 0
-	}
-	paintFromNeighbours(t, m, band)
-	return len(band)
-}
-
-// paintFromNeighbours repaints the band cells with the colour of the
-// nearest textured cell outside the band, softened with a 5x5 blur.
-func paintFromNeighbours(t *Terrain, m *MapInfo, band map[int]bool) {
-	n := m.W * m.H
-	col := make([]color.RGBA, n)
-	seen := make([]bool, n)
-	var q []int
-	for i := 0; i < n; i++ {
-		if band[i] {
-			continue
-		}
-		x, y := i%m.W, i/m.W
-		near := false
-		for _, d := range nbr8 {
-			if xx, yy := x+d.X, y+d.Y; xx >= 0 && yy >= 0 && xx < m.W && yy < m.H && band[yy*m.W+xx] {
-				near = true
-				break
-			}
-		}
-		if !near {
-			continue
-		}
-		c := t.Albedo.RGBAAt(x*TexPx, (m.H-1-y)*TexPx)
-		if (c.R == 60 && c.G == 64 && c.B == 70) || int(c.R)+int(c.G)+int(c.B) < 60 {
-			continue
-		}
-		col[i], seen[i] = c, true
-		q = append(q, i)
-	}
-	for len(q) > 0 {
-		i := q[0]
-		q = q[1:]
-		x, y := i%m.W, i/m.W
-		for _, d := range nbr8[:4] {
-			xx, yy := x+d.X, y+d.Y
-			if xx < 0 || yy < 0 || xx >= m.W || yy >= m.H {
-				continue
-			}
-			j := yy*m.W + xx
-			if seen[j] || !band[j] {
-				continue
-			}
-			col[j], seen[j] = col[i], true
-			q = append(q, j)
-		}
-	}
-	out := make([]color.RGBA, n)
-	for i := range band {
-		x, y := i%m.W, i/m.W
-		var r, g, b, k int
-		for dy := -2; dy <= 2; dy++ {
-			for dx := -2; dx <= 2; dx++ {
-				xx, yy := x+dx, y+dy
-				if xx < 0 || yy < 0 || xx >= m.W || yy >= m.H || !seen[yy*m.W+xx] {
-					continue
-				}
-				c := col[yy*m.W+xx]
-				r, g, b, k = r+int(c.R), g+int(c.G), b+int(c.B), k+1
-			}
-		}
-		if k > 0 {
-			out[i] = color.RGBA{uint8(r / k), uint8(g / k), uint8(b / k), 255}
-		}
-	}
-	for i := range band {
-		if out[i].A != 0 {
-			fillCell(t.Albedo, m, i%m.W, i/m.W, out[i])
-		}
-	}
 }
 
 func mixRGBA(a, b color.RGBA, f float64) color.RGBA {

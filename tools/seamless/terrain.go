@@ -21,6 +21,7 @@ type Terrain struct {
 	// ZFit sums |model base - ground height| (clipped at 20 cells) at the
 	// model centre for both cy signs; the right sign fits the ground.
 	ZFit [2]float64
+	gnd  *res.GND // the parsed ground, kept until the tile painter has read it
 }
 
 // TexPx is the baked ground texture resolution in pixels per GAT cell.
@@ -113,6 +114,7 @@ func BakeTerrain(a *Archive, tc *texCache, m *MapInfo) *Terrain {
 		}
 	}
 	t.Albedo = img
+	t.gnd = g
 	var rsw *res.RSW
 	if raw, err := a.Read("data/" + m.Name + ".rsw"); err == nil {
 		rsw, _ = res.ParseRSW(raw)

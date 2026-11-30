@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"math"
 	"os"
@@ -92,7 +93,7 @@ func ExportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 // ExportStats counts what the viewer export baked.
 type ExportStats struct {
 	Maps, Textured, Water, Models int
-	Untextured                    int // cells without a ground surface painted from their neighbours
+	Paint                         PaintStats // tile painting (paint.go)
 	Grid                          GridStats
 	Valleys                       int // maps with carved valley cells
 	// RSW axis check, used [0] vs mirrored [1]: model centres on walkable
@@ -173,29 +174,135 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 	}
 	names := sortedKeys(w.Pos)
 	tc := &texCache{a: a, imgs: map[string]image.Image{}}
-	// void fill patches go last: their ground colour comes from the
-	// neighbours' edge cells, sampled while those are baked
-	type edgeRef struct {
-		fill string
-		k    int
+	// pass 1: bake the original ground of every map; pass 2: paint the
+	// tiles the plan adds or opens (paint.go); pass 3: write the maps
+	terr := map[string]*Terrain{}
+	var pt *painter
+	if a != nil {
+		pt = newPainter(w, tc)
 	}
-	edgeOf := map[string][]edgeRef{}
-	edgeCol := map[string][]color.RGBA{}
-	var fills []string
-	var order []string
 	for _, n := range names {
-		if f := w.Maps[n].Fill; f != nil {
-			fills = append(fills, n)
-			edgeCol[n] = make([]color.RGBA, len(f.Edge))
-			for k, e := range f.Edge {
-				edgeOf[e.m] = append(edgeOf[e.m], edgeRef{n, k})
-			}
+		m := w.Maps[n]
+		var t *Terrain
+		if a != nil && m.Fill == nil && !isNew[n] {
+			t = BakeTerrain(a, tc, m)
+		}
+		if t == nil && m.Lake != nil {
+			// a lake connector: its water plane and the bridge boxes
+			lvl := m.Lake.Level
+			t = &Terrain{Water: &lvl, Models: bridgeBoxes(m)}
+		}
+		if m.Fill != nil {
+			t = &Terrain{Water: m.Fill.WaterLevel}
+		}
+		terr[n] = t
+		if pt == nil {
 			continue
 		}
-		order = append(order, n)
+		switch {
+		case t != nil && t.gnd != nil:
+			g := t.gnd
+			t.gnd = nil
+			if g.Width != (m.W+1)/2 || g.Height != (m.H+1)/2 {
+				pt.addSource(m, g, nil)
+				continue
+			}
+			want := map[int]bool{}
+			for ty := 0; ty < g.Height; ty++ {
+				for tx := 0; tx < g.Width; tx++ {
+					i := ty*g.Width + tx
+					vis, band, carved := false, false, false
+					for d := 0; d < 4; d++ {
+						x, y := 2*tx+d%2, 2*ty+d/2
+						if x >= m.W || y >= m.H {
+							continue
+						}
+						c := y*m.W + x
+						vis = vis || !m.Hidden[c]
+						band = band || m.WallBand[c]
+						if _, ok := m.Carved[c]; ok && m.Walk[c] != 0 {
+							carved = true
+						}
+					}
+					if !vis {
+						continue
+					}
+					cell, _ := g.Cell(tx, ty)
+					switch {
+					case band:
+						want[i] = true
+						pt.stats.WallBand++
+					case carved:
+						want[i] = true
+						pt.stats.Carved++
+					case cell.Top < 0 || cell.Top >= len(g.Surfaces):
+						want[i] = true
+						pt.stats.Untextured++
+					default:
+						sf := g.Surfaces[cell.Top]
+						if sf.TextureID < 0 || sf.TextureID >= len(g.Textures) {
+							want[i] = true
+							pt.stats.Untextured++
+						} else if isBackside(g.Textures[sf.TextureID]) {
+							want[i] = true
+							pt.stats.Backside++
+						} else if img := tc.get(g.Textures[sf.TextureID]); img == nil {
+							want[i] = true
+							pt.stats.Untextured++
+						} else if darkSurface(img, sf) {
+							want[i] = true
+							pt.stats.Backside++
+						}
+					}
+				}
+			}
+			pt.addSource(m, g, want)
+			pt.addTarget(m, "existing", want, false, "")
+		case m.Fill != nil:
+			pt.addTarget(m, "fill", nil, false, "")
+		case isNew[n]:
+			kind := "new"
+			switch {
+			case extOf[n] != "":
+				kind = "extension"
+			case m.Lake != nil:
+				kind = "lake"
+			case valley[n]:
+				kind = "valley"
+			}
+			pt.addTarget(m, kind, nil, valley[n] || m.Lake != nil, extOf[n])
+		}
 	}
-	order = append(order, fills...)
-	for _, n := range order {
+	if pt != nil {
+		for _, e := range res {
+			if ps, ok := e.Feature.(PaintStyle); ok {
+				pt.restrict(ps.Targets, ps.Sources)
+			}
+		}
+		pt.run()
+		for _, n := range names {
+			tg := pt.tgts[n]
+			if tg == nil || len(tg.want) == 0 {
+				continue
+			}
+			m := w.Maps[n]
+			t := terr[n]
+			if t == nil {
+				t = &Terrain{}
+				terr[n] = t
+			}
+			if t.Albedo == nil {
+				t.Albedo = image.NewRGBA(image.Rect(0, 0, m.W*TexPx, m.H*TexPx))
+				draw.Draw(t.Albedo, t.Albedo.Bounds(), &image.Uniform{color.RGBA{60, 64, 70, 255}}, image.Point{}, draw.Src)
+			}
+			pt.render(tg, t.Albedo)
+		}
+		st.Paint = pt.stats
+		if err := pt.writeRecords(dir); err != nil {
+			return err
+		}
+	}
+	for _, n := range names {
 		m := w.Maps[n]
 		o := world(n, Pt{})
 		file := "maps/" + n + ".swm"
@@ -210,15 +317,7 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			cls = "ext:" + p
 		}
 		idx.Maps = append(idx.Maps, viewerMap{n, cls, w.Component[n], o.X, o.Y, round2(w.Z[n]), m.W, m.H, file})
-		var t *Terrain
-		if a != nil {
-			t = BakeTerrain(a, tc, m)
-		}
-		if t == nil && m.Lake != nil {
-			// a lake connector: its water plane and the bridge boxes
-			lvl := m.Lake.Level
-			t = &Terrain{Water: &lvl, Models: bridgeBoxes(m)}
-		}
+		t := terr[n]
 		grid, gs := GridOverlay(w, res, n)
 		st.Grid.Valley += gs.Valley
 		st.Maps++
@@ -239,6 +338,15 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			st.ModelZFit[0] += t.ZFit[0]
 			st.ModelZFit[1] += t.ZFit[1]
 		}
+		if len(m.Decor) > 0 || m.PondLevel != nil {
+			if t == nil {
+				t = &Terrain{}
+			}
+			if t.Water == nil && m.PondLevel != nil {
+				lv := *m.PondLevel
+				t.Water = &lv
+			}
+		}
 		if t != nil && (len(m.Smoothed) > 0 || len(m.Hidden) > 0) {
 			// models follow the blended ground; the ones past a blended
 			// seam belong to the neighbour's surface and are dropped
@@ -258,30 +366,17 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			}
 			t.Models = kept
 		}
+		if len(m.Decor) > 0 {
+			t.Models = append(t.Models, decorBoxes(m)...)
+			st.Models += len(m.Decor)
+		}
 		if len(m.Carved) > 0 {
-			if t == nil {
-				t = &Terrain{}
-			}
-			paintValley(t, m)
 			st.Valleys++
-		}
-		if t != nil && len(m.WallBand) > 0 {
-			paintWallBand(t, m)
-		}
-		if t != nil && m.Fill == nil {
-			st.Untextured += paintUntextured(t, m)
-		}
-		if m.Fill != nil {
-			t = &Terrain{Albedo: fillAlbedo(m, edgeCol[n]), Water: m.Fill.WaterLevel}
-		} else if t != nil && t.Albedo != nil {
-			for _, r := range edgeOf[n] {
-				e := w.Maps[r.fill].Fill.Edge[r.k]
-				edgeCol[r.fill][r.k] = cellColour(t.Albedo, m, e.cell.X, e.cell.Y)
-			}
 		}
 		if err := writeSWM(filepath.Join(dir, file), m, step, t, grid); err != nil {
 			return err
 		}
+		terr[n] = nil // free the albedo once written
 	}
 	zAt := func(n string, p Pt) float64 { return round2(w.Z[n] + w.Maps[n].hgt(p.X, p.Y)) }
 	walked := map[string]string{} // join (maps joined by " - ") -> ok/blocked
@@ -471,79 +566,4 @@ func setLabel(maps []string) string {
 		return fmt.Sprintf("%d maps", len(maps))
 	}
 	return strings.ToUpper(p[:1]) + p[1:]
-}
-
-// cellColour is the mean ground colour around map cell (x, y), within 6
-// cells: RO maps often leave their outermost tiles without a ground
-// surface (the bake's dark default), so untextured and near-black pixels
-// are skipped. A zero alpha means no ground colour was found.
-func cellColour(img *image.RGBA, m *MapInfo, x, y int) color.RGBA {
-	var r, g, b, k int
-	const R = 6
-	for cy := max(0, y-R); cy <= min(m.H-1, y+R); cy++ {
-		for cx := max(0, x-R); cx <= min(m.W-1, x+R); cx++ {
-			if m.Hidden[cy*m.W+cx] {
-				continue
-			}
-			for j := 0; j < TexPx; j++ {
-				for i := 0; i < TexPx; i++ {
-					px, py := cx*TexPx+i, (m.H-1-cy)*TexPx+j
-					if !(image.Point{px, py}).In(img.Bounds()) {
-						continue
-					}
-					c := img.RGBAAt(px, py)
-					if (c.R == 60 && c.G == 64 && c.B == 70) || int(c.R)+int(c.G)+int(c.B) < 60 {
-						continue
-					}
-					r, g, b, k = r+int(c.R), g+int(c.G), b+int(c.B), k+1
-				}
-			}
-		}
-	}
-	if k == 0 {
-		return color.RGBA{}
-	}
-	return color.RGBA{uint8(r / k), uint8(g / k), uint8(b / k), 255}
-}
-
-// fillAlbedo paints a void fill patch with the harmonic blend of the
-// colours on its rim (unknown rim colours stay out of the solve).
-func fillAlbedo(m *MapInfo, cols []color.RGBA) *image.RGBA {
-	f := m.Fill
-	n := m.W * m.H
-	inside := make([]bool, n)
-	known := make([]bool, n)
-	ch := [][]float64{make([]float64, n), make([]float64, n), make([]float64, n)}
-	for i := range inside {
-		inside[i] = !m.Hidden[i]
-	}
-	for k, e := range f.Edge {
-		c := cols[k]
-		if c.A == 0 {
-			continue
-		}
-		q := e.at.Sub(f.Origin)
-		i := q.Y*m.W + q.X
-		known[i] = true
-		ch[0][i], ch[1][i], ch[2][i] = float64(c.R), float64(c.G), float64(c.B)
-	}
-	nk := 0
-	for _, k := range known {
-		if k {
-			nk++
-		}
-	}
-	harmonic(m.W, m.H, inside, known, ch, 200)
-	img := image.NewRGBA(image.Rect(0, 0, m.W*TexPx, m.H*TexPx))
-	for y := 0; y < m.H; y++ {
-		for x := 0; x < m.W; x++ {
-			i := y*m.W + x
-			c := color.RGBA{u8(ch[0][i]), u8(ch[1][i]), u8(ch[2][i]), 255}
-			if nk == 0 || (!known[i] && !inside[i]) || ch[0][i]+ch[1][i]+ch[2][i] == 0 {
-				c = color.RGBA{90, 100, 80, 255}
-			}
-			fillCell(img, m, x, y, c)
-		}
-	}
-	return img
 }
