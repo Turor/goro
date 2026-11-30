@@ -61,6 +61,50 @@ InsertCheckAttendanceReward(20, 512, 1)
 	}
 }
 
+func TestAttendanceRewardsFromOfficialTable(t *testing.T) {
+	files := fstest.MapFS{
+		"System/CheckAttendance.turoran1.lub": &fstest.MapFile{Data: []byte(`
+Config = {
+	EvendOnOff = 1,
+	StartDate = 20261021,
+	EndDate = 20991231
+}
+Reward = {
+	{ 1, 12211, 5 },
+	{ 2, 608, 3 },
+	{ 20, 616, 2 }
+}
+function main()
+	result, msg = InsertCheckAttendanceConfig(Config.EvendOnOff, Config.StartDate, Config.EndDate)
+	if not result then
+		return false, msg
+	end
+	for k, rewardtbl in pairs(Reward) do
+		result, msg = InsertCheckAttendanceReward(rewardtbl[1], rewardtbl[2], rewardtbl[3])
+		if not result then
+			return false, msg
+		end
+	end
+	return true, "success"
+end
+`)},
+	}
+	manager, err := NewManagerFS(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewards := manager.AttendanceRewards()
+	if len(rewards) != 3 {
+		t.Fatalf("rewards = %#v", rewards)
+	}
+	if rewards[0] != (AttendanceReward{Day: 1, ItemID: 12211, Quantity: 5}) {
+		t.Fatalf("day 1 = %#v", rewards[0])
+	}
+	if rewards[2] != (AttendanceReward{Day: 20, ItemID: 616, Quantity: 2}) {
+		t.Fatalf("day 20 = %#v", rewards[2])
+	}
+}
+
 func TestAchievementInfoReadsClientTableShape(t *testing.T) {
 	files := fstest.MapFS{
 		"System/achievements.lub": &fstest.MapFile{Data: []byte(`

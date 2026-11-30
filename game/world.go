@@ -876,7 +876,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.rodex.Update(ctx) {
 		return nil, nil
 	}
-	if m.ui.attendance.Update(ctx) {
+	if m.ui.attendance.Update(ctx, &m.ui.itemWindows) {
 		return nil, nil
 	}
 	if m.ui.achievements.Update(ctx, &m.ui.itemWindows) {
@@ -1563,6 +1563,7 @@ func (m *WorldMode) DrawUIOverlay(ctx client.Context, screen *render.Frame) {
 	m.ui.companions.MercenarySkill.DrawTooltip(ctx, screen)
 	m.ui.social.GuildWindow.DrawTooltip(ctx, screen)
 	m.ui.shortcutBar.DrawTooltip(ctx, screen)
+	m.ui.attendance.DrawTooltip(ctx, screen)
 	m.ui.itemPickup.Draw(screen, ctx, m, now)
 }
 
