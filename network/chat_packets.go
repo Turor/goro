@@ -27,6 +27,8 @@ const (
 	PacketZCNotifyPlayerChat    uint16 = 0x008E
 	PacketZCWhisper             uint16 = 0x0097
 	PacketZCAckWhisper          uint16 = 0x0098
+	PacketZCWhisper2            uint16 = 0x09DE // PACKET_ZC_WHISPER, PACKETVER_MAIN >= 20131204
+	PacketZCAckWhisper2         uint16 = 0x09DF // packet_wis_end / ZC_ACK_WHISPER, PACKETVER >= 20131223
 	PacketZCWhisperIgnoreAck    uint16 = 0x00D1
 	PacketZCWhisperAllAck       uint16 = 0x00D2
 	PacketZCWhisperIgnoreList   uint16 = 0x00D4
@@ -64,12 +66,15 @@ type ChatMessage struct {
 }
 
 type WhisperMessage struct {
-	Sender  string
-	Message string
+	Sender    string
+	Message   string
+	SenderGID uint32
+	IsAdmin   bool
 }
 
 type WhisperAck struct {
 	Result uint8
+	AID    uint32
 }
 
 type WhisperIgnoreAck struct {
@@ -371,27 +376,64 @@ func rgbToROClientColor(rgb uint32) uint32 {
 	return (rgb&0xff)<<16 | (rgb & 0xff00) | (rgb>>16)&0xff
 }
 
+// ParseWhisperMessage accepts the 2008-era ZC_WHISPER (0x0097) and the
+// PACKETVER_MAIN >= 20131204 layout (0x09DE) that Hercules 20250716 sends
+// from clif_wis_message:
+//
+//	int16 PacketType; int16 PacketLength; uint32 senderGID;
+//	char sender[NAME_LENGTH]; uint8 isAdmin; char message[];
 func ParseWhisperMessage(packet Packet) (WhisperMessage, bool, error) {
-	if packet.ID != PacketZCWhisper {
+	switch packet.ID {
+	case PacketZCWhisper2:
+		// sizeof(struct PACKET_ZC_WHISPER) at 20250716 is 33 bytes.
+		const whisper2Header = 33
+		if len(packet.Data) < whisper2Header {
+			return WhisperMessage{}, false, fmt.Errorf("ZC_WHISPER 0x09DE too short: %d", len(packet.Data))
+		}
+		if declared := int(binary.LittleEndian.Uint16(packet.Data[2:4])); declared != 0 && declared != len(packet.Data) {
+			return WhisperMessage{}, false, fmt.Errorf("ZC_WHISPER 0x09DE length %d, declared %d", len(packet.Data), declared)
+		}
+		return WhisperMessage{
+			SenderGID: binary.LittleEndian.Uint32(packet.Data[4:8]),
+			Sender:    packetCString(packet.Data[8:32]),
+			IsAdmin:   packet.Data[32] != 0,
+			Message:   packetCString(packet.Data[33:]),
+		}, true, nil
+	case PacketZCWhisper:
+		if len(packet.Data) < 28 {
+			return WhisperMessage{}, false, fmt.Errorf("ZC_WHISPER too short: %d", len(packet.Data))
+		}
+		return WhisperMessage{
+			Sender:  packetCString(packet.Data[4:28]),
+			Message: packetCString(packet.Data[28:]),
+		}, true, nil
+	default:
 		return WhisperMessage{}, false, nil
 	}
-	if len(packet.Data) < 28 {
-		return WhisperMessage{}, false, fmt.Errorf("ZC_WHISPER too short: %d", len(packet.Data))
-	}
-	return WhisperMessage{
-		Sender:  packetCString(packet.Data[4:28]),
-		Message: packetCString(packet.Data[28:]),
-	}, true, nil
 }
 
+// ParseWhisperAck accepts ZC_ACK_WHISPER 0x0098 (3 bytes: type + result)
+// and packet_wis_end 0x09DF used at PACKETVER >= 20131223 (7 bytes:
+// type, result, AID). Result codes are unchanged: 0 success, 1 offline,
+// 2 ignored, 3 ignored-all.
 func ParseWhisperAck(packet Packet) (WhisperAck, bool, error) {
-	if packet.ID != PacketZCAckWhisper {
+	switch packet.ID {
+	case PacketZCAckWhisper2:
+		if len(packet.Data) < 7 {
+			return WhisperAck{}, false, fmt.Errorf("ZC_ACK_WHISPER 0x09DF too short: %d", len(packet.Data))
+		}
+		return WhisperAck{
+			Result: packet.Data[2],
+			AID:    binary.LittleEndian.Uint32(packet.Data[3:7]),
+		}, true, nil
+	case PacketZCAckWhisper:
+		if len(packet.Data) < 3 {
+			return WhisperAck{}, false, fmt.Errorf("ZC_ACK_WHISPER too short: %d", len(packet.Data))
+		}
+		return WhisperAck{Result: packet.Data[2]}, true, nil
+	default:
 		return WhisperAck{}, false, nil
 	}
-	if len(packet.Data) < 3 {
-		return WhisperAck{}, false, fmt.Errorf("ZC_ACK_WHISPER too short: %d", len(packet.Data))
-	}
-	return WhisperAck{Result: packet.Data[2]}, true, nil
 }
 
 func ParseWhisperIgnoreAck(packet Packet) (WhisperIgnoreAck, bool, error) {
