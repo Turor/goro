@@ -138,7 +138,10 @@ func BakeTerrain(a *Archive, tc *texCache, m *MapInfo) *Terrain {
 	}
 	if rsw != nil {
 		models := map[string]*[6]float32{} // per RSM: minX, minY, minZ, maxX, maxY, maxZ
-		for _, md := range rsw.Models {
+		for mi, md := range rsw.Models {
+			if m.RemovedModels[mi] {
+				continue // remove_walls
+			}
 			bb, ok := models[md.Filename]
 			if !ok {
 				bb = rsmBounds(a, md.Filename)

@@ -692,7 +692,11 @@ func baselineZ(w *World, mode string, skip map[string]bool) map[string]float64 {
 		var sum float64
 		for y := 0; y < m.H; y++ {
 			for x := 0; x < m.W; x++ {
-				if _, cut := m.Carved[y*m.W+x]; m.walk(x, y) && !cut {
+				wk := m.walk(x, y)
+				if o, ok := m.WalkOrig[y*m.W+x]; ok {
+					wk = o != 0
+				}
+				if _, cut := m.Carved[y*m.W+x]; wk && !cut {
 					h := m.hgt(x, y)
 					if o, ok := m.Smoothed[y*m.W+x]; ok {
 						h = float64(o) // seam blends do not move the baseline

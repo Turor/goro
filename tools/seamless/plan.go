@@ -15,11 +15,16 @@ import (
 // entry against the scanned maps (offsets, closest walkable cells, tile
 // regions, estimated edit size) and re-solves the layout with the links.
 type PlanFile struct {
-	Version int         `yaml:"version"`
-	Width   int         `yaml:"width"` // default corridor width in cells
-	Band    int         `yaml:"band"`  // default search depth from the facing edge
-	Entries []PlanEntry `yaml:"entries"`
-	Focus   []PlanFocus `yaml:"focus"`
+	Version int `yaml:"version"`
+	Width   int `yaml:"width"` // default corridor width in cells
+	Band    int `yaml:"band"`  // default search depth from the facing edge
+	// FillVoids fills every black void between placed zones (holes in a
+	// group, and gaps up to VoidGap cells between joined maps) with
+	// interpolated terrain; VoidGap defaults to 64.
+	FillVoids bool        `yaml:"fill_voids"`
+	VoidGap   int         `yaml:"void_gap"`
+	Entries   []PlanEntry `yaml:"entries"`
+	Focus     []PlanFocus `yaml:"focus"`
 }
 
 // PlanEntry is one requested edit.
@@ -50,6 +55,11 @@ type PlanEntry struct {
 	MatchAt      map[string]Pt     `yaml:"match_at,omitempty"`    // height_offset match: target origin in the matched map's frame when the two are not placed together
 	CheckOnly    bool              `yaml:"check_only,omitempty"`  // carve_region: walk the joins without carving
 	RectWeight   float64           `yaml:"rect_weight,omitempty"` // new_maps: cost per cell of a connector field's rectangle over other maps' rectangles
+	Models       []string          `yaml:"models,omitempty"`      // remove_walls: RSW model name substrings (decoded from EUC-KR)
+	Radius       int               `yaml:"radius,omitempty"`      // remove_walls: cells opened around each wall model
+	JoinWidth    map[string]int    `yaml:"join_width,omitempty"`  // carve_region: channel width per join ("a - b"), e.g. a cleared path
+	Edges        map[string]string `yaml:"edges,omitempty"`       // remove_walls: more maps whose walls go only near these sides ("e w n s")
+	EdgeBand     int               `yaml:"edge_band,omitempty"`   // remove_walls: depth of an edges side in cells (default 32)
 	Smooth       int               `yaml:"smooth,omitempty"`      // carve_region: feather band (cells) of the terrain blend at every join
 	SmoothMax    int               `yaml:"smooth_max,omitempty"`  // carve_region: widest feather for a big step (keeps the blend grade low)
 }
@@ -105,7 +115,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)
@@ -176,6 +186,7 @@ type PlanResult struct {
 	NewMaps       []NewMapResult  `json:"new_maps,omitempty"`
 	Carves        []CarveResult   `json:"carves,omitempty"`       // valley connector fields of a new_maps entry
 	Region        *CarveRegion    `json:"carve_region,omitempty"` // carve_region: seams carved and A* checks
+	Walls         []WallResult    `json:"walls,omitempty"`        // remove_walls: per map
 	GlobalGap     float64         `json:"global_sheet_gap_cells"` // same link on the global sheet (-1: same offset)
 	Contact       int             `json:"contact_width_cells"`    // lateral cells where both maps are walkable within 3 cells of each other
 	GlobalOverlap int             `json:"global_sheet_overlap_cells,omitempty"`

@@ -29,6 +29,7 @@ type CarveResult struct {
 	HeightFrom float64        `json:"height_from"`
 	HeightTo   float64        `json:"height_to"`
 	MaxGrade   float64        `json:"max_grade"` // steepest carved stretch (height per cell)
+	Lake       *LakeResult    `json:"lake,omitempty"`
 }
 
 // PathCheck is one A* walk between two maps over their walkable cells.
@@ -597,8 +598,16 @@ func carveValleys(p *PlanFile, res []PlanResult, before, w *World, z map[string]
 			wd = 14
 		}
 		valleyHills(nm)
+		ramp := append([]float32(nil), nm.Height...)
 		cr := carveJoin(w, z, valleyJoin{entry: cs.Entry, kind: "valley", maps: []string{cs.Near, nm.Name, cs.Far}, from: fa, to: fb, width: wd, conn: nm.Name})
 		valleyBanks(nm)
+		if cs.Lake {
+			sh := cs.Shore
+			if sh <= 0 {
+				sh = 10
+			}
+			cr.Lake = makeLake(nm, cs.Side, ramp, sh)
+		}
 		changed = true
 		for i := range res {
 			if res[i].ID == cs.Entry {
@@ -645,7 +654,13 @@ func regionJoins(e PlanEntry, region []string, w, before *World, sides map[strin
 			continue
 		}
 		c := w.Crossings[pr.Crossings[0]]
-		js = append(js, valleyJoin{entry: e.ID, kind: "seam", maps: []string{c.A, c.B}, from: c.ArriveA, to: c.ArriveB, width: wd})
+		jw := wd
+		if v, ok := e.JoinWidth[c.A+" - "+c.B]; ok {
+			jw = v
+		} else if v, ok := e.JoinWidth[c.B+" - "+c.A]; ok {
+			jw = v
+		}
+		js = append(js, valleyJoin{entry: e.ID, kind: "seam", maps: []string{c.A, c.B}, from: c.ArriveA, to: c.ArriveB, width: jw})
 	}
 	for _, n := range sortedKeys(sides) {
 		cs := sides[n]
@@ -751,9 +766,114 @@ func paintValley(t *Terrain, m *MapInfo) {
 		return
 	}
 	for i := range m.Carved {
-		if m.Walk[i] != 0 {
+		if m.Walk[i] != 0 && !m.WallBand[i] {
 			x, y := i%m.W, i/m.W
 			fillCell(t.Albedo, m, x, y, valleyFloor)
+		}
+	}
+}
+
+// paintWallBand repaints the cells a removed city wall stood on with the
+// ground around the band: every band cell takes the colour of the nearest
+// textured cell outside it, then the band is softened with a 5x5 blur.
+func paintWallBand(t *Terrain, m *MapInfo) {
+	if t.Albedo == nil || len(m.WallBand) == 0 {
+		return
+	}
+	paintFromNeighbours(t, m, m.WallBand)
+}
+
+// paintUntextured paints the cells the ground bake left without a surface
+// (its dark default; RO maps leave tiles out where the original client never
+// looked, like the ground behind a city wall) with the ground around them,
+// so they do not read as black voids. It returns the cells painted.
+func paintUntextured(t *Terrain, m *MapInfo) int {
+	if t.Albedo == nil {
+		return 0
+	}
+	band := map[int]bool{}
+	for y := 0; y < m.H; y++ {
+		for x := 0; x < m.W; x++ {
+			c := t.Albedo.RGBAAt(x*TexPx, (m.H-1-y)*TexPx)
+			if c.R == 60 && c.G == 64 && c.B == 70 && !m.Hidden[y*m.W+x] {
+				band[y*m.W+x] = true
+			}
+		}
+	}
+	if len(band) == 0 || len(band) == m.W*m.H {
+		return 0
+	}
+	paintFromNeighbours(t, m, band)
+	return len(band)
+}
+
+// paintFromNeighbours repaints the band cells with the colour of the
+// nearest textured cell outside the band, softened with a 5x5 blur.
+func paintFromNeighbours(t *Terrain, m *MapInfo, band map[int]bool) {
+	n := m.W * m.H
+	col := make([]color.RGBA, n)
+	seen := make([]bool, n)
+	var q []int
+	for i := 0; i < n; i++ {
+		if band[i] {
+			continue
+		}
+		x, y := i%m.W, i/m.W
+		near := false
+		for _, d := range nbr8 {
+			if xx, yy := x+d.X, y+d.Y; xx >= 0 && yy >= 0 && xx < m.W && yy < m.H && band[yy*m.W+xx] {
+				near = true
+				break
+			}
+		}
+		if !near {
+			continue
+		}
+		c := t.Albedo.RGBAAt(x*TexPx, (m.H-1-y)*TexPx)
+		if (c.R == 60 && c.G == 64 && c.B == 70) || int(c.R)+int(c.G)+int(c.B) < 60 {
+			continue
+		}
+		col[i], seen[i] = c, true
+		q = append(q, i)
+	}
+	for len(q) > 0 {
+		i := q[0]
+		q = q[1:]
+		x, y := i%m.W, i/m.W
+		for _, d := range nbr8[:4] {
+			xx, yy := x+d.X, y+d.Y
+			if xx < 0 || yy < 0 || xx >= m.W || yy >= m.H {
+				continue
+			}
+			j := yy*m.W + xx
+			if seen[j] || !band[j] {
+				continue
+			}
+			col[j], seen[j] = col[i], true
+			q = append(q, j)
+		}
+	}
+	out := make([]color.RGBA, n)
+	for i := range band {
+		x, y := i%m.W, i/m.W
+		var r, g, b, k int
+		for dy := -2; dy <= 2; dy++ {
+			for dx := -2; dx <= 2; dx++ {
+				xx, yy := x+dx, y+dy
+				if xx < 0 || yy < 0 || xx >= m.W || yy >= m.H || !seen[yy*m.W+xx] {
+					continue
+				}
+				c := col[yy*m.W+xx]
+				r, g, b, k = r+int(c.R), g+int(c.G), b+int(c.B), k+1
+			}
+		}
+		if k > 0 {
+			out[i] = color.RGBA{uint8(r / k), uint8(g / k), uint8(b / k), 255}
+		}
+	}
+	for i := range band {
+		if out[i].A != 0 {
+			fillCell(t.Albedo, m, i%m.W, i/m.W, out[i])
 		}
 	}
 }

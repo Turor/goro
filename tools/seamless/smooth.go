@@ -105,9 +105,17 @@ func (g blendSeam) h(w *World, z map[string]float64, n string, s, t int) (float6
 	return z[n] + float64(w.Maps[n].Height[i]), true
 }
 
+// walk reads the map's own GAT walkability (before a blend shared it
+// across the overlap).
 func (g blendSeam) walk(w *World, n string, s, t int) bool {
 	i, ok := g.cellAt(w, n, s, t)
-	return ok && w.Maps[n].Walk[i] != 0
+	if !ok {
+		return false
+	}
+	if o, shared := w.Maps[n].WalkOrig[i]; shared {
+		return o != 0
+	}
+	return w.Maps[n].Walk[i] != 0
 }
 
 // owner is the height of the one surface at (s, t): A up to the line, B past it.
@@ -294,6 +302,37 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 				m.Smoothed[i] = m.Height[i]
 			}
 			m.Height[i] = float32(v - z[hidden])
+			// and one walkability: a cell either map can walk is walkable in
+			// both, so the owner's GAT keeps every crossing the overlap had
+			// and a path walks the surface the player stands on
+			if oi, ok := g.cellAt(w, owner, s, t); ok && m.Walk[i] != w.Maps[owner].Walk[oi] && (isWater(w.Maps[owner], oi) || isWater(m, i)) {
+				// water (a lake connector) is never walked: the hidden
+				// cell takes the owner's walkability
+				if m.WalkOrig == nil {
+					m.WalkOrig = map[int]byte{}
+				}
+				if _, ok := m.WalkOrig[i]; !ok {
+					m.WalkOrig[i] = m.Walk[i]
+				}
+				m.Walk[i] = w.Maps[owner].Walk[oi]
+			} else if oi, ok := g.cellAt(w, owner, s, t); ok && m.Walk[i] != w.Maps[owner].Walk[oi] {
+				om := w.Maps[owner]
+				for _, c := range []struct {
+					m *MapInfo
+					i int
+				}{{m, i}, {om, oi}} {
+					if c.m.Walk[c.i] != 0 {
+						continue
+					}
+					if c.m.WalkOrig == nil {
+						c.m.WalkOrig = map[int]byte{}
+					}
+					if _, ok := c.m.WalkOrig[c.i]; !ok {
+						c.m.WalkOrig[c.i] = c.m.Walk[c.i]
+					}
+					c.m.Walk[c.i] = 1
+				}
+			}
 			if m.Hidden == nil {
 				m.Hidden = map[int]bool{}
 			}
@@ -495,3 +534,5 @@ func smoothRegions(p *PlanFile, res []PlanResult, before, w *World, z map[string
 	}
 	return changed
 }
+
+func isWater(m *MapInfo, i int) bool { return m.Water != nil && m.Water[i] != 0 }

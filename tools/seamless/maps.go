@@ -111,6 +111,18 @@ type MapInfo struct {
 	// neighbour owns (the viewer draws one surface there).
 	Smoothed map[int]float32 `json:"-"`
 	Hidden   map[int]bool    `json:"-"`
+	// WalkOrig holds the GAT walk byte of hidden cells that took the
+	// owner's walkability (index -> original)
+	WalkOrig map[int]byte `json:"-"`
+	// WallBand marks the cells a remove_walls entry opened or relaxed (the
+	// viewer paints them with the ground around them)
+	WallBand map[int]bool `json:"-"`
+	// RemovedModels are RSW model indexes a remove_walls entry deleted
+	RemovedModels map[int]bool `json:"-"`
+	// Lake is set on a connector turned into a lake with a bridge
+	Lake *LakeResult `json:"-"`
+	// Fill is set on a void fill patch (class "fill")
+	Fill *VoidFill `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {

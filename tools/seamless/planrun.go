@@ -79,6 +79,9 @@ type PlanReport struct {
 	NewOverlaps    []Overlap       `json:"new_non_neighbour_overlaps"`
 	EstCellsTotal  int             `json:"est_cells_total"`
 	Alternatives   []Alternative   `json:"alternatives,omitempty"`
+	// Voids between placed zones before and after the fill patches
+	VoidsBefore *VoidStats `json:"voids_before,omitempty"`
+	VoidsAfter  *VoidStats `json:"voids_after,omitempty"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -121,6 +124,13 @@ func runPlan(args []string) error {
 	}
 	defer a.Close()
 	before := BuildWorld(maps, warps, c.thresh, c.anchor)
+	// city walls come out of their fields before anything is placed
+	wallRes := map[string]PlanResult{}
+	for _, e := range p.Entries {
+		if e.Type == "remove_walls" {
+			wallRes[e.ID] = removeWalls(a, maps, e)
+		}
+	}
 	keep := p.keepPairs()
 	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep})
 	var res []PlanResult
@@ -133,7 +143,9 @@ func runPlan(args []string) error {
 	var seqLinks []Link
 	for _, e := range p.Entries {
 		var r PlanResult
-		if e.Type == "height_offset" || e.Type == "carve_region" {
+		if e.Type == "remove_walls" {
+			r = wallRes[e.ID]
+		} else if e.Type == "height_offset" || e.Type == "carve_region" {
 			r = PlanResult{ID: e.ID, Type: e.Type, Request: e.Request, Maps: e.Maps, Status: "pending"} // resolved on the final layout and height baseline below
 		} else if e.Type == "new_map" {
 			var nm *MapInfo
@@ -261,6 +273,11 @@ func runPlan(args []string) error {
 	}
 	// terrain blend across every carve_region seam (heights only)
 	if smoothRegions(p, res, before, &hw, zb, newSide) {
+		for _, n := range sortedKeys(hw.Maps) {
+			if m := hw.Maps[n]; m.Lake != nil {
+				settleLake(m)
+			}
+		}
 		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
 		hw = *after
 		hw.Z = zb
@@ -372,13 +389,32 @@ func runPlan(args []string) error {
 	if err := os.WriteFile(filepath.Join(out, "plan-report.md"), []byte(rep.markdown()), 0o644); err != nil {
 		return err
 	}
+	ew := &hw
+	if p.FillVoids {
+		gap := p.VoidGap
+		if gap <= 0 {
+			gap = 64
+		}
+		filled, vs := fillVoids(&hw, zb, gap)
+		va := measureVoids(filled, gap)
+		rep.VoidsBefore, rep.VoidsAfter = &vs, &va
+		ew = filled
+		b, _ := json.MarshalIndent(rep, "", "  ")
+		if err := os.WriteFile(filepath.Join(out, "plan-report.json"), append(b, '\n'), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(out, "plan-report.md"), []byte(rep.markdown()), 0o644); err != nil {
+			return err
+		}
+		fmt.Printf("voids: %d cells between zones (%d in holes, %d in gaps between joined maps) -> %d after %d fill patches\n", vs.Cells, vs.HoleCells, vs.GapCells, va.Cells, vs.Patches)
+	}
 	if *export != "" {
-		est, err := ExportViewer(a, &hw, res, p.Focus, *export, *step, map[string]map[string]float64{"solved per-map offsets (seam solve)": after.Z, "anchored (seam solve pulled to the mean planes)": anch}, *heights)
+		est, err := ExportViewer(a, ew, res, p.Focus, *export, *step, map[string]map[string]float64{"solved per-map offsets (seam solve)": after.Z, "anchored (seam solve pulled to the mean planes)": anch}, *heights)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes, %d with valley cells); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge, %d valley cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f\n",
-			est.Maps, est.Textured, est.Water, est.Models, est.Valleys, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.Grid.Valley, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1])
+		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes, %d with valley cells); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge, %d valley cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f; %d untextured cells painted from their neighbours\n",
+			est.Maps, est.Textured, est.Water, est.Models, est.Valleys, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.Grid.Valley, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1], est.Untextured)
 	}
 	fmt.Printf("plan: %d entries, %d new links; groups %d->%d, placed %d->%d, corner loops %d->%d (worst %.1f), lateral>3 %d->%d, est cells %d\n",
 		len(res), len(links), rep.Before.Groups, rep.After.Groups, rep.Before.Placed, rep.After.Placed,
@@ -567,6 +603,48 @@ func (r PlanReport) markdown() string {
 				bd = "yes"
 			}
 			fmt.Fprintf(&b, "| %s | %s | %s | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f |\n", s.In, s.Out, bd, s.TerrainDZ, s.RawStep, s.UniformStep, s.PerMapStep, s.WorldStep, s.FlatStep)
+		}
+	}
+	for _, e := range r.Entries {
+		if len(e.Walls) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\n## %s: city walls removed\n\n%s\n\n| map | models | by name | cells opened | cells relaxed | steepest step in the band |\n|---|---|---|---|---|---|\n", e.ID, e.Detail)
+		for _, w := range e.Walls {
+			var names []string
+			for _, k := range sortedKeys(w.Names) {
+				names = append(names, fmt.Sprintf("%s %d", k, w.Names[k]))
+			}
+			fmt.Fprintf(&b, "| %s | %d | %s | %d | %d | %.2f -> %.2f |\n", w.Map, w.Models, strings.Join(names, ", "), w.Opened, w.Relaxed, w.Before, w.After)
+		}
+		b.WriteString("\nClient edit list (RSW model indexes to delete; positions in GAT cells, north-up):\n\n| map | rsw index | model | x | y | rot |\n|---|---|---|---|---|---|\n")
+		for _, w := range e.Walls {
+			for _, m := range w.List {
+				fmt.Fprintf(&b, "| %s | %d | %s | %.1f | %.1f | %.0f |\n", w.Map, m.Index, m.Name, m.X, m.Y, m.Rot)
+			}
+		}
+	}
+	for _, e := range r.Entries {
+		for _, c := range e.Carves {
+			l := c.Lake
+			if l == nil {
+				continue
+			}
+			fmt.Fprintf(&b, "\n## %s: %s is a lake with a bridge\n\nWater level %.2f (local cells; lake bed %.2f), %d water cells, %d shore rows at each joined edge. Bridge deck %d walkable cells, %d-%d cells wide over the water, lowest deck %.2f (%.2f above the water), steepest row-to-row deck step %.2f. Viewer: %d boxes (deck, rails, piers).\n\nClient edit list (RSW models to add; GAT cells of %s, north-up):\n\n| model | x | y | z | rot | scale |\n|---|---|---|---|---|---|\n",
+				e.ID, l.Map, l.Level, l.Bed, l.Water, l.Shore, l.Deck, l.DeckWidth[0], l.DeckWidth[1], l.DeckLow, l.Clearance, l.MaxDeckRow, l.Boxes, l.Map)
+			for _, m := range l.Models {
+				fmt.Fprintf(&b, "| %s | %.1f | %.1f | %.2f | %.0f | %.1f |\n", m.Name, m.X, m.Y, m.Z, m.Rot, m.Scale)
+			}
+		}
+	}
+	if v := r.VoidsBefore; v != nil {
+		after := 0
+		if r.VoidsAfter != nil {
+			after = r.VoidsAfter.Cells
+		}
+		fmt.Fprintf(&b, "\n## Voids between zones\n\n%d uncovered cells inside the placed groups (%d in holes the maps enclose, %d in gaps up to the gap limit between joined maps) -> %d after %d fill patches. A patch covers one void plus a 1-cell rim; its heights and walkable share are interpolated (harmonic) from the surrounding maps' edge cells and its ground colour from their textures. The patches are new terrain the client needs as well.\n\n| patch | origin | size | cells | walkable | height | steepest step | neighbours |\n|---|---|---|---|---|---|---|---|\n", v.Cells, v.HoleCells, v.GapCells, after, v.Patches)
+		for _, f := range v.Fills {
+			fmt.Fprintf(&b, "| %s | %d,%d | %dx%d | %d | %d | %.1f..%.1f | %.2f | %s |\n", f.Name, f.Origin.X, f.Origin.Y, f.W, f.H, f.Cells, f.Walkable, f.HeightLo, f.HeightHi, f.MaxSlope, strings.Join(f.Neighbours, ", "))
 		}
 	}
 	b.WriteString("\n## Plan links in the solve\n\n| id | maps | global sheet vs link offset | residual after solve |\n|---|---|---|---|\n")

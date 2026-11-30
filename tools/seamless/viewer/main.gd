@@ -13,6 +13,7 @@ const DATA := "res://data/"
 const COL_NEW := Color(0.95, 0.36, 0.78)
 const COL_EXT := Color(0.98, 0.72, 0.25)  # strip folded into an existing map (extend)
 const COL_VALLEY := Color(0.55, 0.78, 0.38)  # connector field made of hills and one carved valley
+const COL_FILL := Color(0.5, 0.56, 0.44)  # void fill patch between zones (terrain interpolated from its neighbours)
 const FETCHERS := 4
 ## GPU budget: the web build keeps at most this many maps built (nearest to
 ## where the camera looks; ?maps=N in the URL overrides it), the native build
@@ -355,11 +356,15 @@ func _map_tint(m: Dictionary) -> Color:
 		return COL_EXT
 	if m["class"] == "valley":
 		return COL_VALLEY
+	if m["class"] == "fill":
+		return COL_FILL
 	if m["class"] == "town":
 		return Color(0.78, 0.68, 0.45)
 	return Color(0.45, 0.52, 0.42)
 
 func _add_label(m: Dictionary) -> void:
+	if m["class"] == "fill":
+		return  # void fill patches carry no label
 	var lab := Label3D.new()
 	lab.text = m["name"] + (" (new)" if m["class"] == "new" else "")
 	if m["class"] == "valley":
@@ -372,6 +377,7 @@ func _add_label(m: Dictionary) -> void:
 	lab.outline_size = 12
 	lab.modulate = Color(0.92, 0.93, 0.96)
 	lab.visibility_range_end = 2500.0
+	lab.visibility_range_begin = 280.0  # out of the way in close-ups
 	lab.set_meta("map", m["name"])
 	add_child(lab)
 	_place_label(lab)
@@ -944,7 +950,16 @@ func _shots(args: Array) -> void:
 		_look_at_point(_seam_pos(hit), 170.0)
 		shot_title.text = "seam #%d %s  (GAT grid)" % [int(hit["n"]), hit["label"]]
 		await _snap(dir, "%s-grid.png" % tag)
+		# straight down from 220 cells
+		pitch = -1.45
+		yaw = 0.0
+		cam.position = _seam_pos(hit) + Vector3(0, sin(1.45), cos(1.45)) * 220.0
+		_apply_rot()
+		shot_title.text = "seam #%d %s  (GAT grid, from above)" % [int(hit["n"]), hit["label"]]
+		await _snap(dir, "%s-above-grid.png" % tag)
 		_set_grid(0)
+		shot_title.text = "seam #%d %s  (terrain, from above, height x3)" % [int(hit["n"]), hit["label"]]
+		await _snap(dir, "%s-above.png" % tag)
 	for gi in index["groups"].size():
 		var g: Dictionary = index["groups"][gi]
 		if not String(g["name"]).ends_with("-height") or (only.size() > 0 and not only.has(g["name"])):

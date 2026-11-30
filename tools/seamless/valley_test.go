@@ -192,11 +192,54 @@ func TestPlanRegionPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rep struct {
-		Entries []PlanResult `json:"entries"`
+		Entries     []PlanResult `json:"entries"`
+		VoidsBefore *VoidStats   `json:"voids_before"`
+		VoidsAfter  *VoidStats   `json:"voids_after"`
 	}
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		t.Fatal(err)
 	}
+	// t409u: no black voids between placed zones
+	if rep.VoidsBefore == nil || rep.VoidsAfter == nil {
+		t.Fatal("plan has no void fill")
+	}
+	t.Logf("voids: %d cells (%d holes, %d gaps) -> %d after %d patches", rep.VoidsBefore.Cells, rep.VoidsBefore.HoleCells, rep.VoidsBefore.GapCells, rep.VoidsAfter.Cells, rep.VoidsBefore.Patches)
+	if rep.VoidsAfter.Cells != 0 {
+		t.Errorf("%d void cells left between zones", rep.VoidsAfter.Cells)
+	}
+	walls := map[string]int{}
+	for _, e := range rep.Entries {
+		for _, w := range e.Walls {
+			walls[w.Map] = w.Models
+			t.Logf("%s %s: %d wall models removed, %d cells opened, step %.2f -> %.2f", e.ID, w.Map, w.Models, w.Opened, w.Before, w.After)
+			if w.After > 1.5 {
+				t.Errorf("%s %s: wall band step %.2f", e.ID, w.Map, w.After)
+			}
+		}
+	}
+	for _, n := range []string{"gef_fild00", "gef_fild04", "gef_fild07"} {
+		if walls[n] == 0 {
+			t.Errorf("no city wall removed from %s", n)
+		}
+	}
+	// t410u: pay_fild12 is a lake with a bridge deck
+	var lake *LakeResult
+	for _, e := range rep.Entries {
+		for _, c := range e.Carves {
+			if c.Lake != nil && c.Lake.Map == "pay_fild12" {
+				lake = c.Lake
+			}
+		}
+	}
+	if lake == nil {
+		t.Error("pay_fild12 is not a lake")
+	} else {
+		t.Logf("pay_fild12 lake: level %.2f, %d water cells, deck %d cells %v wide, clearance %.2f, %d bridge models", lake.Level, lake.Water, lake.Deck, lake.DeckWidth, lake.Clearance, len(lake.Models))
+		if lake.Water < 3000 || lake.DeckWidth[0] < 6 || lake.DeckWidth[1] > 10 || lake.Clearance < 1 || len(lake.Models) < 3 || lake.MaxDeckRow > 1 {
+			t.Errorf("pay_fild12 lake: %+v", lake)
+		}
+	}
+	joins := map[string]bool{}
 	n := 0
 	for _, e := range rep.Entries {
 		if e.Region == nil {
@@ -204,6 +247,7 @@ func TestPlanRegionPaths(t *testing.T) {
 		}
 		for _, p := range e.Region.Paths {
 			n++
+			joins[p.Join] = p.Found
 			t.Logf("%s %s: walkable=%v path=%d steepest=%.2f", e.ID, p.Join, p.Found, p.Steps, p.MaxStep)
 			if !p.Found {
 				t.Errorf("%s: %s cannot be walked", e.ID, p.Join)
@@ -225,5 +269,11 @@ func TestPlanRegionPaths(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("no carve_region joins checked")
+	}
+	// the Geffen joins of t409u, 103 and 104 among them
+	for _, j := range []string{"pay_fild01 - pay_fild12 - payon", "gef_fild05 - gef_fild07", "gef_fild06 - gef_fild08", "gef_fild00 - geffen", "gef_fild04 - geffen", "gef_fild07 - geffen"} {
+		if f, ok := joins[j]; !ok || !f {
+			t.Errorf("Geffen join %s: checked %v walkable %v", j, ok, f)
+		}
 	}
 }
