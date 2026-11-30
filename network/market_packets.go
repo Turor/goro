@@ -21,6 +21,13 @@ const (
 	PacketZCMarketOpen2    uint16 = 0x0b7a
 	PacketCZMarketPurchase uint16 = 0x09d6
 	PacketZCMarketResult   uint16 = 0x09d7
+	// PacketZCMarketResult2 is ZC_NPC_MARKET_PURCHASE_RESULT at
+	// PACKETVER_MAIN_NUM >= 20190807: a uint16 result, then 10-byte entries.
+	PacketZCMarketResult2 uint16 = 0x0b4e
+	// Main-client market_buy_result values (clif.h, the non-RE branch).
+	MarketBuyResultError   uint16 = 0
+	MarketBuyResultSuccess uint16 = 1
+	marketResultEntry             = 10
 	PacketCZMarketClose    uint16 = 0x09d8
 
 	PacketCZBarterPurchase         uint16 = 0x0b0f
@@ -344,4 +351,64 @@ func (c *Client) SendHotkeyTab(tab, index uint16, slot HotkeySlot) error {
 		return c.Send(BuildHotkeyPacketV2(tab, index, slot))
 	}
 	return c.SendHotkey(index, slot)
+}
+
+// MarketPurchased is one PACKET_ZC_NPC_MARKET_PURCHASE_RESULT_sub entry.
+type MarketPurchased struct {
+	ItemID uint32
+	Qty    uint16
+	Price  uint32
+}
+
+// MarketPurchaseResult is ZC_NPC_MARKET_PURCHASE_RESULT. Hercules fills the
+// list only on success, with the amount bought and the shop's unit price.
+type MarketPurchaseResult struct {
+	Result uint16
+	Items  []MarketPurchased
+}
+
+// Success reports whether the purchase went through. The main client has
+// only success and error; zeny, weight and stock failures all send 0.
+func (r MarketPurchaseResult) Success() bool {
+	return r.Result == MarketBuyResultSuccess || len(r.Items) > 0
+}
+
+// ParseMarketPurchaseResult reads 0x0b4e (uint16 result) and the legacy
+// 0x09d7 (uint8 result). Entries are uint32 ITID, uint16 qty, uint32 price.
+func ParseMarketPurchaseResult(p Packet) (MarketPurchaseResult, bool, error) {
+	head := 0
+	switch p.ID {
+	case PacketZCMarketResult2:
+		head = 6
+	case PacketZCMarketResult:
+		head = 5
+	default:
+		return MarketPurchaseResult{}, false, nil
+	}
+	if len(p.Data) < head {
+		return MarketPurchaseResult{}, true, fmt.Errorf("ZC_NPC_MARKET_PURCHASE_RESULT: invalid length %d", len(p.Data))
+	}
+	if n := int(binary.LittleEndian.Uint16(p.Data[2:4])); n != len(p.Data) {
+		return MarketPurchaseResult{}, true, fmt.Errorf("ZC_NPC_MARKET_PURCHASE_RESULT: length field %d, got %d", n, len(p.Data))
+	}
+	body := p.Data[head:]
+	if len(body)%marketResultEntry != 0 {
+		return MarketPurchaseResult{}, true, fmt.Errorf("ZC_NPC_MARKET_PURCHASE_RESULT: trailing %d bytes", len(body)%marketResultEntry)
+	}
+	res := MarketPurchaseResult{}
+	if head == 6 {
+		res.Result = binary.LittleEndian.Uint16(p.Data[4:6])
+	} else {
+		res.Result = uint16(p.Data[4])
+	}
+	res.Items = make([]MarketPurchased, 0, len(body)/marketResultEntry)
+	for i := 0; i < len(body); i += marketResultEntry {
+		e := body[i : i+marketResultEntry]
+		res.Items = append(res.Items, MarketPurchased{
+			ItemID: binary.LittleEndian.Uint32(e[0:4]),
+			Qty:    binary.LittleEndian.Uint16(e[4:6]),
+			Price:  binary.LittleEndian.Uint32(e[6:10]),
+		})
+	}
+	return res, true, nil
 }
