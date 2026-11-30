@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,6 +123,57 @@ func TestValleyConnectorAndClear(t *testing.T) {
 // TestPlanRegionPaths runs the shipped plan on real data when
 // SEAMLESS_HERC and SEAMLESS_DATA (and optionally SEAMLESS_LOOSE) are set
 // and fails when a carve_region join cannot be walked.
+func TestSmoothSeamStep(t *testing.T) {
+	a, b := box("a", 100, 100), box("b", 100, 100)
+	for i := range b.Height {
+		b.Height[i] = 12 // a 12-cell cliff where the two maps meet
+		a.Height[i] = float32(i%100) * 0.02
+	}
+	w := BuildWorld(map[string]*MapInfo{"a": a, "b": b}, pairWarps("a", "b", 0), 10, "a")
+	fa, fb, ok := crossingEnds(w, "a", "b")
+	if !ok {
+		t.Fatal("no crossing")
+	}
+	if _, ok := pairSeam(w, "a", "b"); !ok {
+		t.Fatalf("no overlap between a %v and b %v", w.Pos["a"], w.Pos["b"])
+	}
+	z := map[string]float64{"a": 0, "b": 0}
+	zb := baselineZ(w, "mean", nil)
+	j := valleyJoin{entry: "T", kind: "seam", maps: []string{"a", "b"}, from: fa, to: fb}
+	sm := smoothJoins(w, z, []valleyJoin{j}, 16, 32)
+	if len(sm) != 1 {
+		t.Fatalf("seams %d", len(sm))
+	}
+	r := sm[0]
+	if r.Before.MaxStep < 9 {
+		t.Fatalf("before step %.2f", r.Before.MaxStep)
+	}
+	if r.After.MaxStep > 0.5 || r.After.MaxSlope > 1 || r.After.MaxKink > 0.5 {
+		t.Fatalf("seam not blended: %+v", r.After)
+	}
+	if r.Grade > 0.31 || r.Feather < 16 {
+		t.Fatalf("feather %d grade %.2f", r.Feather, r.Grade)
+	}
+	if len(a.Hidden)+len(b.Hidden) == 0 {
+		t.Fatal("no cells handed to the owner")
+	}
+	if pc := checkJoin(w, z, j); !pc.Found || pc.MaxStep > 1 {
+		t.Fatalf("blended seam path: %+v", pc)
+	}
+	if z2 := baselineZ(w, "mean", nil); math.Abs(z2["a"]-zb["a"]) > 1e-6 || math.Abs(z2["b"]-zb["b"]) > 1e-6 {
+		t.Fatalf("blend moved the baseline: %v -> %v", zb, z2)
+	}
+}
+
+// Limits for the Payon region seams after the terrain blend (t408u).
+const (
+	smoothMaxStep     = 2.0 // height jump across the seam line, any cell
+	smoothMaxWalkStep = 1.0 // same where both sides are walkable
+	smoothMaxSlope    = 2.0 // steepest cell-to-cell rise within 3 cells of the line
+	smoothMaxKink     = 1.2 // slope difference across the line
+	pathMaxStep       = 3.0 // steepest step on any A* join path
+)
+
 func TestPlanRegionPaths(t *testing.T) {
 	herc, data := os.Getenv("SEAMLESS_HERC"), os.Getenv("SEAMLESS_DATA")
 	if herc == "" || data == "" {
@@ -155,6 +207,19 @@ func TestPlanRegionPaths(t *testing.T) {
 			t.Logf("%s %s: walkable=%v path=%d steepest=%.2f", e.ID, p.Join, p.Found, p.Steps, p.MaxStep)
 			if !p.Found {
 				t.Errorf("%s: %s cannot be walked", e.ID, p.Join)
+			}
+			if p.MaxStep > pathMaxStep {
+				t.Errorf("%s: %s steepest path step %.2f > %.1f at %v", e.ID, p.Join, p.MaxStep, pathMaxStep, p.MaxAt)
+			}
+		}
+		if len(e.Region.Smooth) == 0 {
+			t.Errorf("%s: no seams blended", e.ID)
+		}
+		for _, sm := range e.Region.Smooth {
+			a := sm.After
+			t.Logf("%s seam %s/%s: step %.2f -> %.2f, slope %.2f -> %.2f, kink %.2f -> %.2f", e.ID, sm.A, sm.B, sm.Before.MaxStep, a.MaxStep, sm.Before.MaxSlope, a.MaxSlope, sm.Before.MaxKink, a.MaxKink)
+			if a.MaxStep > smoothMaxStep || a.WalkStep > smoothMaxWalkStep || a.MaxSlope > smoothMaxSlope || a.MaxKink > smoothMaxKink {
+				t.Errorf("%s: seam %s/%s not smooth: %+v", e.ID, sm.A, sm.B, a)
 			}
 		}
 	}

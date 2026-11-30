@@ -44,12 +44,14 @@ type PlanEntry struct {
 	Width        int               `yaml:"width,omitempty"`
 	Side         string            `yaml:"side,omitempty"` // portal_move: edge the portal moves to
 	Notes        string            `yaml:"notes,omitempty"`
-	Connectors   []Connector       `yaml:"connectors,omitempty"` // new_maps: connector fields placed together
-	Align        *AlignSpec        `yaml:"align,omitempty"`      // new_maps: pull the shift toward this relation
-	Clear        *ClearSpec        `yaml:"clear,omitempty"`      // new_maps: shift exactly far enough that A no longer overlaps B
-	MatchAt      map[string]Pt     `yaml:"match_at,omitempty"`
+	Connectors   []Connector       `yaml:"connectors,omitempty"`  // new_maps: connector fields placed together
+	Align        *AlignSpec        `yaml:"align,omitempty"`       // new_maps: pull the shift toward this relation
+	Clear        *ClearSpec        `yaml:"clear,omitempty"`       // new_maps: shift exactly far enough that A no longer overlaps B
+	MatchAt      map[string]Pt     `yaml:"match_at,omitempty"`    // height_offset match: target origin in the matched map's frame when the two are not placed together
 	CheckOnly    bool              `yaml:"check_only,omitempty"`  // carve_region: walk the joins without carving
-	RectWeight   float64           `yaml:"rect_weight,omitempty"` // new_maps: cost per cell of a connector field's rectangle over other maps' rectangles   // height_offset match: target origin in the matched map's frame when the two are not placed together
+	RectWeight   float64           `yaml:"rect_weight,omitempty"` // new_maps: cost per cell of a connector field's rectangle over other maps' rectangles
+	Smooth       int               `yaml:"smooth,omitempty"`      // carve_region: feather band (cells) of the terrain blend at every join
+	SmoothMax    int               `yaml:"smooth_max,omitempty"`  // carve_region: widest feather for a big step (keeps the blend grade low)
 }
 
 // ClearSpec fixes a new_maps shift on one axis to the width of the overlap

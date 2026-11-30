@@ -106,6 +106,11 @@ type MapInfo struct {
 	// Carved holds the stored height of every blocked cell a valley made
 	// walkable (index -> original height).
 	Carved map[int]float32 `json:"-"`
+	// Smoothed holds the stored height of every cell a seam blend moved
+	// (index -> original); Hidden marks cells past a blended seam that the
+	// neighbour owns (the viewer draws one surface there).
+	Smoothed map[int]float32 `json:"-"`
+	Hidden   map[int]bool    `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {

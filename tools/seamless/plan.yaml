@@ -273,6 +273,11 @@ entries:
     type: carve_region
     maps: [payon, pay_arche, pay_gld, "pay_fild0*", pay_fild10, alberta, moc_fild01, moc_fild02, moc_fild03]
     width: 8
+    # t408u: "pretty much all the connections in the payon region need some terrain smoothing to connect
+    # well at the points" - blend the terrain across every seam of these joins (feather 16 cells each
+    # side, widened up to 32 for a big step so the added grade stays <= 0.3 per cell)
+    smooth: 16
+    smooth_max: 32
     notes: >-
       every portal seam between two Payon-region maps gets a channel carved through the border hills from
       one map's arrival cell to the other's (only blocked cells change, heights ramp between the walkable
