@@ -926,10 +926,8 @@ func (r *gpuRenderer) drawShadowSprites(pass *wgpu.RenderPassEncoder, screen *Fr
 	if r == nil || r.shadowSpritePipeline == nil || r.billboardQuadBuf == nil || r.shadowUniform == nil || screen == nil {
 		return nil
 	}
-	// Korangar lighting: sprites receive the sun shadow instead of casting.
-	if screen.sunLight.Unbaked {
-		return nil
-	}
+	// Sprites cast the sun shadow, as Korangar entities do
+	// (passes/directional_shadow/entity.slang).
 	casters := shadowCasterBillboards(screen.worldBillboards)
 	if len(casters) == 0 {
 		return nil

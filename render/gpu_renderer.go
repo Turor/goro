@@ -718,7 +718,8 @@ func (r *gpuRenderer) Draw(ctx *gogpu.Context, screen *Frame) (bool, error) {
 		r.hallucination.releaseTarget()
 	}
 	worldTarget := output
-	bloomActive := r.bloomEnabled && screen.camera.Enabled
+	// Starlight nights always glow: lamps bloom even with the bloom setting off.
+	bloomActive := (r.bloomEnabled || screen.sunLight.Starlight) && screen.camera.Enabled
 	if bloomActive {
 		if r.bloom == nil {
 			var err error
@@ -731,7 +732,7 @@ func (r *gpuRenderer) Draw(ctx *gogpu.Context, screen *Frame) (bool, error) {
 			return false, fmt.Errorf("prepare bloom: %w", err)
 		}
 		worldTarget = r.bloom.targets[0].view
-	} else if r.bloom != nil && !r.bloomEnabled {
+	} else if r.bloom != nil && !r.bloomEnabled && !screen.sunLight.Starlight {
 		r.bloom.releaseTargets()
 	}
 	ssaoActive := r.ssaoEnabled && screen.camera.Enabled && r.sampleCount == 1

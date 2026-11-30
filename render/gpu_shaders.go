@@ -157,11 +157,31 @@ fn point_term(light: PointLightGPU, world_pos: vec3<f32>, unit_normal: vec3<f32>
 	return light.color_intensity.xyz * intensity * atten * atten * ndotl;
 }
 
+// point_halo is this pixel's lamp glow on starlight nights: each light's
+// colour by its falloff, whatever the surface faces, so lamps sit in a soft
+// halo. tile_point_term fills it while it walks the tile.
+var<private> point_halo: vec3<f32>;
+
+fn point_glow(light: PointLightGPU, world_pos: vec3<f32>) -> vec3<f32> {
+	let range = light.pos_range.w;
+	let to_light = light.pos_range.xyz - world_pos;
+	let d2 = dot(to_light, to_light);
+	if (range <= 0.0 || light.color_intensity.w <= 0.0 || d2 >= range * range) {
+		return vec3<f32>(0.0);
+	}
+	// A tighter falloff than the light itself: the halo hugs the lamp.
+	let atten = 1.0 - d2 / (range * range);
+	let a2 = atten * atten;
+	return light.color_intensity.xyz * a2 * a2;
+}
+
 fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
 	// framebuffer_tile reads pixel.y / screen.y * tiles.y from the top row.
 	let tile = framebuffer_tile(pixel);
 	let count = min(tile_count_at(tile), MAX_LIGHTS_PER_TILE);
 	var sum = vec3<f32>(0.0);
+	point_halo = vec3<f32>(0.0);
+	let glow = lighting.debug.w >= 0.5;
 	if (count == 0u) {
 		return sum;
 	}
@@ -180,7 +200,11 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 		}
 		let index = (word >> ((slot % 4u) * 8u)) & 255u;
 		if (index < 64u) {
-			sum = sum + point_term(light_at(index), world_pos, unit_normal);
+			let light = light_at(index);
+			sum = sum + point_term(light, world_pos, unit_normal);
+			if (glow) {
+				point_halo = point_halo + point_glow(light, world_pos);
+			}
 		}
 	}
 	return sum;
@@ -263,9 +287,9 @@ fn sun_ndotl(normal: vec3<f32>) -> f32 {
 }
 
 // night_grade is the starlight night (debug.w): a moonlit grade on the
-// linear lit colour. Shadows are lifted toward blue-silver instead of
-// crushed, colour is gently desaturated toward cool moonlight, and bright
-// lamp-lit pixels keep their warmth so lights read as soft glows.
+// linear lit colour. Colour leans gently toward cool moonlight and bright
+// lamp-lit pixels keep their warmth. There is no haze: the night reads
+// through the moon and the lamps' glow (lit_color), not a lifted fog.
 fn night_grade(c: vec3<f32>) -> vec3<f32> {
 	if (lighting.debug.w < 0.5) {
 		return c;
@@ -273,12 +297,49 @@ fn night_grade(c: vec3<f32>) -> vec3<f32> {
 	let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 	let moon = vec3<f32>(luma) * vec3<f32>(0.78, 0.90, 1.22);
 	let warm = clamp((luma - 0.35) / 0.55, 0.0, 1.0);
-	var graded = mix(mix(c, moon, 0.2), c, warm);
-	// Silver haze: a faint cool glow over everything but lamp light, and a
-	// blue lift in the shadows so blacks never crush.
-	graded = graded + vec3<f32>(0.008, 0.010, 0.020) * (1.0 - warm);
-	graded = graded + vec3<f32>(0.008, 0.012, 0.030) * (1.0 - clamp(luma / 0.3, 0.0, 1.0));
-	return graded;
+	return mix(mix(c, moon, 0.2), c, warm);
+}
+
+// STARLIGHT_HALO is the most a lamp halo adds; STARLIGHT_LAMP_PEAK is the
+// most moonlight plus lamp light multiplies a surface by. Both approach
+// their limit softly, so towns full of overlapping lamps (Comodo) glow
+// instead of washing out.
+const STARLIGHT_HALO: f32 = 0.12;
+const STARLIGHT_LAMP_PEAK: f32 = 1.15;
+
+// light_shoulder keeps light below 0.8 as it is and rolls the rest off
+// toward STARLIGHT_LAMP_PEAK.
+fn light_shoulder(l: vec3<f32>) -> vec3<f32> {
+	let knee = 0.8;
+	let room = STARLIGHT_LAMP_PEAK - knee;
+	let over = max(l - vec3<f32>(knee), vec3<f32>(0.0));
+	return min(max(l, vec3<f32>(0.0)), vec3<f32>(knee)) + over / (vec3<f32>(1.0) + over / room);
+}
+
+fn soft_limit(x: vec3<f32>, limit: f32) -> vec3<f32> {
+	let v = max(x, vec3<f32>(0.0));
+	return v * limit / (v + vec3<f32>(limit));
+}
+
+// night_shoulder rolls bright night colour off above 0.8 toward white, per
+// channel, so lamp-lit surfaces stay coloured.
+fn night_shoulder(c: vec3<f32>) -> vec3<f32> {
+	let over = max(c - vec3<f32>(0.8), vec3<f32>(0.0));
+	return min(c, vec3<f32>(0.8)) + over / (vec3<f32>(1.0) + over / 0.2);
+}
+
+// lit_color combines a linear albedo with ambient + sun and the point
+// lights, in sRGB. By day (and on plain nights) the sum saturates at one,
+// as in Korangar. On starlight nights the lamps add on top of the moonlit
+// colour, up to STARLIGHT_LAMP_PEAK, plus their halo.
+fn lit_color(base: vec3<f32>, ambient_sun: vec3<f32>, points: vec3<f32>) -> vec3<f32> {
+	let albedo = srgb_to_linear(base);
+	if (lighting.debug.w >= 0.5) {
+		let light = light_shoulder(clamp(ambient_sun, vec3<f32>(0.0), vec3<f32>(1.0)) + points);
+		let lit = albedo * light + soft_limit(point_halo, STARLIGHT_HALO);
+		return linear_to_srgb(night_shoulder(night_grade(lit)));
+	}
+	return linear_to_srgb(albedo * clamp(ambient_sun + points, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 
 fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>, receive_shadow: bool) -> vec3<f32> {
@@ -287,18 +348,34 @@ fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixe
 	if (receive_shadow) {
 		visibility = shadow_visibility(world_pos, normal);
 	}
-	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
-	return linear_to_srgb(night_grade(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0))));
+	let points = tile_point_term(world_pos, pixel, normal);
+	return lit_color(base, ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility, points);
 }
 
+// SPRITE_FLOOR is the least light a sprite gets, as a fraction of white
+// tinted by the ambient colour: sprites are flat paintings and should read
+// close to Classic in full light and stay readable in caves.
+const SPRITE_FLOOR: f32 = 0.72;
+
 // sprite_light is the Korangar entity model (debug.z): the sprite is an
-// upright cylinder facing the camera, and it takes the sun shadow at a point
-// lifted off the ground so the feet do not shadow themselves.
+// upright cylinder facing the camera. The sun wraps around it (half
+// Lambert) so a lit character is near its painted colours, as in Classic.
+// It takes the sun shadow at a point lifted off the ground and moved toward
+// the sun, so neither its feet nor its own cast shadow darken it.
 fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
-	let visibility = shadow_visibility(world_pos + vec3<f32>(0.0, 0.35, 0.0), vec3<f32>(0.0));
-	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
-	return linear_to_srgb(night_grade(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0))));
+	let ray = lighting.sun_dir.xyz;
+	var toward_sun = vec3<f32>(0.0, 1.0, 0.0);
+	if (length(ray) > 0.000001) {
+		toward_sun = -normalize(ray);
+	}
+	let visibility = shadow_visibility(world_pos + vec3<f32>(0.0, 0.35, 0.0) + toward_sun * 0.6, vec3<f32>(0.0));
+	let wrap = 0.5 + 0.5 * sun_ndotl(normal);
+	let lit = ambient + lighting.sun_color.rgb * wrap * visibility;
+	let tint = ambient / max(max(max(ambient.r, ambient.g), ambient.b), 0.000001);
+	let floor_light = select(vec3<f32>(SPRITE_FLOOR), tint * SPRITE_FLOOR, max(max(ambient.r, ambient.g), ambient.b) > 0.000001);
+	let points = tile_point_term(world_pos, pixel, normal);
+	return lit_color(base, max(lit, floor_light), points);
 }
 
 // billboard_light picks the sprite lighting model.
