@@ -181,10 +181,10 @@ func TestEnhancedShade(t *testing.T) {
 	if packedTileCount(packed, 0) != uint32(len(encodedTiles[0])) {
 		t.Fatalf("tile 0 count %d does not match AssignTileLights %d", packedTileCount(packed, 0), len(encodedTiles[0]))
 	}
-	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[28:32])) != sun.Ambient[2] {
+	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[28:32])) != srgbToLinear(sun.Ambient[2]) {
 		t.Fatal("ambient blue is not packed in sun_color.w")
 	}
-	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset+8:lightingParamsOffset+12])) != sun.Ambient[0] || math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset+12:lightingParamsOffset+16])) != sun.Ambient[1] {
+	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset+8:lightingParamsOffset+12])) != srgbToLinear(sun.Ambient[0]) || math.Float32frombits(binary.LittleEndian.Uint32(rawOn[lightingParamsOffset+12:lightingParamsOffset+16])) != srgbToLinear(sun.Ambient[1]) {
 		t.Fatal("ambient red/green are not packed in shadow_params.zw")
 	}
 	ignored := Shade([3]float32{1, 1, 1}, [4]float32{1, 0, 0, 0}, [3]float32{0, 1, 0}, SunLight{}, nil, [3]float32{}, false, true)

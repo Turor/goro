@@ -125,7 +125,7 @@ func TestEncodeLightingUniformPacksTilesAndDebug(t *testing.T) {
 	if f(lightingDebugOffset) != 1 || f(lightingDebugOffset+4) != MaxLightsPerTile {
 		t.Fatal("debug heatmap flag or scale not packed")
 	}
-	if f(lightingLightsOffset+12) != 0.01 || f(lightingLightsOffset+20) != 0.25 || f(lightingLightsOffset+28) != 10 {
+	if f(lightingLightsOffset+12) != 0.01 || f(lightingLightsOffset+20) != srgbToLinear(0.25) || f(lightingLightsOffset+28) != 10 {
 		t.Fatal("light record not packed at the lights offset")
 	}
 	tiles := EncodeLightTiles([]PointLight{light}, IdentityViewProjection(), 1920, 1080)

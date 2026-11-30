@@ -55,8 +55,9 @@ fn fog_visibility(depth: f32, near: f32, far: f32) -> f32 {
 // matches the lightmap-only (or unlit sprite) path. When it is on, fragments
 // multiply by saturate(ambient + sun·N·visibility + points) and ignore the
 // baked lightmap. As in Korangar (E2), the sum and the multiply happen in
-// linear colour: texture, ambient, sun and light colours are decoded from
-// sRGB and the result is encoded back for the (non-sRGB) target. Sun
+// linear colour: ambient, sun and light colours are uploaded linear, the
+// texture is decoded from sRGB, and the result is encoded back for the
+// (non-sRGB) target. Sun
 // visibility is a 3×3 PCF of the cascaded shadow maps. Sprites pass
 // receive_shadow false so they are not darkened by the billboard depth they
 // cast. Ambient is shadow_params.zw and sun_color.w.
@@ -157,7 +158,7 @@ fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> 
 	if (nlen > 0.000001 && dist > 0.000001) {
 		ndotl = max(dot(normal / nlen, to_light / dist), 0.0);
 	}
-	return srgb_to_linear(light.color_intensity.xyz) * intensity * atten * atten * ndotl;
+	return light.color_intensity.xyz * intensity * atten * atten * ndotl;
 }
 
 fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -258,12 +259,12 @@ fn sun_ndotl(normal: vec3<f32>) -> f32 {
 }
 
 fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>, receive_shadow: bool) -> vec3<f32> {
-	let ambient = srgb_to_linear(vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w));
+	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
 	var visibility = 1.0;
 	if (receive_shadow) {
 		visibility = shadow_visibility(world_pos, normal);
 	}
-	let sum = ambient + srgb_to_linear(lighting.sun_color.rgb) * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
+	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
 	return linear_to_srgb(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 `

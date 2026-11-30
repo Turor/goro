@@ -22,7 +22,7 @@ const (
 
 // ShadowCascadeExtents are each cascade's half width in scene units (one
 // ground tile is two units).
-var ShadowCascadeExtents = [ShadowCascadeCount]float32{12, 36, 100}
+var ShadowCascadeExtents = [ShadowCascadeCount]float32{10, 28, 64}
 
 // ShadowCascades are this frame's sun shadow matrices. ViewProj maps world
 // positions to clip space with z in [0, 1] (0 toward the sun), as the depth

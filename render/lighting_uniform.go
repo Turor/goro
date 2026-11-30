@@ -119,10 +119,12 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 	putF32(buf, 4, sun.Direction[1])
 	putF32(buf, 8, sun.Direction[2])
 	putF32(buf, 12, enabled)
-	putF32(buf, 16, sun.Color[0])
-	putF32(buf, 20, sun.Color[1])
-	putF32(buf, 24, sun.Color[2])
-	putF32(buf, 28, sun.Ambient[2])
+	// Colours are uploaded linear, as Korangar does (components_linear);
+	// the shader sums light in linear space (E2).
+	putF32(buf, 16, srgbToLinear(sun.Color[0]))
+	putF32(buf, 20, srgbToLinear(sun.Color[1]))
+	putF32(buf, 24, srgbToLinear(sun.Color[2]))
+	putF32(buf, 28, srgbToLinear(sun.Ambient[2]))
 	screenW, screenH := float32(width), float32(height)
 	if screenW < 1 {
 		screenW = 1
@@ -139,8 +141,8 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 	}
 	putF32(buf, lightingParamsOffset, float32(len(selected)))
 	putF32(buf, lightingParamsOffset+4, shadowCascadeBias)
-	putF32(buf, lightingParamsOffset+8, sun.Ambient[0])
-	putF32(buf, lightingParamsOffset+12, sun.Ambient[1])
+	putF32(buf, lightingParamsOffset+8, srgbToLinear(sun.Ambient[0]))
+	putF32(buf, lightingParamsOffset+12, srgbToLinear(sun.Ambient[1]))
 	if debug {
 		putF32(buf, lightingDebugOffset, 1)
 	}
@@ -151,9 +153,9 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 		putF32(buf, base+4, light.Position[1])
 		putF32(buf, base+8, light.Position[2])
 		putF32(buf, base+12, light.Range)
-		putF32(buf, base+16, light.Color[0])
-		putF32(buf, base+20, light.Color[1])
-		putF32(buf, base+24, light.Color[2])
+		putF32(buf, base+16, srgbToLinear(light.Color[0]))
+		putF32(buf, base+20, srgbToLinear(light.Color[1]))
+		putF32(buf, base+24, srgbToLinear(light.Color[2]))
 		putF32(buf, base+28, light.Intensity)
 	}
 	busiest := 0
@@ -194,6 +196,17 @@ func putShadowCascades(buf []byte, c ShadowCascades) {
 		putF32(buf, lightingCascadeOffset+i*4, c.TexelWorld[i])
 	}
 	putF32(buf, lightingCascadeOffset+12, ShadowCascadeCount)
+}
+
+// srgbToLinear decodes one sRGB channel (0-1) to linear light.
+func srgbToLinear(v float32) float32 {
+	if v <= 0 {
+		return 0
+	}
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return float32(math.Pow((float64(v)+0.055)/1.055, 2.4))
 }
 
 func putF32(buf []byte, offset int, value float32) {
