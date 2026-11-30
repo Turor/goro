@@ -15,9 +15,10 @@ import (
 // position byte selects its placement; receiving another image replaces it.
 // Static cut-ins draw below the UI, while movable variants reuse Window.
 type NPCCutinOverlay struct {
-	texture  *render.Image
-	position uint8
-	window   Window
+	texture    *render.Image
+	position   uint8
+	window     Window
+	suppressed bool
 }
 
 // Apply first removes the previous illustration, matching the original client.
@@ -50,8 +51,26 @@ func (c *NPCCutinOverlay) Visible() bool {
 	return c != nil && c.texture != nil && !c.texture.Bounds().Empty()
 }
 
+func (c *NPCCutinOverlay) SetSuppressed(suppressed bool) {
+	if c == nil {
+		return
+	}
+	c.suppressed = suppressed
+	if suppressed && (c.window.IsOpen() || c.window.published != nil) {
+		c.window.Close()
+	}
+}
+
+// Image is the loaded cut-in illustration, or nil when none is showing.
+func (c *NPCCutinOverlay) Image() image.Image {
+	if c == nil || !c.Visible() {
+		return nil
+	}
+	return c.texture.RGBA()
+}
+
 func (c *NPCCutinOverlay) Draw(screen *render.Frame) {
-	if c == nil || screen == nil || npcCutinIsMovable(c.position) {
+	if c == nil || screen == nil || c.suppressed || npcCutinIsMovable(c.position) {
 		return
 	}
 	bounds, ok := npcCutinBounds(screen.Bounds(), c.position, c.texture)
@@ -69,7 +88,7 @@ func (c *NPCCutinOverlay) Draw(screen *render.Frame) {
 // Update owns the two windowed cut-in variants. The ordinary left, center and
 // right illustrations remain lightweight render overlays and need no update.
 func (c *NPCCutinOverlay) Update(ctx Context) bool {
-	if c == nil || !c.Visible() || !npcCutinIsMovable(c.position) {
+	if c == nil || c.suppressed || !c.Visible() || !npcCutinIsMovable(c.position) {
 		return false
 	}
 	if !c.window.IsOpen() {
@@ -117,7 +136,7 @@ func (c *NPCCutinOverlay) reloadWindow(ctx Context) {
 }
 
 func (c *NPCCutinOverlay) PointerBlocked(screenWidth, screenHeight, x, y int) bool {
-	if c == nil || screenWidth <= 0 || screenHeight <= 0 {
+	if c == nil || c.suppressed || screenWidth <= 0 || screenHeight <= 0 {
 		return false
 	}
 	if npcCutinIsMovable(c.position) && c.window.IsOpen() {

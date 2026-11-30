@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"github.com/kivutar/goro/input"
+	"image"
 	"image/color"
 	"strconv"
 	"strings"
@@ -56,6 +57,23 @@ type NPCDialog struct {
 	inputWindow  Window
 	dirty        bool
 	onClose      func()
+
+	vnEnabled        bool
+	vnWindow         Window
+	vnRevealAt       int
+	vnCarryMs        float32
+	vnRevealSource   string
+	vnLastTick       time.Time
+	vnHeldActive     bool
+	vnHeldNPC        uint32
+	vnPortraits      VNPortraitProvider
+	vnNarration      VNNarrationHook
+	vnCutin          *NPCCutinOverlay
+	vnPlayerArt      image.Image
+	vnNPCArt         image.Image
+	vnDeferPortrait  bool
+	vnPlayerNameHint string
+	vnPlayerFemale   bool
 }
 
 type npcDialogTextRun struct {
@@ -71,6 +89,9 @@ type npcDialogTextSegment struct {
 }
 
 func (d *NPCDialog) Apply(packet network.NPCDialog) {
+	if d.ignoreHeldPacket(packet) {
+		return
+	}
 	switch packet.Kind {
 	case network.NPCDialogSay:
 		if strings.TrimSpace(packet.Message) == "" && !d.open {
@@ -133,6 +154,7 @@ func (d *NPCDialog) Apply(packet network.NPCDialog) {
 	case network.NPCDialogStringInput:
 		d.openInput(packet.NPCID, npcDialogActionStringInput)
 	}
+	d.vnAfterApply(packet)
 }
 
 func (d *NPCDialog) Reset() {
@@ -151,6 +173,13 @@ func (d *NPCDialog) Reset() {
 		d.menuScrollY.Set(0)
 	}
 	d.clearInput()
+	d.closeVNWindow()
+	d.vnRevealAt = 0
+	d.vnCarryMs = 0
+	d.vnRevealSource = ""
+	d.vnLastTick = time.Time{}
+	d.vnPlayerArt = nil
+	d.vnNPCArt = nil
 	d.dirty = true
 	if wasOpen && d.onClose != nil {
 		d.onClose()
@@ -171,6 +200,11 @@ func (d *NPCDialog) IsOpen() bool {
 }
 
 func (d *NPCDialog) Update(ctx Context) bool {
+	d.syncVNMode(ctx)
+	d.rememberPlayerVoice(ctx)
+	if d.vnEnabled {
+		return d.updateVN(ctx)
+	}
 	if !d.open {
 		if d.dialogWindow.published != nil || d.menuWindow.published != nil || d.inputWindow.published != nil {
 			d.publish(ctx)
@@ -435,6 +469,9 @@ func (d *NPCDialog) ensureWindows(ctx Context) {
 }
 
 func (d *NPCDialog) openWindows(ctx Context) bool {
+	if d.vnEnabled {
+		return d.vnOpenWindows(ctx)
+	}
 	d.ensureWindows(ctx)
 	changed := d.dirty
 	// Menus and input prompts can be sent without a preceding text dialog.
@@ -507,6 +544,7 @@ func (d *NPCDialog) closeWindows() {
 	if d.inputWindow.IsOpen() {
 		d.inputWindow.Close()
 	}
+	d.closeVNWindow()
 }
 
 func (d *NPCDialog) refresh(ctx Context) {
@@ -517,9 +555,14 @@ func (d *NPCDialog) refresh(ctx Context) {
 }
 
 func (d *NPCDialog) publish(ctx Context) {
+	if d.vnEnabled {
+		d.vnPublish(ctx)
+		return
+	}
 	if ctx.UIManager == nil {
 		return
 	}
+	d.vnWindow.Unpublish(ctx)
 	if !d.open {
 		d.dialogWindow.Unpublish(ctx)
 		d.menuWindow.Unpublish(ctx)
