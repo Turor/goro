@@ -73,3 +73,22 @@ func TestFormatWarpraZeny(t *testing.T) {
 		t.Fatalf("zero = %q", got)
 	}
 }
+
+func TestWorldMapNewAliases(t *testing.T) {
+	var catalog session.WarpraCatalog
+	catalog.ApplyList(network.WarpraList{
+		Zeny: 1, Price: network.WarpraDefaultPrice, Total: 2,
+		Locs: []network.WarpraLoc{
+			{Kind: network.WarpraKindDungeon, ID: 0, Group: 2, Map: "treasure01", Name: "Sunken Ship 1", GroupName: "Sunken Ship", Unlocked: true},
+			{Kind: network.WarpraKindDungeon, ID: 1, Group: 3, Map: "abbey01", Name: "Level 1", GroupName: "Cursed Abbey", Unlocked: true},
+		},
+	})
+	ship := resolveWorldMapWarp(catalog, "alb2trea", 0, []string{"alb2trea"})
+	if !ship.OK || !ship.OpenFloors || ship.Dungeon.Name != "Sunken Ship" {
+		t.Fatalf("alberta island = %+v", ship)
+	}
+	abbey := resolveWorldMapWarp(catalog, "nameless_n", 0, []string{"nameless_n"})
+	if !abbey.OK || !abbey.OpenFloors || abbey.Dungeon.Name != "Cursed Abbey" {
+		t.Fatalf("nameless island = %+v", abbey)
+	}
+}
