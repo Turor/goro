@@ -192,6 +192,18 @@ func applyLoginWorldPacket(ctx client.Context, pkt network.Packet, console *game
 		glog.Debugf("login vending board removed actor=%d", board.OwnerAID)
 		return true, nil
 	}
+	if board, ok, err := network.ParseBuyingStoreBoard(pkt); err != nil {
+		return true, fmt.Errorf("parse buying store board: %w", err)
+	} else if ok {
+		social.ApplyBuyingStoreBoardToWorld(ctx, board)
+		return true, nil
+	}
+	if board, ok, err := network.ParseBuyingStoreBoardDisappear(pkt); err != nil {
+		return true, fmt.Errorf("parse buying store board disappear: %w", err)
+	} else if ok {
+		social.ApplyBuyingStoreBoardDisappearToWorld(ctx, board)
+		return true, nil
+	}
 	if board, ok, err := network.ParseChatRoomBoard(pkt); err != nil {
 		return true, fmt.Errorf("parse chat room board: %w", err)
 	} else if ok {

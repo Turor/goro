@@ -152,15 +152,18 @@ type Actor struct {
 	HasCartState     bool
 	Vending          bool
 	VendingName      string
-	ChatRoom         bool
-	ChatRoomID       uint32
-	ChatRoomTitle    string
-	ChatRoomCount    uint16
-	ChatRoomLimit    uint16
-	ChatRoomPublic   bool
-	PvPRank          int
-	PvPTotal         int
-	HasPvPRanking    bool
+	// BuyingStore marks a Vending board that is a buying store (0x0814):
+	// clicking it asks for the buy list instead of the vending list.
+	BuyingStore    bool
+	ChatRoom       bool
+	ChatRoomID     uint32
+	ChatRoomTitle  string
+	ChatRoomCount  uint16
+	ChatRoomLimit  uint16
+	ChatRoomPublic bool
+	PvPRank        int
+	PvPTotal       int
+	HasPvPRanking  bool
 }
 
 type WalkStep struct {
@@ -283,6 +286,7 @@ func (w *World) UpsertActor(actor Actor) {
 		if !actor.Vending && existing.Vending {
 			actor.Vending = existing.Vending
 			actor.VendingName = existing.VendingName
+			actor.BuyingStore = existing.BuyingStore
 		}
 		if !actor.ChatRoom && existing.ChatRoom {
 			actor.ChatRoom = existing.ChatRoom
