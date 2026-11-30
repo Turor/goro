@@ -138,7 +138,7 @@ func TestRSMFrustum(t *testing.T) {
 	}}
 	system := &System{}
 	projection := scene.NewProjection(800, 600, 200, 200, 0, 0, 230, 80)
-	visible := system.visibleRSMPlacements(rsw, gnd, projection)
+	visible := system.visibleRSMPlacements(rsw, gnd, projection, nil, nil)
 	front := placementAt(visible, 200, 200)
 	back := placementAt(visible, 200, 130)
 	side := placementAt(visible, 230, 200)
@@ -146,7 +146,7 @@ func TestRSMFrustum(t *testing.T) {
 		t.Fatalf("frustum visible front=%t back=%t side=%t count=%d", front, back, side, len(visible))
 	}
 	open := scene.Projection{PlayerX: 200, PlayerY: 200}
-	both := system.visibleRSMPlacements(rsw, gnd, open)
+	both := system.visibleRSMPlacements(rsw, gnd, open, nil, nil)
 	if !placementAt(both, 200, 200) || !placementAt(both, 200, 130) || !placementAt(both, 230, 200) {
 		t.Fatalf("zero view kept front=%t back=%t side=%t", placementAt(both, 200, 200), placementAt(both, 200, 130), placementAt(both, 230, 200))
 	}
