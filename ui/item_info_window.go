@@ -108,9 +108,14 @@ func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
 		return false
 	}
 	w.SetSize(itemInfoWindowWidth, w.windowHeight(ctx))
+	// A card shows its own illustration here. The picture is nil while a
+	// remote read is pending, so try again on a later update and rebuild only
+	// once it arrives.
 	if w.illustration == nil && assets != nil && !w.skill {
-		w.illustration = assets.ItemInfoIllustrationImage(ctx.Resources, w.item, itemInfoIllustrationWidth, itemInfoIllustrationH)
-		w.SetContent(w.widgetTree(ctx))
+		if img := assets.ItemInfoIllustrationImage(ctx.Resources, w.item, itemInfoIllustrationWidth, itemInfoIllustrationH); img != nil {
+			w.illustration = img
+			w.SetContent(w.widgetTree(ctx))
+		}
 	}
 	consumed := w.Window.Update(ctx)
 	if !w.IsOpen() {

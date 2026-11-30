@@ -67,33 +67,103 @@ func (m *WorldMode) SkillIconImage(manager *res.Manager, skill session.Skill) im
 	return img
 }
 
-func (m *WorldMode) drawItemInfoIllustration(screen previewRenderTarget, manager *res.Manager, item session.InventoryItem, x, y, width, height int) {
+// drawItemInfoIllustration draws the item's artwork into the info pane. A card
+// shows its own illustration (cardbmp); every card shares one collection
+// picture, so that is only the fallback. It reports false while a remote read
+// is still pending, so the caller can try again on a later frame.
+func (m *WorldMode) drawItemInfoIllustration(screen previewRenderTarget, manager *res.Manager, item session.InventoryItem, x, y, width, height int) bool {
 	if screen == nil || width <= 0 || height <= 0 {
-		return
+		return true
 	}
-	if image := m.itemCollectionTexture(manager, item.ItemID, item.Identified); image != nil {
-		bounds := image.Bounds()
-		srcW, srcH := float64(bounds.Dx()), float64(bounds.Dy())
-		if srcW > 0 && srcH > 0 {
-			scale := math.Min(float64(width)/srcW, float64(height)/srcH)
-			dstW, dstH := srcW*scale, srcH*scale
-			var opts render.DrawImageOptions
-			opts.GeoM.Scale(scale, scale)
-			opts.GeoM.Translate(float64(x)+(float64(width)-dstW)/2, float64(y)+(float64(height)-dstH)/2)
-			opts.Filter = scene.SpriteDrawFilter()
-			screen.DrawImage(image, &opts)
-			return
-		}
+	if art, done := m.CardIllustrationTexture(manager, item.ItemID, width, height); art != nil {
+		var opts render.DrawImageOptions
+		opts.GeoM.Translate(float64(x), float64(y))
+		opts.Filter = render.FilterNearest
+		screen.DrawImage(art, &opts)
+		return true
+	} else if !done {
+		return false
 	}
+	image := m.itemCollectionTexture(manager, item.ItemID, item.Identified)
+	if image == nil {
+		return manager == nil || item.ItemID == 0 || !m.itemCollectionPending(manager, item)
+	}
+	bounds := image.Bounds()
+	srcW, srcH := float64(bounds.Dx()), float64(bounds.Dy())
+	if srcW > 0 && srcH > 0 {
+		scale := math.Min(float64(width)/srcW, float64(height)/srcH)
+		dstW, dstH := srcW*scale, srcH*scale
+		var opts render.DrawImageOptions
+		opts.GeoM.Scale(scale, scale)
+		opts.GeoM.Translate(float64(x)+(float64(width)-dstW)/2, float64(y)+(float64(height)-dstH)/2)
+		opts.Filter = scene.SpriteDrawFilter()
+		screen.DrawImage(image, &opts)
+	}
+	return true
 }
 
+// itemCollectionPending reports whether the collection picture is still being
+// read (a remote read in flight) rather than resolved as present or missing.
+func (m *WorldMode) itemCollectionPending(manager *res.Manager, item session.InventoryItem) bool {
+	resourceName, ok := manager.ItemResourceName(int(item.ItemID), item.Identified)
+	if !ok {
+		return false
+	}
+	_, loaded := m.mapScene.Textures[fmt.Sprintf("__item_collection_%t_%s", item.Identified, resourceName)]
+	return !loaded
+}
+
+// ItemInfoIllustrationImage is the info pane picture. It is composed once per
+// item and size, and is nil while a remote read is pending.
 func (m *WorldMode) ItemInfoIllustrationImage(manager *res.Manager, item session.InventoryItem, width, height int) image.Image {
 	if width <= 0 || height <= 0 {
 		return nil
 	}
+	key := fmt.Sprintf("__item_info_illustration_%d_%t_%dx%d", item.ItemID, item.Identified, width, height)
+	if img := m.imageCache[key]; img != nil {
+		return img
+	}
 	img := render.NewImage(width, height)
-	m.drawItemInfoIllustration(img, manager, item, 0, 0, width, height)
+	if !m.drawItemInfoIllustration(img, manager, item, 0, 0, width, height) {
+		return nil
+	}
+	if m.imageCache == nil {
+		m.imageCache = make(map[string]image.Image)
+	}
+	m.imageCache[key] = img.RGBA()
 	return img.RGBA()
+}
+
+// CardIllustrationTexture is a card's own illustration fitted into width x
+// height, resampled once with a filter and cached. done is false while a
+// remote read is pending; done with a nil image means the item has no
+// illustration of its own, and the caller keeps the shared card picture.
+func (m *WorldMode) CardIllustrationTexture(manager *res.Manager, itemID uint32, width, height int) (*render.Image, bool) {
+	if manager == nil || itemID == 0 || width <= 0 || height <= 0 {
+		return nil, true
+	}
+	resource, ok := manager.ItemCardIllustrationName(int(itemID))
+	if !ok {
+		return nil, true
+	}
+	key := fmt.Sprintf("__card_illustration_%dx%d_%s", width, height, resource)
+	if texture, ok := m.mapScene.Textures[key]; ok {
+		return texture, true
+	}
+	sourceKey := "__card_illustration_" + resource
+	if _, miss := m.mapScene.TextureMiss[sourceKey]; miss {
+		return nil, true
+	}
+	source := m.loadSceneTextureWithin(sourceKey, manager, res.CardIllustrationTextureCandidates(resource))
+	if source == nil {
+		return nil, false
+	}
+	if _, miss := m.mapScene.TextureMiss[sourceKey]; miss {
+		return nil, true
+	}
+	texture := render.NewImageFromImage(res.FitImage(source.RGBA(), width, height))
+	m.mapScene.Textures[key] = texture
+	return texture, true
 }
 
 func (m *WorldMode) drawEquipmentPreview(screen previewRenderTarget, ctx client.Context, x, y, width, height int) {

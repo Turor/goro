@@ -568,6 +568,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	progressBlocksActions := m.npc().UpdateProgress(ctx, now)
 	if !ctx.Config.Headless {
 		m.ui.inventoryBag.UpdatePresentation(ctx, &m.ui.itemWindows)
+		m.ui.inventoryBag.UpdateCardSplash(ctx, m)
 		m.ui.statsWindow.UpdatePresentation(ctx)
 		m.ui.battle.StatusIcons.Update(ctx, now)
 		m.ui.pvpCounter.Update(ctx)
