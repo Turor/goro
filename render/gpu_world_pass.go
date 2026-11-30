@@ -32,6 +32,9 @@ func (r *gpuRenderer) drawWorldOpaque(pass *wgpu.RenderPassEncoder, meshes []wor
 		}
 	}
 	for _, mesh := range r.posedMeshes {
+		if r.meshOutsideView(mesh) {
+			continue
+		}
 		if err := r.drawWorldMesh(pass, mesh, &state); err != nil {
 			return err
 		}
@@ -92,6 +95,9 @@ func (r *gpuRenderer) drawWorldAlpha(pass *wgpu.RenderPassEncoder, world worldFr
 		}
 		lateGeometry = lateGeometry || mesh.options.AfterBillboards
 		if mesh.options.AfterBillboards != afterBillboards {
+			continue
+		}
+		if r.meshOutsideView(mesh) {
 			continue
 		}
 		if err := r.drawWorldMesh(pass, mesh, &state); err != nil {

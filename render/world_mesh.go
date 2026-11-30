@@ -9,6 +9,10 @@ type WorldMesh struct {
 	version      uint64
 	model        [16]float32
 	uvOffset     [2]float32
+	// Model-space box of the vertex positions, for frustum culling.
+	boundsMin [3]float32
+	boundsMax [3]float32
+	boundsOK  bool
 }
 
 type WorldMeshCommand struct {
@@ -24,7 +28,11 @@ func NewWorldMeshWithLightmap(vertices []Vertex3D, indices []uint16, texture, li
 	if opts != nil {
 		o = *opts
 	}
+	lo, hi, ok := meshBounds(vertices)
 	return &WorldMesh{
+		boundsMin:    lo,
+		boundsMax:    hi,
+		boundsOK:     ok,
 		vertices:     append([]Vertex3D(nil), vertices...),
 		indices:      append([]uint16(nil), indices...),
 		texture:      texture,

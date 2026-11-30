@@ -43,6 +43,11 @@ type LightingStats struct {
 	Enhanced      bool
 	DebugHeatmap  bool
 	FrameSequence uint64
+	// Frustum culling in the last frame: sun shadow casters drawn and
+	// skipped, and per-mesh world draws skipped.
+	ShadowCasters int
+	ShadowCulled  int
+	WorldCulled   int
 }
 
 var lightingStats struct {
