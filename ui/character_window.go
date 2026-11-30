@@ -25,14 +25,15 @@ var (
 
 type CharacterWindow struct {
 	Window
-	snapshot string
-	compact  bool
-	title    state.Signal[string]
-	body     *characterInfoBody
-	portrait image.Image
+	snapshot      string
+	compact       bool
+	title         state.Signal[string]
+	body          *characterInfoBody
+	portrait      image.Image
+	deferPortrait bool
 }
 
-func (w *CharacterWindow) Update(ctx Context) bool {
+func (w *CharacterWindow) Update(ctx Context, assets AssetProvider) bool {
 	w.ctx = ctx
 	w.EnsureWindow(characterWindowWidth, w.windowHeight())
 	w.CloseOnEsc = false
@@ -43,12 +44,19 @@ func (w *CharacterWindow) Update(ctx Context) bool {
 	}
 	if !w.IsOpen() {
 		w.snapshot = characterWindowSnapshot(ctx.Session)
+		w.portrait = nil
+		w.deferPortrait = true
 		w.SetAutoPosition(characterWindowX, characterWindowY)
 		w.Open(ctx, w.widgetTree(ctx))
 		w.bindLayoutReload()
 	}
+	needsPortrait := w.portrait == nil && assets != nil && !w.deferPortrait
+	w.deferPortrait = false
+	if needsPortrait {
+		w.portrait = assets.CharacterPortraitImage(ctx, characterPortraitSize, characterPortraitSize)
+	}
 	nextSnapshot := characterWindowSnapshot(ctx.Session)
-	if nextSnapshot != w.snapshot {
+	if nextSnapshot != w.snapshot || needsPortrait {
 		w.snapshot = nextSnapshot
 		if title := characterWindowTitle(ctx.Session, w.compact); title != w.title.Get() {
 			w.title.Set(title)
@@ -68,12 +76,15 @@ func (w *CharacterWindow) Update(ctx Context) bool {
 	return consumed
 }
 
-func (w *CharacterWindow) Rebind(ctx Context) {
+func (w *CharacterWindow) Rebind(ctx Context, assets AssetProvider) {
 	if !w.IsOpen() {
 		return
 	}
 	w.SetSize(characterWindowWidth, w.windowHeight())
 	w.snapshot = characterWindowSnapshot(ctx.Session)
+	if assets != nil && !w.deferPortrait {
+		w.portrait = assets.CharacterPortraitImage(ctx, characterPortraitSize, characterPortraitSize)
+	}
 	w.RebindContent(ctx, w.widgetTree(ctx))
 	w.bindLayoutReload()
 }

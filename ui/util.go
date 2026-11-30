@@ -18,6 +18,7 @@ type AssetProvider interface {
 	ItemInfoIllustrationImage(manager *res.Manager, item session.InventoryItem, width, height int) image.Image
 	EquipmentPreviewImage(ctx client.Context, width, height int) image.Image
 	EquipmentPreviewImageForCharacter(ctx client.Context, character session.Character, sex byte, width, height int) image.Image
+	CharacterPortraitImage(ctx client.Context, width, height int) image.Image
 }
 
 type GameActions interface {

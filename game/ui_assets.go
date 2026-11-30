@@ -208,3 +208,27 @@ func (m *WorldMode) EquipmentPreviewImageForCharacter(ctx client.Context, charac
 	m.drawEquipmentPreviewForCharacter(img, ctx, character, sex, 0, 0, width, height)
 	return img.RGBA()
 }
+
+func (m *WorldMode) CharacterPortraitImage(ctx client.Context, width, height int) image.Image {
+	if ctx.Resources == nil || ctx.Session == nil || width <= 0 || height <= 0 {
+		return nil
+	}
+	character := ctx.Session.Selected
+	if character.ID == 0 && ctx.Session.CharID != 0 {
+		for _, candidate := range ctx.Session.Characters {
+			if candidate.ID == ctx.Session.CharID {
+				character = candidate
+				break
+			}
+		}
+	}
+	size := width
+	if height < size {
+		size = height
+	}
+	palette := int(character.HeadPal)
+	if palette == 0 {
+		palette = int(character.HairColor)
+	}
+	return scene.HeadPortraitImage(ctx.Resources, int(character.Job), int(character.Hair), ctx.Session.Sex, palette, size)
+}

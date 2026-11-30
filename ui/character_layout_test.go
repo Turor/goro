@@ -22,7 +22,7 @@ func TestCharacterGroupLayoutReload(t *testing.T) {
 	}
 
 	character := &CharacterWindow{}
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	equipment := &EquipmentWindow{}
 	equipment.Toggle(ctx)
 	stats := &StatsWindow{}
