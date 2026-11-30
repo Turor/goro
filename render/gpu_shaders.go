@@ -169,8 +169,10 @@ fn point_glow(light: PointLightGPU, world_pos: vec3<f32>) -> vec3<f32> {
 	if (range <= 0.0 || light.color_intensity.w <= 0.0 || d2 >= range * range) {
 		return vec3<f32>(0.0);
 	}
+	// A tighter falloff than the light itself: the halo hugs the lamp.
 	let atten = 1.0 - d2 / (range * range);
-	return light.color_intensity.xyz * atten * atten;
+	let a2 = atten * atten;
+	return light.color_intensity.xyz * a2 * a2;
 }
 
 fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -299,10 +301,20 @@ fn night_grade(c: vec3<f32>) -> vec3<f32> {
 }
 
 // STARLIGHT_HALO is the most a lamp halo adds; STARLIGHT_LAMP_PEAK is the
-// most lamp light multiplies a surface by. Both approach their limit softly,
-// so towns full of overlapping lamps (Comodo) glow instead of washing out.
-const STARLIGHT_HALO: f32 = 0.3;
-const STARLIGHT_LAMP_PEAK: f32 = 1.6;
+// most moonlight plus lamp light multiplies a surface by. Both approach
+// their limit softly, so towns full of overlapping lamps (Comodo) glow
+// instead of washing out.
+const STARLIGHT_HALO: f32 = 0.12;
+const STARLIGHT_LAMP_PEAK: f32 = 1.25;
+
+// light_shoulder keeps light below 0.8 as it is and rolls the rest off
+// toward STARLIGHT_LAMP_PEAK.
+fn light_shoulder(l: vec3<f32>) -> vec3<f32> {
+	let knee = 0.8;
+	let room = STARLIGHT_LAMP_PEAK - knee;
+	let over = max(l - vec3<f32>(knee), vec3<f32>(0.0));
+	return min(max(l, vec3<f32>(0.0)), vec3<f32>(knee)) + over / (vec3<f32>(1.0) + over / room);
+}
 
 fn soft_limit(x: vec3<f32>, limit: f32) -> vec3<f32> {
 	let v = max(x, vec3<f32>(0.0));
@@ -323,8 +335,8 @@ fn night_shoulder(c: vec3<f32>) -> vec3<f32> {
 fn lit_color(base: vec3<f32>, ambient_sun: vec3<f32>, points: vec3<f32>) -> vec3<f32> {
 	let albedo = srgb_to_linear(base);
 	if (lighting.debug.w >= 0.5) {
-		let lamps = soft_limit(points, STARLIGHT_LAMP_PEAK);
-		let lit = albedo * clamp(ambient_sun, vec3<f32>(0.0), vec3<f32>(1.0)) + albedo * lamps + soft_limit(point_halo, STARLIGHT_HALO);
+		let light = light_shoulder(clamp(ambient_sun, vec3<f32>(0.0), vec3<f32>(1.0)) + points);
+		let lit = albedo * light + soft_limit(point_halo, STARLIGHT_HALO);
 		return linear_to_srgb(night_shoulder(night_grade(lit)));
 	}
 	return linear_to_srgb(albedo * clamp(ambient_sun + points, vec3<f32>(0.0), vec3<f32>(1.0)));
