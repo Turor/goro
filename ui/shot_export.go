@@ -168,7 +168,7 @@ func (w *ItemInfoWindow) ShotOpenDescription(ctx Context, title, desc string) {
 	}
 	height := w.windowHeight(ctx)
 	w.SetSize(itemInfoWindowWidth, height)
-	w.OpenAt(24, 24, w.widgetTree(ctx))
+	w.OpenAt(24, 24, w.widgetTree(ctx)) // theme:ok offscreen shot placement, not a widget size
 	w.bindLayoutReload(ctx)
 	w.Publish(ctx)
 }

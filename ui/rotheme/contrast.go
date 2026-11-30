@@ -9,7 +9,7 @@ import (
 )
 
 // MinTextContrast is the WCAG 2 AA contrast ratio for normal text (4.5:1).
-const MinTextContrast = 4.5
+const MinTextContrast = 4.5 // theme:ok WCAG AA contrast ratio, not a UI size
 
 type contrastCacheKey struct {
 	fgR, fgG, fgB uint8
@@ -25,7 +25,7 @@ func ContrastRatio(a, b color.RGBA) float64 {
 	if la < lb {
 		la, lb = lb, la
 	}
-	return (la + 0.05) / (lb + 0.05)
+	return (la + 0.05) / (lb + 0.05) // theme:ok WCAG contrast offsets
 }
 
 // RelLuminance is the WCAG 2 relative luminance of an opaque color.
@@ -38,7 +38,7 @@ func srgbLinear(v uint8) float64 {
 	if s <= 0.04045 {
 		return s / 12.92
 	}
-	return math.Pow((s+0.055)/1.055, 2.4)
+	return math.Pow((s+0.055)/1.055, 2.4) // theme:ok WCAG sRGB linearization
 }
 
 // ContrastColor returns fg unchanged when it already meets MinTextContrast
@@ -102,7 +102,7 @@ func BuiltinThemeIDs() []string {
 
 func widgetToRGBA(c widget.Color) color.RGBA {
 	r, g, b, a := c.RGBA8()
-	return color.RGBA{R: r, G: g, B: b, A: a}
+	return color.RGBA{R: r, G: g, B: b, A: a} // theme:ok widget channel conversion
 }
 
 func shiftLightnessForContrast(fg, bg color.RGBA) color.RGBA {
@@ -122,7 +122,7 @@ func shiftLightnessForContrast(fg, bg color.RGBA) color.RGBA {
 			best, bestRatio, bestDelta, bestPass = c, ratio, delta, true
 			return
 		}
-		if pass == bestPass && (delta < bestDelta-1e-9 || (math.Abs(delta-bestDelta) <= 1e-9 && ratio > bestRatio)) {
+		if pass == bestPass && (delta < bestDelta-1e-9 || (math.Abs(delta-bestDelta) <= 1e-9 && ratio > bestRatio)) { // theme:ok float compare epsilon
 			best, bestRatio, bestDelta, bestPass = c, ratio, delta, pass
 		}
 	}
