@@ -148,6 +148,7 @@ type worldUI struct {
 	enchantUI       gameui.EnchantUIWindow
 	rodex           gameui.RodexWindow
 	buyingStore     gameui.BuyingStoreWindow
+	cashShop        gameui.CashShopWindow
 	attendance      gameui.AttendanceWindow
 	achievements    gameui.AchievementWindow
 	gradeUI         gameui.GradeEnchantWindow
@@ -199,6 +200,7 @@ func (u *worldUI) nonConsoleKeyboardInputBlockedExcept(ctx client.Context, excep
 		u.enchantUI.IsOpen() ||
 		u.rodex.IsOpen() ||
 		u.buyingStore.IsOpen() ||
+		u.cashShop.IsOpen() ||
 		u.attendance.IsOpen() ||
 		u.achievements.IsOpen() ||
 		u.gradeUI.IsOpen() ||
@@ -887,6 +889,9 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.buyingStore.Update(ctx) {
 		return nil, nil
 	}
+	if m.ui.cashShop.Update(ctx) {
+		return nil, nil
+	}
 	if m.ui.attendance.Update(ctx, &m.ui.itemWindows) {
 		return nil, nil
 	}
@@ -1242,6 +1247,7 @@ func (m *WorldMode) basicMenuCallbacks(ctx client.Context) gameui.BasicMenuCallb
 		OnEden:        func() { m.ui.eden.Toggle(ctx) },
 		OnSearch:      func() { m.ui.searchStore.Toggle(ctx) },
 		OnSwitch:      func() { m.ui.equipSwitch.Toggle(ctx) },
+		OnCashShop:    func() { m.ui.cashShop.Toggle(ctx) },
 	}
 }
 
@@ -1384,6 +1390,7 @@ func (m *WorldMode) nextWorldMode() *WorldMode {
 	next.ui.enchantUI = m.ui.enchantUI
 	next.ui.rodex = m.ui.rodex
 	next.ui.buyingStore = m.ui.buyingStore
+	next.ui.cashShop = m.ui.cashShop
 	next.ui.attendance = m.ui.attendance
 	next.ui.achievements = m.ui.achievements
 	next.ui.gradeUI = m.ui.gradeUI
