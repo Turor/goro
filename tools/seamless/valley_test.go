@@ -195,6 +195,7 @@ func TestPlanRegionPaths(t *testing.T) {
 		Entries     []PlanResult `json:"entries"`
 		VoidsBefore *VoidStats   `json:"voids_before"`
 		VoidsAfter  *VoidStats   `json:"voids_after"`
+		Cliffs      *CliffReport `json:"cliffs"`
 	}
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		t.Fatal(err)
@@ -275,6 +276,45 @@ func TestPlanRegionPaths(t *testing.T) {
 		if f, ok := joins[j]; !ok || !f {
 			t.Errorf("Geffen join %s: checked %v walkable %v", j, ok, f)
 		}
+	}
+	// t427u: the cliffs at seams 187 (pay_fild03 / pay_fild07) and 185
+	// (pay_fild02 / pay_fild03) are joined, by side and tier, and continuous
+	if rep.Cliffs == nil {
+		t.Fatal("plan has no cliff matching")
+	}
+	t.Logf("cliffs: %s", rep.Cliffs.summary())
+	if rep.Cliffs.Pairs == 0 || float64(rep.Cliffs.Continuous) < 0.85*float64(rep.Cliffs.Pairs) {
+		t.Errorf("cliffs: %d of %d pairs continuous", rep.Cliffs.Continuous, rep.Cliffs.Pairs)
+	}
+	want := map[string]map[string]int{ // seam -> side -> least pairs
+		"pay_fild03 / pay_fild07": {"low": 1, "high": 1},
+		"pay_fild02 / pay_fild03": {"low": 1, "high": 2},
+	}
+	for _, cs := range rep.Cliffs.Results {
+		w, ok := want[cs.A+" / "+cs.B]
+		if !ok {
+			continue
+		}
+		delete(want, cs.A+" / "+cs.B)
+		got := map[string]int{}
+		for _, p := range cs.Pairs {
+			got[p.Side]++
+			t.Logf("%s %s tier %d: %s %d..%d -> %d..%d, relief %.2f (ends %.2f), step %.2f", cs.Seam, p.Side, p.Tier, p.A.Kind, p.A.T0, p.A.T1, p.B.T0, p.B.T1, p.MinRise, p.EndRise, p.MaxStep)
+			if !p.Ok {
+				t.Errorf("%s %s tier %d: not continuous (relief %.2f of %.2f, step %.2f)", cs.Seam, p.Side, p.Tier, p.MinRise, p.EndRise, p.MaxStep)
+			}
+		}
+		for side, n := range w {
+			if got[side] < n {
+				t.Errorf("%s: %d %s-side pairs, want %d", cs.Seam, got[side], side, n)
+			}
+		}
+		if cs.Reverted || !cs.After.Found || cs.After.MaxStep > pathMaxStep {
+			t.Errorf("%s: walk after the join %+v (put back %v)", cs.Seam, cs.After, cs.Reverted)
+		}
+	}
+	for s := range want {
+		t.Errorf("%s: no cliff result", s)
 	}
 	// t426u: every Geffen guild castle entrance is reachable from the gef_fild07 Geffen arrival
 	pads := map[string]PathCheck{}

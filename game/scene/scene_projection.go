@@ -133,6 +133,74 @@ func (p Projection) VisibleForTriangle(x, y, z float64) bool {
 		clipZ >= -clipW && clipZ <= clipW
 }
 
+// VisibleForBox reports whether the axis-aligned box in world space
+// (X, height Y, map Z) intersects the camera frustum. Unlike
+// VisibleForTriangle, a box that fills the view is kept even when its
+// origin sits outside the expanded clip region. The box is culled only
+// when every finite corner lies outside the same clip plane. The X/Y
+// planes use the same doubled limit as VisibleForTriangle; depth stays
+// exact. A missing or zero view matrix keeps the box visible.
+func (p Projection) VisibleForBox(min, max Point3) bool {
+	hasView := false
+	for _, value := range p.ViewProjection {
+		if value != 0 {
+			hasView = true
+			break
+		}
+	}
+	if !hasView {
+		return true
+	}
+	var outside [6]int
+	corners := 0
+	for corner := 0; corner < 8; corner++ {
+		x, y, z := min.X, min.Y, min.Z
+		if corner&1 != 0 {
+			x = max.X
+		}
+		if corner&2 != 0 {
+			y = max.Y
+		}
+		if corner&4 != 0 {
+			z = max.Z
+		}
+		clipX, clipY, clipZ, clipW := mat4TransformVec4(p.ViewProjection, x, y, z, 1)
+		if !finite4(clipX, clipY, clipZ, clipW) {
+			return true
+		}
+		corners++
+		if clipW <= 1 {
+			outside[4]++
+			continue
+		}
+		limit := clipW * 2
+		if clipX < -limit {
+			outside[0]++
+		}
+		if clipX > limit {
+			outside[1]++
+		}
+		if clipY < -limit {
+			outside[2]++
+		}
+		if clipY > limit {
+			outside[3]++
+		}
+		if clipZ < -clipW {
+			outside[4]++
+		}
+		if clipZ > clipW {
+			outside[5]++
+		}
+	}
+	for _, count := range outside {
+		if corners > 0 && count == corners {
+			return false
+		}
+	}
+	return true
+}
+
 func (p Projection) ProjectPoint(x, y, z float64) (Point2, bool) {
 	clipX, clipY, _, clipW := mat4TransformVec4(p.ViewProjection, x, z, y, 1)
 	if clipW <= 0.001 || !finite4(clipX, clipY, clipW, 1) {

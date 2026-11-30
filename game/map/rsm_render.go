@@ -44,7 +44,7 @@ type rsmBoundsCacheKey struct {
 }
 
 func (m *System) DrawRSMModels(screen *render.Frame, manager *res.Manager, rsw *res.RSW, models map[string]*res.RSM, gnd *res.GND, projection scene.Projection, now time.Time) {
-	for _, placement := range m.visibleRSMPlacements(rsw, gnd, projection) {
+	for _, placement := range m.visibleRSMPlacements(rsw, gnd, projection, manager, models) {
 		rsm := m.rsmModelForPlacement(manager, models, placement.Model)
 		if rsm == nil {
 			continue
@@ -84,7 +84,7 @@ type animatedRSMNodeCache struct {
 	matrices map[string]scene.Mat4
 }
 
-func (m *System) visibleRSMPlacements(rsw *res.RSW, gnd *res.GND, projection scene.Projection) []ModelPlacement {
+func (m *System) visibleRSMPlacements(rsw *res.RSW, gnd *res.GND, projection scene.Projection, manager *res.Manager, models map[string]*res.RSM) []ModelPlacement {
 	if rsw == nil || gnd == nil {
 		return nil
 	}
@@ -107,7 +107,7 @@ func (m *System) visibleRSMPlacements(rsw *res.RSW, gnd *res.GND, projection sce
 				if math.Abs(dx) > queryRadius || math.Abs(dy) > queryRadius {
 					continue
 				}
-				if !rsmPlacementInsideFrustum(projection, placement) {
+				if !m.rsmPlacementInsideFrustum(projection, placement, rsw, manager, models) {
 					continue
 				}
 				visible = append(visible, placement)
@@ -117,13 +117,68 @@ func (m *System) visibleRSMPlacements(rsw *res.RSW, gnd *res.GND, projection sce
 	return visible
 }
 
-func rsmPlacementInsideFrustum(projection scene.Projection, placement ModelPlacement) bool {
+func (m *System) rsmPlacementInsideFrustum(projection scene.Projection, placement ModelPlacement, rsw *res.RSW, manager *res.Manager, models map[string]*res.RSM) bool {
+	if rsm := m.rsmModelForPlacement(manager, models, placement.Model); rsm != nil {
+		if bounds, ok := m.rsmWorldBoundsForPlacement(rsm, rsw, placement); ok {
+			return projection.VisibleForBox(bounds.min, bounds.max)
+		}
+	}
 	for _, value := range projection.ViewProjection {
 		if value != 0 {
 			return projection.VisibleForTriangle(placement.BaseX, placement.BaseY, 0)
 		}
 	}
 	return true
+}
+
+// rsmWorldBoundsForPlacement returns the world-space axis-aligned box of a
+// placement, cached after the first call. Large models such as the novice
+// island sailing ship have an origin well outside the camera frustum even
+// when their hull fills the view, so culling must use this box rather than
+// the origin.
+func (m *System) rsmWorldBoundsForPlacement(rsm *res.RSM, rsw *res.RSW, placement ModelPlacement) (modelBounds, bool) {
+	if m == nil || rsm == nil {
+		return modelBounds{}, false
+	}
+	if m.rsmWorldBoundsCache == nil {
+		m.rsmWorldBoundsCache = make(map[int]modelBounds)
+	}
+	if bounds, ok := m.rsmWorldBoundsCache[placement.Index]; ok {
+		return bounds, !bounds.empty()
+	}
+	context, ok := m.rsmPlacementContext(rsm, rsw, placement)
+	if !ok {
+		return modelBounds{}, false
+	}
+	if m.rsmNodeMatrices == nil {
+		m.rsmNodeMatrices = make(map[*res.RSM]map[string]scene.Mat4)
+	}
+	nodeMatrices, cached := m.rsmNodeMatrices[rsm]
+	if !cached {
+		nodeMatrices = buildRSMNodeMatrices(rsm, 0)
+		m.rsmNodeMatrices[rsm] = nodeMatrices
+	}
+	world := emptyModelBounds()
+	for _, nodeIndex := range context.nodeIndices {
+		if nodeIndex < 0 || nodeIndex >= len(rsm.Nodes) {
+			continue
+		}
+		node := &rsm.Nodes[nodeIndex]
+		matrix := rsmNodeModelMatrix(rsm, node, nodeMatrices[node.Name], context.instance)
+		for _, vertex := range node.Vertices {
+			point := scene.Mat4TransformPoint(matrix, vectorFromRSM(vertex))
+			if world.empty() {
+				world.min, world.max = point, point
+			} else {
+				world.include(modelBounds{min: point, max: point})
+			}
+		}
+	}
+	if world.empty() {
+		return modelBounds{}, false
+	}
+	m.rsmWorldBoundsCache[placement.Index] = world
+	return world, true
 }
 
 func (m *System) rsmPlacementGridFor(rsw *res.RSW, gnd *res.GND) *rsmPlacementGrid {
@@ -155,6 +210,7 @@ func (m *System) rsmPlacementGridFor(rsw *res.RSW, gnd *res.GND) *rsmPlacementGr
 			BaseY: baseY,
 		})
 	}
+	m.rsmWorldBoundsCache = make(map[int]modelBounds)
 	m.rsmPlacementGrid = grid
 	return grid
 }
@@ -167,15 +223,23 @@ func (m *System) rsmModelForPlacement(manager *res.Manager, models map[string]*r
 	if placement.Filename == "" {
 		return nil
 	}
-	rsm, ok := models[placement.Filename]
-	if !ok {
-		loaded, err := LoadRSMModel(manager, placement.Filename)
-		if err == nil {
-			rsm = loaded
-		}
-		models[placement.Filename] = rsm
+	if rsm, ok := models[placement.Filename]; ok {
+		return rsm
 	}
-	return rsm
+	if manager == nil {
+		return nil
+	}
+	loaded, err := LoadRSMModel(manager, placement.Filename)
+	if err != nil {
+		if models != nil {
+			models[placement.Filename] = nil
+		}
+		return nil
+	}
+	if models != nil {
+		models[placement.Filename] = loaded
+	}
+	return loaded
 }
 
 func (m *System) rsmMeshesForPlacement(manager *res.Manager, rsm *res.RSM, rsw *res.RSW, visible ModelPlacement) []retainedWorldMesh {
