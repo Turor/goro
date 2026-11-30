@@ -17,6 +17,12 @@ func (m *WorldMode) SetPreviewWindows(names []string) {
 	m.previewWindows = names
 }
 
+// SetPreviewNight starts the offline map preview at night
+// (GORO_PREVIEW_NIGHT=1), as the server's night or Soul Link would.
+func (m *WorldMode) SetPreviewNight(night bool) {
+	m.mapScene.Night = night
+}
+
 func (m *WorldMode) openPreviewWindows(ctx client.Context) {
 	if len(m.previewWindows) == 0 {
 		return

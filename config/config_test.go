@@ -439,3 +439,23 @@ func TestSavedLoginIDRejectsLineBreaksWithoutChangingConfig(t *testing.T) {
 		t.Fatal("invalid ID changed the existing config")
 	}
 }
+
+func TestOldKorangarLightingKeyIsIgnoredAndStarlightDefaultsOn(t *testing.T) {
+	isolateUserConfig(t)
+	root := t.TempDir()
+	configPath := filepath.Join(root, "goro.ini")
+	if err := os.WriteFile(configPath, []byte("[render]\nkorangar_lighting = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig([]string{"--config", configPath, "--korangar-lighting"})
+	if err != nil {
+		t.Fatalf("old korangar_lighting setting rejected: %v", err)
+	}
+	if !cfg.Render.StarlightNight {
+		t.Fatal("starlight night is not on by default")
+	}
+	off, err := LoadConfig([]string{"--config", configPath, "--starlight-night=false"})
+	if err != nil || off.Render.StarlightNight {
+		t.Fatalf("starlight night cannot be turned off: %v", err)
+	}
+}

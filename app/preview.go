@@ -19,6 +19,7 @@ import (
 //	GORO_PREVIEW_ACTORS=1002,1115,4218,10001
 //	GORO_PREVIEW_WINDOWS=shop
 //	GORO_PREVIEW_SCREEN=charselect   (character select with sample characters)
+//	GORO_PREVIEW_NIGHT=1             (night lighting)
 //
 // Nothing is sent: the network client is never connected.
 const (
@@ -27,6 +28,7 @@ const (
 	// previewWindowsEnv opens sample windows (comma list) in the preview.
 	previewWindowsEnv = "GORO_PREVIEW_WINDOWS"
 	previewScreenEnv  = "GORO_PREVIEW_SCREEN"
+	previewNightEnv   = "GORO_PREVIEW_NIGHT"
 )
 
 type previewSpec struct {
@@ -97,6 +99,7 @@ func (g *Game) previewMode() game.Mode {
 		g.world.UpsertActor(world.Actor{ID: uint32(100000 + i), Name: strconv.Itoa(int(job)), Job: job, Head: 1, Sex: byte(i % 2), X: x, Y: y, FromX: x, FromY: y, ToX: x, ToY: y})
 	}
 	mode := game.NewWorldMode()
+	mode.SetPreviewNight(os.Getenv(previewNightEnv) == "1")
 	if windows := strings.TrimSpace(os.Getenv(previewWindowsEnv)); windows != "" {
 		mode.SetPreviewWindows(strings.Split(windows, ","))
 	}

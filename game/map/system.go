@@ -37,7 +37,9 @@ type System struct {
 	rswEffects       []rswEffectEmitter
 	Night            bool
 	unbakedLighting  bool
-	waterRetain      *waterRetainCache
+	// StarlightNight draws Enhanced nights as cool moonlight (starlight.go).
+	StarlightNight bool
+	waterRetain    *waterRetainCache
 }
 
 func (m *System) ResetGeometry() {
