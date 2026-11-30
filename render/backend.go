@@ -2380,9 +2380,12 @@ func drawOverlayTextLine(canvas widget.Canvas, text string, bounds geometry.Rect
 	for _, token := range style.textTokens(text) {
 		if c, ok := rotheme.ParseColorCode(token); ok {
 			flush()
-			current = widget.RGBA8(c.R, c.G, c.B, c.A)
 			if c.R == 0 && c.G == 0 && c.B == 0 {
 				current = style.foreground
+			} else {
+				r, g, b, _ := style.background.RGBA8()
+				adjusted := rotheme.ContrastColor(c, color.RGBA{R: r, G: g, B: b, A: 255})
+				current = widget.RGBA8(adjusted.R, adjusted.G, adjusted.B, adjusted.A)
 			}
 		} else {
 			run.WriteString(token)

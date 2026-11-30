@@ -1,6 +1,7 @@
 package render
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -31,14 +32,19 @@ func TestTooltipColorsSurviveWrappingAndNewlines(t *testing.T) {
 	if want := overlayTextBoxLines(canvas, rotheme.StripColorCodes(text), plainStyle); !slices.Equal(plainLines, want) {
 		t.Fatalf("color codes changed wrapping: %q, want %q", plainLines, want)
 	}
+	contrastColor := func(c color.RGBA) widget.Color {
+		r, g, b, _ := style.background.RGBA8()
+		adjusted := rotheme.ContrastColor(c, color.RGBA{R: r, G: g, B: b, A: 255})
+		return widget.RGBA8(adjusted.R, adjusted.G, adjusted.B, adjusted.A)
+	}
 	for _, call := range canvas.StyledTexts {
 		drawn.WriteString(call.Text)
 		want := style.foreground
 		switch {
 		case strings.Contains(call.Text, "Active"), strings.Contains(call.Text, "é"):
-			want = widget.RGBA8(0x33, 0xcc, 0, 255)
+			want = contrastColor(color.RGBA{R: 0x33, G: 0xcc, A: 255})
 		case strings.Contains(call.Text, "Red"), strings.Contains(call.Text, "Gemstone"), strings.Contains(call.Text, "Still"), strings.Contains(call.Text, "red"):
-			want = widget.RGBA8(0xee, 0, 0, 255)
+			want = contrastColor(color.RGBA{R: 0xee, A: 255})
 		}
 		if call.Style.Color != want {
 			t.Errorf("%q color = %v, want %v", call.Text, call.Style.Color, want)

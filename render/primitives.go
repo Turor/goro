@@ -9,6 +9,7 @@ import (
 
 	"github.com/gogpu/ui/fontdata"
 	"github.com/gogpu/ui/widget"
+	"github.com/kivutar/goro/ui/rotheme"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/font/opentype"
@@ -121,9 +122,11 @@ func DrawUITooltipBox(dst *Frame, text string, centerX, belowY, aboveY, maxWidth
 	style.maxLines = maxLines
 	style.colorCodes = colorCodes
 	if colorCodes {
-		style.background = widget.RGBA8(255, 255, 255, 255)
-		style.foreground = widget.RGBA8(0, 0, 0, 255)
-		style.border = widget.RGBA8(180, 180, 180, 255)
+		bg := rotheme.DescriptionBackground()
+		fg := rotheme.DescriptionText()
+		style.background = widget.RGBA8(bg.R, bg.G, bg.B, bg.A)
+		style.foreground = widget.RGBA8(fg.R, fg.G, fg.B, fg.A)
+		style.border = rotheme.Default.Colors.WindowBorder
 		style.radius = 3
 	}
 	dst.uiTextBoxes = append(dst.uiTextBoxes, UITextBoxCommand{

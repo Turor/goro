@@ -3,9 +3,12 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gogpu/ui/widget"
+	"github.com/kivutar/goro/db"
+	"github.com/kivutar/goro/session"
 )
 
 // Shot helpers used by the offscreen window-shot harness in package game.
@@ -132,3 +135,44 @@ func StylingTabHeadgear() int { return stylingTabHeadgear }
 func AutoSpellWindowOuterSize() (int, int) { return autoSpellWindowWidth, autoSpellWindowHeight }
 
 func (w *AutoSpellWindow) ShotWidget(ctx Context) widget.Widget { return w.widgetTree(ctx) }
+
+func ShotItemInfoSample() string {
+	return strings.Join([]string{
+		"A potion made from crushed red herbs.",
+		"",
+		"^000088Weight:^000000 70",
+		"^777777A slightly bitter taste.^000000",
+		"^0000FFINT + 1^000000",
+		"^FF0000Cannot be used in towns.^000000",
+		"^008800HP Recovery + 5%^000000",
+		"^CC5500Class:^000000 Consumable",
+	}, "\n")
+}
+
+func (w *ItemInfoWindow) ShotOpenDescription(ctx Context, title, desc string) {
+	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
+	w.item = session.InventoryItem{ItemID: 501, Type: db.ItemTypeHealing, Identified: true, Amount: 1}
+	w.title = title
+	w.skill = false
+	w.illustration = nil
+	w.bookAvailable = false
+	w.tooltip.Hide()
+	w.lines = nil
+	for _, line := range strings.Split(desc, "\n") {
+		line = strings.TrimSpace(strings.ReplaceAll(line, "_", " "))
+		if line == "" {
+			w.lines = append(w.lines, itemInfoTextLine{})
+			continue
+		}
+		w.lines = append(w.lines, parseItemInfoTextLine(line))
+	}
+	height := w.windowHeight(ctx)
+	w.SetSize(itemInfoWindowWidth, height)
+	w.OpenAt(24, 24, w.widgetTree(ctx)) // theme:ok offscreen shot placement, not a widget size
+	w.bindLayoutReload(ctx)
+	w.Publish(ctx)
+}
+
+func (w *ItemInfoWindow) ShotItemInfoSize() (int, int) { return w.width, w.height }
+
+func (w *ItemInfoWindow) ShotWidget(ctx Context) widget.Widget { return w.widgetTree(ctx) }
