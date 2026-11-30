@@ -1,6 +1,8 @@
 package maps
 
 import (
+	"time"
+
 	"github.com/kivutar/goro/game/scene"
 	"github.com/kivutar/goro/render"
 	"github.com/kivutar/goro/res"
@@ -41,7 +43,7 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 			sun.GlowMap = m.spriteGlowMap(gnd)
 		}
 	}
-	intensity := float32(pointLightIntensity) * mapLampScale(rsw)
+	intensity := float32(pointLightIntensity) * mapLampScale(rsw, m.lampNightMix(rsw, time.Now()))
 	if day := sceneLightingFromRSW(rsw); enhanced && m.Night && m.StarlightNight && starlightOutdoor(day) {
 		sun = starlightSun(sun, day)
 		intensity *= starlightLampBoost

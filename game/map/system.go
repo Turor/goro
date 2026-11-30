@@ -36,6 +36,9 @@ type System struct {
 	rswEffectSource  *res.RSW
 	rswEffects       []rswEffectEmitter
 	Night            bool
+	lampMixRSW       *res.RSW
+	lampMixAt        time.Time
+	lampMix          float32
 	unbakedLighting  bool
 	// StarlightNight draws Enhanced nights as cool moonlight (starlight.go).
 	StarlightNight bool
