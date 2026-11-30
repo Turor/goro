@@ -63,9 +63,14 @@ func lightDebugText(stats LightStats, rs render.LightingStats) []string {
 	if rs.Enhanced {
 		mode = "enhanced"
 	}
+	tiles := fmt.Sprintf("tiles %dx%d @ %dpx, busiest tile %d/%d", rs.TilesX, rs.TilesY, rs.TilePixels, rs.BusiestTile, render.MaxLightsPerTile)
+	if rs.GPULightCull {
+		// The compute cull does not read its lists back, so there is no busiest count.
+		tiles = fmt.Sprintf("tiles %dx%d @ %dpx, culled on the GPU (cap %d)", rs.TilesX, rs.TilesY, rs.TilePixels, render.MaxLightsPerTile)
+	}
 	return []string{
 		fmt.Sprintf("lighting %s: map lights %d, on screen %d, shaded %d (cap %d)", mode, stats.MapLights, len(stats.OnScreen), stats.Shaded, render.MaxPointLights),
-		fmt.Sprintf("tiles %dx%d @ %dpx, busiest tile %d/%d", rs.TilesX, rs.TilesY, rs.TilePixels, rs.BusiestTile, render.MaxLightsPerTile),
+		tiles,
 		fmt.Sprintf("cpu record: lighting %.2fms, shadow %.2fms, world %.2fms", ms(rs.UploadTime), ms(rs.ShadowTime), ms(rs.WorldTime)),
 	}
 }
