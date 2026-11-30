@@ -17,6 +17,9 @@ type ItemWindows struct {
 	descriptions  []*ItemInfoWindow
 	illustrations []*CardIllustrationWindow
 	book          BookWindow
+	// hover is the description that pops up while hovering a bag or cart
+	// item; right-click still pins a copy into descriptions.
+	hover itemHoverPreview
 }
 
 func (w *ItemWindows) openItem(ctx Context, item session.InventoryItem, x, y int) {
@@ -59,11 +62,22 @@ func (w *ItemWindows) Update(ctx Context, assets AssetProvider) (bool, error) {
 			return true, nil
 		}
 	}
+	if w.hover.open() && w.hover.info.Update(ctx, assets) {
+		return true, nil
+	}
 	return false, nil
 }
 
+// openDescriptions is every open description, the hover one last.
+func (w *ItemWindows) openDescriptions() []*ItemInfoWindow {
+	if !w.hover.open() {
+		return w.descriptions
+	}
+	return append(slices.Clip(w.descriptions), w.hover.info)
+}
+
 func (w *ItemWindows) handleRequests(ctx Context) (bool, error) {
-	for _, info := range w.descriptions {
+	for _, info := range w.openDescriptions() {
 		if request := info.cardInfoRequest; request.ItemID != 0 {
 			info.cardInfoRequest = itemInfoCardRequest{}
 			w.openItem(ctx, session.InventoryItem{ItemID: request.ItemID, Type: db.ItemTypeCard, Identified: true}, request.X, request.Y)
@@ -92,7 +106,7 @@ func (w *ItemWindows) handleRequests(ctx Context) (bool, error) {
 
 func (w *ItemWindows) Rebind(ctx Context, assets AssetProvider) {
 	w.pruneClosed()
-	for _, info := range w.descriptions {
+	for _, info := range w.openDescriptions() {
 		info.Rebind(ctx, assets)
 	}
 	for _, art := range w.illustrations {
@@ -104,7 +118,7 @@ func (w *ItemWindows) Rebind(ctx Context, assets AssetProvider) {
 func (w *ItemWindows) KeyboardShortcutsBlocked() bool { return w.book.IsOpen() }
 
 func (w *ItemWindows) DrawTooltip(ctx Context, screen *render.Frame) {
-	for _, info := range w.descriptions {
+	for _, info := range w.openDescriptions() {
 		if info.IsOpen() {
 			info.DrawTooltip(ctx, screen)
 		}

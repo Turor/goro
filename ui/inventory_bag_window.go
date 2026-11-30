@@ -402,6 +402,35 @@ func (w *InventoryBagWindow) UpdateCardSplash(ctx Context, assets any) {
 	w.splash.update(ctx, assets)
 }
 
+// UpdateHoverPreview reports the hovered item to the shared description
+// pop-up. Like the card splash it runs on the update, not in the pointer
+// handler; the description is rebuilt only when the hovered item changes.
+func (w *InventoryBagWindow) UpdateHoverPreview(ctx Context, now time.Time) {
+	if w.itemInfo == nil {
+		return
+	}
+	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen()}
+	if !req.Cancel && w.tooltip.Open() {
+		req.Item = w.tooltipItem
+	}
+	if ctx.Input != nil {
+		req.MouseX, req.MouseY = ctx.Input.MouseX, ctx.Input.MouseY
+	}
+	width, height := w.currentSize(inventoryBagWidth, inventoryBagHeight)
+	req.Window = image.Rect(w.x, w.y, w.x+width, w.y+height)
+	if req.Item.ItemID != 0 && !image.Pt(req.MouseX, req.MouseY).In(req.Window) {
+		// The grid was rebuilt under the pointer (an inventory update) and
+		// the old one never saw the leave: drop the stale hover.
+		w.hideTooltip()
+		req.Item = session.InventoryItem{}
+	}
+	if w.splash.armed || w.splash.visible() {
+		screenW, screenH := ctx.ScreenSize()
+		req.Avoid, _ = cardHoverSplashRects(screenW, screenH, w.splash.mouseX, w.splash.mouseY)
+	}
+	w.itemInfo.UpdateHover(ctx, req)
+}
+
 // CardSplashItem is the card whose illustration is showing, or 0.
 func (w *InventoryBagWindow) CardSplashItem() uint32 {
 	if !w.splash.visible() {

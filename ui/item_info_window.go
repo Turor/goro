@@ -33,6 +33,9 @@ type ItemInfoWindow struct {
 	// skill marks a skill description: the illustration is the skill icon
 	// and there is no item artwork to load.
 	skill bool
+	// placeAt, when set, chooses the position from the window size instead
+	// of opening beside the pointer; the hover description uses it.
+	placeAt func(width, height int) (int, int)
 }
 
 type ItemInfoReadBookRequest struct {
@@ -70,6 +73,13 @@ func (w *ItemInfoWindow) openItem(ctx Context, item session.InventoryItem, mouse
 	screenW, screenH := ctx.ScreenSize()
 	x := clampWindowInt(mouseX+itemInfoOpenOffsetX, windowScreenMargin, maxInt(windowScreenMargin, screenW-itemInfoWindowWidth-windowScreenMargin))
 	y := clampWindowInt(mouseY-itemInfoOpenOffsetY, windowScreenMargin, maxInt(windowScreenMargin, screenH-height-windowScreenMargin))
+	if w.placeAt != nil {
+		x, y = w.placeAt(w.width, w.height)
+	}
+	if w.IsOpen() && w.positionedOverlay() != nil {
+		// Reused window (the hover description): move, then swap content.
+		w.setPosition(ctx, x, y)
+	}
 	w.OpenAt(x, y, w.widgetTree(ctx))
 	w.bindLayoutReload(ctx)
 	w.Publish(ctx)

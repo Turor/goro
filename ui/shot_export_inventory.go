@@ -3,6 +3,8 @@
 package ui
 
 import (
+	"image"
+
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/session"
 )
@@ -54,3 +56,12 @@ func ItemInfoShotWidget(ctx Context, assets AssetProvider, item session.Inventor
 
 // ShowEtcTabForShot selects the Etc tab, where cards are listed.
 func (w *InventoryBagWindow) ShowEtcTabForShot() { w.tab = inventoryBagTabEtc }
+
+// InventoryBagShotSize is the bag's design size; the shot draws it at 0,0.
+func InventoryBagShotSize() (int, int) { return inventoryBagWidth, inventoryBagHeight }
+
+// ItemHoverPreviewShotRect is where the hover description opens beside a
+// window owner, clear of the card splash, for a pointer at (x, y).
+func ItemHoverPreviewShotRect(screenW, screenH, w, h int, owner, splash image.Rectangle, x, y int) image.Rectangle {
+	return itemHoverPreviewRect(screenW, screenH, w, h, owner, hoverAvoidRect(splash), x, y)
+}

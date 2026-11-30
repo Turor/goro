@@ -29,6 +29,7 @@ type CartWindow struct {
 	dragActive    bool
 	dragFrom      time.Time
 	tooltip       tooltipState
+	hoverItem     session.InventoryItem
 	icons         map[storageItemIconKey]image.Image
 	iconMiss      map[storageItemIconKey]struct{}
 }
@@ -413,12 +414,35 @@ func (w *CartWindow) showTooltip(ctx Context, item session.InventoryItem) {
 		w.hideTooltip()
 		return
 	}
+	w.hoverItem = item
 	text := fmt.Sprintf("%s: %d ea", inventoryItemDisplayName(ctx.Resources, item), maxInt(1, item.Amount))
 	w.tooltip.Show(ctx, text, ctx.Input.MouseX, ctx.Input.MouseY+cartTooltipBelow, ctx.Input.MouseY-cartTooltipAbove)
 }
 
 func (w *CartWindow) hideTooltip() {
 	w.tooltip.Hide()
+	w.hoverItem = session.InventoryItem{}
+}
+
+// UpdateHoverPreview reports the hovered cart item to the shared description
+// pop-up, as the bag does.
+func (w *CartWindow) UpdateHoverPreview(ctx Context, itemInfo *ItemWindows, now time.Time) {
+	if itemInfo == nil {
+		return
+	}
+	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen()}
+	if !req.Cancel && w.tooltip.Open() {
+		req.Item = w.hoverItem
+	}
+	if ctx.Input != nil {
+		req.MouseX, req.MouseY = ctx.Input.MouseX, ctx.Input.MouseY
+	}
+	req.Window = image.Rect(w.x, w.y, w.x+w.width, w.y+w.height)
+	if req.Item.ItemID != 0 && !image.Pt(req.MouseX, req.MouseY).In(req.Window) {
+		w.hideTooltip()
+		req.Item = session.InventoryItem{}
+	}
+	itemInfo.UpdateHover(ctx, req)
 }
 
 func cartDefaultPosition(ctx Context) (int, int) {
