@@ -189,8 +189,8 @@ func parseNPCText(file, text string, d *HercData, scripts map[string]scriptPorta
 			continue
 		}
 		hdr := reScriptHdr.FindStringSubmatch(line)
-		any := reAnyScript.FindStringSubmatch(line)
-		if hdr == nil && any == nil {
+		anyHdr := reAnyScript.FindStringSubmatch(line)
+		if hdr == nil && anyHdr == nil {
 			continue
 		}
 		// capture the script body by brace depth
@@ -233,8 +233,8 @@ func parseNPCText(file, text string, d *HercData, scripts map[string]scriptPorta
 			}
 		}
 		name := ""
-		if any != nil {
-			name = any[4]
+		if anyHdr != nil {
+			name = anyHdr[4]
 		}
 		if hdr != nil {
 			name = hdr[4]
