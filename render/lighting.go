@@ -33,6 +33,9 @@ type SunLight struct {
 	Direction [3]float32
 	Color     [3]float32
 	Ambient   [3]float32
+	// Unbaked is the Korangar lighting model: sprites are lit as upright
+	// cylinders, receive the sun shadow, and do not cast into it.
+	Unbaked bool
 }
 
 // SelectPointLights keeps at most cap of the strongest lights.

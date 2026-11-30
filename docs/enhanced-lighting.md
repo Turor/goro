@@ -40,3 +40,21 @@ lighting uniform stays under the 16 KiB GLES uniform-block minimum.
 Enhanced is meant for a discrete GPU. The cascaded shadow pass and the PCF
 lookups are the largest cost; on a software rasteriser (lavapipe) a scene
 that draws in about 7 ms in Classic takes about 17–27 ms in Enhanced.
+
+## Korangar lighting
+
+`korangar_lighting = true` (`--korangar-lighting`, or "Korangar lighting" in
+the settings window) switches Enhanced to Korangar's lighting model. It is
+off by default and has no effect without Enhanced.
+
+- No light is baked into vertex colours on the CPU: the ground, models and
+  sprites keep their texture and map colours, and the GPU applies sun,
+  ambient, shadows and point lights once. The default Enhanced look also
+  keeps the classic CPU shading, which darkens some maps twice.
+- The sun direction follows Korangar (`lighting.rs`). On many maps this puts
+  the sun on the camera side, so model shadows fall behind the objects.
+- Sprites are lit as upright cylinders facing the camera, receive the sun
+  shadow at a point just above the ground, and do not cast billboard
+  shadows.
+
+Changing the option rebuilds the cached map meshes.

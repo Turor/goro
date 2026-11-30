@@ -1482,6 +1482,13 @@ func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
 	if ctx.Runtime != nil {
 		enhanced = ctx.Runtime.EnhancedLighting()
 	}
+	korangar := ctx.Config.Render.KorangarLighting
+	if ctx.Runtime != nil {
+		korangar = ctx.Runtime.KorangarLighting()
+	}
+	unbaked := enhanced && korangar
+	ctx.World.UnbakedLighting = unbaked
+	m.mapScene.SetUnbakedLighting(unbaked)
 	screen.SetLightDebug(ctx.Session != nil && ctx.Session.LightDebug)
 	m.mapScene.SubmitMapLighting(screen, ctx.World.GND, ctx.World.RSW, projection, enhanced)
 	vertexFog := scene.SceneFog{}

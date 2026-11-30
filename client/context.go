@@ -74,6 +74,8 @@ type RuntimeSettings interface {
 	SetFXAA(bool)
 	EnhancedLighting() bool
 	SetEnhancedLighting(bool)
+	KorangarLighting() bool
+	SetKorangarLighting(bool)
 }
 
 func (c Context) ScriptPath() string {

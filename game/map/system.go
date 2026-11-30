@@ -36,6 +36,7 @@ type System struct {
 	rswEffectSource  *res.RSW
 	rswEffects       []rswEffectEmitter
 	Night            bool
+	unbakedLighting  bool
 	waterRetain      *waterRetainCache
 }
 
@@ -49,6 +50,17 @@ func (m *System) ResetGeometry() {
 	m.rsmPlacementGrid = nil
 	m.gndMeshCache = nil
 	m.waterRetain = nil
+}
+
+// SetUnbakedLighting switches the Korangar lighting model (Enhanced only): no
+// CPU-baked light in vertex colours, Korangar's sun direction. Cached meshes
+// are rebuilt when it changes.
+func (m *System) SetUnbakedLighting(enabled bool) {
+	if m == nil || m.unbakedLighting == enabled {
+		return
+	}
+	m.unbakedLighting = enabled
+	m.InvalidateLighting()
 }
 
 func (m *System) InvalidateLighting() {

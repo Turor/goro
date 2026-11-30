@@ -817,7 +817,7 @@ func actorShadowSize(actor worldstate.Actor) float64 {
 }
 
 func ActorShadowFactor(world *worldstate.World, x, y float64) float64 {
-	if world == nil || world.GND == nil {
+	if world == nil || world.GND == nil || world.UnbakedLighting {
 		return 1
 	}
 	if gndHeight, ok := maps.WorldGNDHeightAt(world, x, y); ok && scene.TerrainHeightAt(world, x, y)-gndHeight > 0.5 {
