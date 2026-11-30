@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"sort"
 	"strings"
@@ -17,21 +16,28 @@ import (
 	"github.com/kivutar/goro/ui/rotheme"
 )
 
+// Quest Log side tabs. All lists active quests first, then inactive ones.
+const (
+	questTabActive = iota
+	questTabInactive
+	questTabAll
+)
+
 func questBodyH() int {
 	return questWindowH - ROWindowTitleHeight - ROWindowFooterHeight
 }
 
-// QuestWindow owns the legacy journal and its separate detail window.
-// It displays session state; toggles only request a change from the server.
+// QuestWindow is the Quest Log: a list of quests on the left and the
+// selected quest's details on the right. It displays session state; the
+// activate toggle only requests a change from the server, while tracking is
+// a client-side choice shown by the QuestTracker.
 type QuestWindow struct {
 	Window
-	detail        Window
 	tab           int
 	selectedID    uint32
-	detailID      uint32
 	rows          []session.Quest
 	listVersion   uint64
-	detailVersion uint64
+	dirty         bool
 	scrollY       state.Signal[float32]
 	detailScrollY state.Signal[float32]
 	selectedRow   state.Signal[int]
@@ -52,10 +58,7 @@ func (w *QuestWindow) Toggle(ctx Context) {
 
 func (w *QuestWindow) OpenWindow(ctx Context) {
 	w.EnsureWindow(questWindowW, questWindowH)
-	if w.scrollY == nil {
-		w.scrollY = state.NewSignal[float32](0)
-		w.selectedRow = state.NewSignal(-1)
-	}
+	w.ensureSignals()
 	w.refreshRows(ctx)
 	w.Window.Open(ctx, w.widgetTree(ctx))
 	w.OnLayoutReload(func() {
@@ -65,54 +68,76 @@ func (w *QuestWindow) OpenWindow(ctx Context) {
 	w.Publish(ctx)
 }
 
+// ShowQuest opens the log on one quest, switching to the tab that lists it.
+func (w *QuestWindow) ShowQuest(ctx Context, id uint32) {
+	if ctx.Session == nil {
+		return
+	}
+	quest, ok := ctx.Session.Quests.Entries[id]
+	if !ok {
+		return
+	}
+	w.ensureSignals()
+	if w.tab != questTabAll && quest.Active != (w.tab == questTabActive) {
+		w.tab = questTabActive
+		if !quest.Active {
+			w.tab = questTabInactive
+		}
+		w.scrollY.Set(0)
+	}
+	w.selectedID = id
+	if !w.IsOpen() {
+		w.OpenWindow(ctx)
+	} else {
+		w.rebuild(ctx)
+	}
+	w.Raise(ctx)
+}
+
+func (w *QuestWindow) ensureSignals() {
+	if w.scrollY == nil {
+		w.scrollY = state.NewSignal[float32](0)
+		w.selectedRow = state.NewSignal(-1)
+	}
+	if w.detailScrollY == nil {
+		w.detailScrollY = state.NewSignal[float32](0)
+	}
+	if w.deadlineText == nil {
+		w.deadlineText = state.NewSignal("")
+	}
+}
+
 func (w *QuestWindow) Rebind(ctx Context, onSetActive func(uint32, bool)) {
 	w.onSetActive = onSetActive
 	if w.IsOpen() {
 		w.refreshRows(ctx)
 		w.RebindContent(ctx, w.widgetTree(ctx))
 	}
-	if w.detail.IsOpen() {
-		if quest, ok := ctx.Session.Quests.Entries[w.detailID]; ok {
-			w.detail.RebindContent(ctx, w.detailTree(ctx, quest))
-		} else {
-			w.detail.Close()
-		}
-	}
 }
 
 // Called before pointer/modal dispatch, so hovering a different window cannot
-// hold up quest updates. Idle and closed journals do no list/asset work.
+// hold up quest updates. A closed log does no list or asset work.
 func (w *QuestWindow) UpdatePresentation(ctx Context, now time.Time) {
-	if (!w.IsOpen() && !w.detail.IsOpen()) || ctx.Session == nil {
+	if !w.IsOpen() || ctx.Session == nil {
 		return
 	}
-	if w.IsOpen() && w.listVersion != ctx.Session.Quests.Version {
-		w.refreshRows(ctx)
-		w.SetContent(w.widgetTree(ctx))
-		w.Publish(ctx)
+	if w.dirty || w.listVersion != ctx.Session.Quests.Version {
+		w.rebuild(ctx)
 	}
-	if w.detail.IsOpen() && w.detailVersion != ctx.Session.Quests.Version {
-		if quest, ok := ctx.Session.Quests.Entries[w.detailID]; ok {
-			w.detail.SetContent(w.detailTree(ctx, quest))
-			w.detail.Publish(ctx)
-		} else {
-			w.detail.Close()
-		}
-	}
-	if w.detail.IsOpen() && w.deadline != 0 && now.Unix() != w.lastSecond {
+	if w.deadline != 0 && now.Unix() != w.lastSecond {
 		w.lastSecond = now.Unix()
 		w.deadlineText.Set(questTimeRemaining(w.deadline, now))
 	}
 }
 
+func (w *QuestWindow) rebuild(ctx Context) {
+	w.dirty = false
+	w.refreshRows(ctx)
+	w.SetContent(w.widgetTree(ctx))
+	w.Publish(ctx)
+}
+
 func (w *QuestWindow) Update(ctx Context) bool {
-	if w.detail.IsOpen() {
-		consumed := w.detail.Update(ctx)
-		w.detail.Publish(ctx)
-		if consumed {
-			return true
-		}
-	}
 	if !w.IsOpen() {
 		return false
 	}
@@ -122,16 +147,22 @@ func (w *QuestWindow) Update(ctx Context) bool {
 }
 
 func (w *QuestWindow) refreshRows(ctx Context) {
+	w.ensureSignals()
 	w.rows = w.rows[:0]
 	if ctx.Session != nil {
 		w.listVersion = ctx.Session.Quests.Version
 		for _, quest := range ctx.Session.Quests.Entries {
-			if w.tab == 2 || quest.Active == (w.tab == 0) {
+			if w.tab == questTabAll || quest.Active == (w.tab == questTabActive) {
 				w.rows = append(w.rows, quest)
 			}
 		}
 	}
-	sort.Slice(w.rows, func(i, j int) bool { return w.rows[i].ID < w.rows[j].ID })
+	sort.Slice(w.rows, func(i, j int) bool {
+		if w.rows[i].Active != w.rows[j].Active {
+			return w.rows[i].Active
+		}
+		return w.rows[i].ID < w.rows[j].ID
+	})
 	selected := -1
 	for i, quest := range w.rows {
 		if quest.ID == w.selectedID {
@@ -146,11 +177,41 @@ func (w *QuestWindow) refreshRows(ctx Context) {
 }
 
 func (w *QuestWindow) selectRow(row int) {
+	previous := w.selectedID
 	w.selectedID = 0
 	if row >= 0 && row < len(w.rows) {
 		w.selectedID = w.rows[row].ID
 	}
 	w.selectedRow.Set(row)
+	if previous != w.selectedID {
+		w.detailScrollY.Set(0)
+	}
+}
+
+// clickRow selects a row from a pointer event. The detail pane is rebuilt on
+// the next presentation update, not inside the table's event dispatch.
+func (w *QuestWindow) clickRow(row int) {
+	previous := w.selectedID
+	w.selectRow(row)
+	if w.selectedID != previous {
+		w.dirty = true
+	}
+}
+
+func (w *QuestWindow) selectedQuest(ctx Context) (session.Quest, bool) {
+	if ctx.Session == nil || w.selectedID == 0 {
+		return session.Quest{}, false
+	}
+	quest, ok := ctx.Session.Quests.Entries[w.selectedID]
+	return quest, ok
+}
+
+func (w *QuestWindow) toggleTracked(ctx Context, id uint32) {
+	if ctx.Session == nil {
+		return
+	}
+	ctx.Session.Quests.SetTracked(id, !ctx.Session.Quests.Tracked(id))
+	w.dirty = true
 }
 
 func (w *QuestWindow) widgetTree(ctx Context) widget.Widget {
@@ -165,19 +226,37 @@ func (w *QuestWindow) widgetTree(ctx Context) widget.Widget {
 				}
 				w.tab = tab
 				w.scrollY.Set(0)
-				w.refreshRows(ctx)
-				w.SetContent(w.widgetTree(ctx))
-				w.Publish(ctx)
+				w.rebuild(ctx)
 			},
 		}))
 	}
-	return Win(Title("Quest"), CloseButton(true), OnClose(w.Close), Size(float32(questWindowW), float32(questWindowH)),
+	quest, hasQuest := w.selectedQuest(ctx)
+	trackLabel, activeLabel := "Track", "Activate"
+	if hasQuest && ctx.Session.Quests.Tracked(quest.ID) {
+		trackLabel = "Untrack"
+	}
+	if hasQuest && quest.Active {
+		activeLabel = "Deactivate"
+	}
+	contentW := questWindowW - questTabW - verticalTabDividerW
+	return Win(Title("Quest Log"), CloseButton(true), OnClose(w.Close), Size(float32(questWindowW), float32(questWindowH)),
 		Content(verticalTabFrame(
 			primitives.Box(tabs...).Width(float32(questTabW)).Height(float32(questBodyH())).Gap(float32(questTabOverlap)),
-			primitives.Box(w.questTable(ctx)).Width(float32(questWindowW-questTabW-verticalTabDividerW)).Height(float32(questBodyH())),
+			primitives.HBox(
+				primitives.Box(w.questTable(ctx)).Width(float32(questListW)).Height(float32(questBodyH())),
+				primitives.Box().Width(verticalTabDividerW).Background(rotheme.Default.Colors.WindowBorder),
+				primitives.Box(w.detailPane(ctx, quest, hasQuest)).
+					Width(float32(contentW-questListW)-verticalTabDividerW).Height(float32(questBodyH())),
+			).Gap(0).CrossAlign(primitives.CrossAxisStretch),
 		)),
-		Footer(primitives.Expanded(primitives.Box()),
-			rotheme.ButtonDisabledFn("View", func() bool { return w.selectedRow.Get() < 0 }, func() { w.openDetail(ctx, w.selectedID) }),
+		Footer(
+			rotheme.ButtonDisabled(trackLabel, !hasQuest, func() { w.toggleTracked(ctx, w.selectedID) }),
+			rotheme.ButtonDisabled(activeLabel, !hasQuest, func() {
+				if current, ok := w.selectedQuest(ctx); ok && w.onSetActive != nil {
+					w.onSetActive(current.ID, !current.Active)
+				}
+			}),
+			primitives.Expanded(primitives.Box()),
 			rotheme.Button("Close", w.Close),
 		),
 	)
@@ -187,21 +266,38 @@ func (w *QuestWindow) questTable(ctx Context) widget.Widget {
 	// Capture immutable display rows, not the live session, for widget callbacks.
 	rows := append([]session.Quest(nil), w.rows...)
 	titles := make([]string, len(rows))
+	marks := make([]string, len(rows))
 	icons := make([]image.Image, len(rows))
 	for i, quest := range rows {
 		meta := questMetadata(ctx, quest.ID)
 		titles[i] = meta.Title
 		icons[i] = w.questImage(ctx, meta.Icon)
+		switch {
+		case !quest.Active:
+			marks[i] = "Inactive"
+		case ctx.Session.Quests.Tracked(quest.ID):
+			marks[i] = "Tracked"
+		}
 	}
 	return rotheme.TableView(
-		rotheme.TableViewColumns([]rotheme.TableViewColumn{{Key: "quest", Flex: 1}}),
+		rotheme.TableViewColumns([]rotheme.TableViewColumn{
+			{Key: "quest", Flex: 1},
+			{Key: "track", Width: float32(questTrackColW), Align: widget.TextAlignRight},
+		}),
 		rotheme.TableViewShowHeader(false), rotheme.TableViewRowCount(len(rows)), rotheme.TableViewRowHeight(float32(questRowH)),
 		rotheme.TableViewEmptyText("No quests"), rotheme.TableViewScrollYSignal(w.scrollY), rotheme.TableViewSelectedRow(w.selectedRow),
 		rotheme.TableViewDispatchHoverToCells(false),
 		rotheme.TableViewBuildSimpleCell(func(cell rotheme.TableViewCellContext) rotheme.TableViewSimpleCell {
+			if cell.ColumnIndex == 1 {
+				color := rotheme.Default.Colors.LabelText
+				if !rows[cell.Row].Active {
+					color = rotheme.Default.Colors.MutedText
+				}
+				return rotheme.TableViewSimpleCell{Text: marks[cell.Row], Align: widget.TextAlignRight, Color: color}
+			}
 			return rotheme.TableViewSimpleCell{Icon: icons[cell.Row], Text: titles[cell.Row]}
 		}),
-		rotheme.TableViewOnRowClick(w.selectRow),
+		rotheme.TableViewOnRowClick(w.clickRow),
 		rotheme.TableViewOnRowEvent(func(row int, e event.Event) bool {
 			mouse, ok := e.(*event.MouseEvent)
 			if !ok {
@@ -215,7 +311,8 @@ func (w *QuestWindow) questTable(ctx Context) widget.Widget {
 				return true
 			}
 			if mouse.MouseType == event.MouseDoubleClick && mouse.Button == event.ButtonLeft {
-				w.openDetail(ctx, rows[row].ID)
+				w.clickRow(row)
+				w.toggleTracked(ctx, rows[row].ID)
 				return true
 			}
 			return false
@@ -223,92 +320,64 @@ func (w *QuestWindow) questTable(ctx Context) widget.Widget {
 	)
 }
 
-func (w *QuestWindow) openDetail(ctx Context, id uint32) {
-	if ctx.Session == nil {
-		return
-	}
-	quest, ok := ctx.Session.Quests.Entries[id]
+func (w *QuestWindow) detailPane(ctx Context, quest session.Quest, ok bool) widget.Widget {
+	w.deadline = 0
 	if !ok {
-		return
+		w.deadlineText.Set("")
+		return primitives.Box(rotheme.Text("Select a quest to see its details.").Color(rotheme.Default.Colors.MutedText)).
+			Padding(float32(questDetailPad))
 	}
-	w.detail.EnsureWindow(questDetailW, questDetailH)
-	if !w.detail.positioned {
-		w.detail.placeNew(ctx, w.x+w.width+questDetailOffset, w.y)
-	}
-	if w.detailScrollY == nil {
-		w.detailScrollY = state.NewSignal[float32](0)
-	}
-	if w.detailID != id {
-		w.detailScrollY.Set(0)
-	}
-	w.detailID = id
-	w.detail.Open(ctx, w.detailTree(ctx, quest))
-	w.detail.OnLayoutReload(func() {
-		w.detail.SetSize(questDetailW, questDetailH)
-		ctx := w.detail.ctx
-		if ctx.Session == nil {
-			return
+	text := questDisplayText(ctx, quest.ID)
+	state := "Inactive"
+	if quest.Active {
+		state = "Active, not tracked"
+		if ctx.Session.Quests.Tracked(quest.ID) {
+			state = "Active, tracked"
 		}
-		current, ok := ctx.Session.Quests.Entries[w.detailID]
-		if !ok {
-			return
-		}
-		w.detail.SetContent(w.detailTree(ctx, current))
-	})
-	w.detail.Publish(ctx)
-}
-
-func (w *QuestWindow) detailTree(ctx Context, quest session.Quest) widget.Widget {
-	w.detailVersion = ctx.Session.Quests.Version
-	meta := questMetadata(ctx, quest.ID)
-	content := []widget.Widget{rotheme.Label(meta.Title).MaxLines(1)}
-	if img := w.questImage(ctx, meta.Image); img != nil {
+	}
+	content := []widget.Widget{
+		rotheme.Label(text.Title).MaxLines(1).Ellipsis(),
+		rotheme.Text(state).Color(rotheme.Default.Colors.MutedText).MaxLines(1),
+	}
+	if img := w.questImage(ctx, text.Image); img != nil && text.Image != "QUE_NOIMAGE" {
 		content = append(content, newStaticImageWidget(img, img.Bounds().Dx(), img.Bounds().Dy()))
 	}
-	if meta.Summary != "" {
-		content = append(content, rotheme.Label("Objective"), questDescription(meta.Summary))
+	if text.Summary != "" {
+		content = append(content, rotheme.Label("Objective"), questDescription(text.Summary))
 	}
-	content = append(content, questDescription(meta.Description))
-	if len(quest.Objectives) > 0 {
-		content = append(content, rotheme.Label("Hunting"))
-		for _, objective := range quest.Objectives {
-			content = append(content, rotheme.Text(questObjectiveText(objective)).MaxLines(1))
+	content = append(content, rotheme.Label("Description"), questDescription(text.Description))
+	content = append(content, rotheme.Label("Progress"))
+	if len(quest.Objectives) == 0 {
+		content = append(content, rotheme.Text("No hunting objectives.").Color(rotheme.Default.Colors.MutedText))
+	}
+	for _, objective := range quest.Objectives {
+		line := rotheme.Text(questObjectiveText(objective)).MaxLines(1).Ellipsis()
+		if objective.Done() {
+			line = rotheme.Text(questObjectiveText(objective) + " (Done)").Color(rotheme.Default.Colors.MutedText).MaxLines(1).Ellipsis()
 		}
+		content = append(content, line)
 	}
+	content = append(content, rotheme.Label("Rewards"))
+	if len(text.Rewards) == 0 {
+		content = append(content, rotheme.Text("Not listed in the client data.").Color(rotheme.Default.Colors.MutedText))
+	}
+	for _, reward := range text.Rewards {
+		content = append(content, rotheme.Text(reward).MaxLines(1).Ellipsis())
+	}
+	content = append(content, rotheme.Label("Time limit"))
 	w.deadline = quest.ExpiresAt
-	if w.deadlineText == nil {
-		w.deadlineText = state.NewSignal("")
-	}
-	w.deadlineText.Set(questTimeRemaining(w.deadline, time.Now()))
 	if w.deadline != 0 {
+		w.deadlineText.Set(questTimeRemaining(w.deadline, time.Now()))
 		content = append(content, rotheme.Text("").ContentSignal(w.deadlineText))
+	} else {
+		w.deadlineText.Set("")
+		content = append(content, rotheme.Text("None").Color(rotheme.Default.Colors.MutedText))
 	}
-	return Win(Title("Quest Details"), CloseButton(true), OnClose(w.detail.Close), Size(float32(questDetailW), float32(questDetailH)),
-		Content(primitives.Box(scrollview.New(
-			primitives.Box(content...).Gap(float32(questDetailGap)).PaddingRight(float32(ROScrollbarGutter)),
-			scrollview.DirectionOpt(scrollview.Vertical), scrollview.ScrollbarOpt(scrollview.ScrollbarAuto),
-			scrollview.ScrollYSignal(w.detailScrollY),
-		)).Padding(float32(questDetailPad))),
-		Footer(primitives.Expanded(primitives.Box()), rotheme.Button("Close", w.detail.Close)),
-	)
-}
-
-func questMetadata(ctx Context, id uint32) res.QuestMetadata {
-	meta, _ := ctx.Resources.QuestMetadata(id)
-	meta.Title = stripItemInfoColorCodes(meta.Title)
-	if meta.Title == "" {
-		meta.Title = fmt.Sprintf("Quest #%d", id)
-	}
-	if meta.Description == "" {
-		meta.Description = "No description available."
-	}
-	if meta.Icon == "" {
-		meta.Icon = "SG_FEEL"
-	}
-	if meta.Image == "" {
-		meta.Image = "QUE_NOIMAGE"
-	}
-	return meta
+	return primitives.Box(scrollview.New(
+		primitives.Box(content...).Gap(float32(questDetailGap)).PaddingRight(float32(ROScrollbarGutter)),
+		scrollview.DirectionOpt(scrollview.Vertical), scrollview.ScrollbarOpt(scrollview.ScrollbarAuto),
+		scrollview.ScrollYSignal(w.detailScrollY),
+	)).Padding(float32(questDetailPad))
 }
 
 func (w *QuestWindow) questImage(ctx Context, name string) image.Image {
@@ -336,23 +405,4 @@ func questDescription(text string) widget.Widget {
 		children = append(children, itemInfoTextLineWidget(line))
 	}
 	return primitives.Box(children...)
-}
-
-func questObjectiveText(objective session.QuestObjective) string {
-	name := objective.Name
-	if name == "" {
-		name = fmt.Sprintf("Monster #%d", objective.MonsterID)
-	}
-	if objective.Required == 0 {
-		return fmt.Sprintf("%s: %d", name, objective.Current)
-	}
-	return fmt.Sprintf("%s: %d / %d", name, objective.Current, objective.Required)
-}
-
-func questTimeRemaining(deadline uint32, now time.Time) string {
-	seconds := int64(deadline) - now.Unix()
-	if seconds <= 0 {
-		return "Time limit expired"
-	}
-	return fmt.Sprintf("Time left: %02d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
 }

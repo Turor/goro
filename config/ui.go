@@ -33,6 +33,7 @@ type UISettings struct {
 	MinimapHidden            bool
 	BasicInfoCompact         bool
 	BasicMenuCollapsed       bool
+	QuestTrackerCollapsed    bool
 	SkillTree                bool
 	ShortcutRows             int
 	ShortcutPosition         WindowPosition
@@ -58,8 +59,11 @@ type UISettings struct {
 	MercenarySkillsPosition  WindowPosition
 	BasicInfoPosition        WindowPosition
 	MinimapPosition          WindowPosition
+	QuestTrackerPosition     WindowPosition
 	CameraZoom               float64
 	EquipLoadoutsJSON        string
+	// QuestUntracked lists quest IDs hidden from the tracker, comma separated.
+	QuestUntracked string
 }
 
 // An unset position keeps the window's automatic placement.
@@ -108,29 +112,30 @@ func (p WindowPosition) iniValue() string {
 
 func (s *UISettings) boolFields() map[string]*bool {
 	return map[string]*bool{
-		"inventory_open":         &s.InventoryOpen,
-		"equipment_open":         &s.EquipmentOpen,
-		"stats_open":             &s.StatsOpen,
-		"skills_open":            &s.SkillsOpen,
-		"quests_open":            &s.QuestsOpen,
-		"friends_open":           &s.FriendsOpen,
-		"guild_open":             &s.GuildOpen,
-		"cart_open":              &s.CartOpen,
-		"world_map_open":         &s.WorldMapOpen,
-		"warpra_open":            &s.WarpraOpen,
-		"emotes_open":            &s.EmotesOpen,
-		"chat_shortcuts_open":    &s.ChatShortcutsOpen,
-		"settings_open":          &s.SettingsOpen,
-		"pet_open":               &s.PetOpen,
-		"companion_open":         &s.CompanionOpen,
-		"homunculus_open":        &s.HomunculusOpen,
-		"homunculus_skills_open": &s.HomunculusSkillsOpen,
-		"mercenary_open":         &s.MercenaryOpen,
-		"mercenary_skills_open":  &s.MercenarySkillsOpen,
-		"minimap_hidden":         &s.MinimapHidden,
-		"basic_info_compact":     &s.BasicInfoCompact,
-		"basic_menu_collapsed":   &s.BasicMenuCollapsed,
-		"skill_tree":             &s.SkillTree,
+		"inventory_open":          &s.InventoryOpen,
+		"equipment_open":          &s.EquipmentOpen,
+		"stats_open":              &s.StatsOpen,
+		"skills_open":             &s.SkillsOpen,
+		"quests_open":             &s.QuestsOpen,
+		"friends_open":            &s.FriendsOpen,
+		"guild_open":              &s.GuildOpen,
+		"cart_open":               &s.CartOpen,
+		"world_map_open":          &s.WorldMapOpen,
+		"warpra_open":             &s.WarpraOpen,
+		"emotes_open":             &s.EmotesOpen,
+		"chat_shortcuts_open":     &s.ChatShortcutsOpen,
+		"settings_open":           &s.SettingsOpen,
+		"pet_open":                &s.PetOpen,
+		"companion_open":          &s.CompanionOpen,
+		"homunculus_open":         &s.HomunculusOpen,
+		"homunculus_skills_open":  &s.HomunculusSkillsOpen,
+		"mercenary_open":          &s.MercenaryOpen,
+		"mercenary_skills_open":   &s.MercenarySkillsOpen,
+		"minimap_hidden":          &s.MinimapHidden,
+		"basic_info_compact":      &s.BasicInfoCompact,
+		"basic_menu_collapsed":    &s.BasicMenuCollapsed,
+		"quest_tracker_collapsed": &s.QuestTrackerCollapsed,
+		"skill_tree":              &s.SkillTree,
 	}
 }
 
@@ -159,6 +164,7 @@ func (s *UISettings) positionFields() map[string]*WindowPosition {
 		"mercenary_skills_position":  &s.MercenarySkillsPosition,
 		"basic_info_position":        &s.BasicInfoPosition,
 		"minimap_position":           &s.MinimapPosition,
+		"quest_tracker_position":     &s.QuestTrackerPosition,
 	}
 }
 
@@ -166,6 +172,13 @@ func (s *UISettings) apply(key, value string) error {
 	switch key {
 	case "equiploadouts":
 		s.EquipLoadoutsJSON = value
+		return nil
+	case "questuntracked":
+		ids, err := parseQuestIDList(value)
+		if err != nil {
+			return err
+		}
+		s.QuestUntracked = ids
 		return nil
 	case "camerazoom":
 		zoom, err := strconv.ParseFloat(value, 64)
@@ -236,11 +249,12 @@ func (cfg Config) SaveUISettings(settings UISettings) (string, error) {
 		return "", fmt.Errorf("camera_zoom must be finite and non-negative")
 	}
 	values := map[string]string{
-		"shortcut_rows":  strconv.Itoa(settings.ShortcutRows),
-		"companion_tab":  strconv.Itoa(settings.CompanionTab),
-		"equipment_tab":  strconv.Itoa(settings.EquipmentTab),
-		"camera_zoom":    strconv.FormatFloat(settings.CameraZoom, 'f', -1, 64),
-		"equip_loadouts": settings.EquipLoadoutsJSON,
+		"shortcut_rows":   strconv.Itoa(settings.ShortcutRows),
+		"companion_tab":   strconv.Itoa(settings.CompanionTab),
+		"equipment_tab":   strconv.Itoa(settings.EquipmentTab),
+		"camera_zoom":     strconv.FormatFloat(settings.CameraZoom, 'f', -1, 64),
+		"equip_loadouts":  settings.EquipLoadoutsJSON,
+		"quest_untracked": settings.QuestUntracked,
 	}
 	for key, value := range settings.boolFields() {
 		values[key] = formatINIValueBool(*value)
@@ -249,4 +263,21 @@ func (cfg Config) SaveUISettings(settings UISettings) (string, error) {
 		values[key] = position.iniValue()
 	}
 	return cfg.saveConfigValues(map[string]map[string]string{"ui": values})
+}
+
+// parseQuestIDList validates and normalizes a comma separated quest ID list.
+func parseQuestIDList(value string) (string, error) {
+	var ids []string
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := strconv.ParseUint(part, 10, 32)
+		if err != nil || id == 0 {
+			return "", fmt.Errorf("quest_untracked must be a comma separated list of quest IDs")
+		}
+		ids = append(ids, strconv.FormatUint(id, 10))
+	}
+	return strings.Join(ids, ","), nil
 }
