@@ -35,7 +35,7 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 		Ambient:   [3]float32{float32(lighting.ambient.X), float32(lighting.ambient.Y), float32(lighting.ambient.Z)},
 		Unbaked:   enhanced && lighting.Unbaked(),
 	}
-	intensity := float32(pointLightIntensity)
+	intensity := float32(pointLightIntensity) * mapLampScale(rsw)
 	if day := sceneLightingFromRSW(rsw); enhanced && m.Night && m.StarlightNight && starlightOutdoor(day) {
 		sun = starlightSun(sun, day)
 		intensity *= starlightLampBoost
