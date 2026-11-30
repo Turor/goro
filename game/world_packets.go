@@ -947,6 +947,12 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.social().ApplyGuildEmblemImage(ctx, guildEmblem)
 		return nil, false
 	}
+	if positionTitle, ok, err := network.ParseGuildPositionTitle(pkt); err != nil {
+		glog.Errorf("parse guild position title 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		actors.ApplyGuildPositionTitle(ctx, positionTitle)
+		return nil, false
+	}
 	if guildEmblemChange, ok, err := network.ParseGuildEmblemChange(pkt); err != nil {
 		glog.Errorf("parse guild emblem change 0x%04X: %v", pkt.ID, err)
 	} else if ok {

@@ -64,6 +64,28 @@ const (
 	PacketZCGuildRelationDeleted  uint16 = 0x0184
 	PacketZCGuildRelationAdded    uint16 = 0x0185
 	PacketZCGuildMemberLocation   uint16 = 0x01EB
+
+	// PACKETVER 20250716 (Hercules packets_struct.h, main client) replacements.
+	PacketZCGuildInfo3           uint16 = 0x0A84 // ZC_GUILD_INFO, master GID, no master name
+	PacketZCGuildInfo4           uint16 = 0x0B7B // ZC_GUILD_INFO (PACKETVER >= 20200902)
+	PacketZCGuildMembers2        uint16 = 0x0AA5 // ZC_MEMBERMGR_INFO, last login, no name
+	PacketZCGuildMembers3        uint16 = 0x0B7D // ZC_MEMBERMGR_INFO (PACKETVER >= 20200902)
+	PacketZCGuildBanList2        uint16 = 0x0A87 // ZC_BAN_LIST char id + message
+	PacketZCGuildBanList3        uint16 = 0x0B7C // ZC_BAN_LIST (PACKETVER >= 20200902)
+	PacketZCUpdateGuildID2       uint16 = 0x02F7 // ZC_UPDATE_GDID with master GID
+	PacketZCChangeGuild2         uint16 = 0x0B1F // ZC_CHANGE_GUILD guild/emblem/AID order
+	PacketZCChangeGuild3         uint16 = 0x0B47 // ZC_CHANGE_GUILD (main >= 20190807)
+	PacketZCGuildEmblem2         uint16 = 0x0B36 // ZC_GUILD_EMBLEM_IMG chunked with result
+	PacketZCAckLeaveGuild2       uint16 = 0x0A83 // ZC_ACK_LEAVE_GUILD by char id
+	PacketZCAckExpelGuildMember3 uint16 = 0x0A82 // ZC_ACK_BAN_GUILD reason + char id
+	PacketZCGuildPositionTitle   uint16 = 0x0AFD // ZC_GUILD_POSITION title over a player
+)
+
+// ZC_GUILD_EMBLEM_IMG (0x0B36) result values.
+const (
+	GuildEmblemChunkClear    uint16 = 0
+	GuildEmblemChunkAdd      uint16 = 1
+	GuildEmblemChunkComplete uint16 = 2
 )
 
 const (
@@ -100,6 +122,7 @@ type GuildBelonging struct {
 	Mode          uint32
 	IsMaster      bool
 	GuildName     string
+	MasterCharID  uint32
 }
 
 type GuildInfo struct {
@@ -118,6 +141,7 @@ type GuildInfo struct {
 	MasterName       string
 	ManageLand       string
 	Zeny             uint32
+	MasterCharID     uint32
 }
 
 type GuildMember struct {
@@ -131,6 +155,7 @@ type GuildMember struct {
 	MemberExp    uint32
 	CurrentState uint32
 	PositionID   uint32
+	LastLogin    uint32
 	Memo         string
 	CharName     string
 }
@@ -155,17 +180,20 @@ type GuildSkillInfo struct {
 }
 
 type GuildExpelHistory struct {
+	CharID   uint32
 	CharName string
 	Account  string
 	Reason   string
 }
 
 type GuildMemberDeparture struct {
+	CharID   uint32
 	CharName string
 	Reason   string
 }
 
 type GuildMemberExpulsion struct {
+	CharID   uint32
 	CharName string
 	Reason   string
 	Account  string
@@ -184,6 +212,14 @@ type GuildEmblemImage struct {
 	GuildID       uint32
 	EmblemVersion uint32
 	Data          []byte
+	// Chunked is set for 0x0B36: Result is clear, add (append Data) or complete.
+	Chunked bool
+	Result  uint16
+}
+
+type GuildPositionTitle struct {
+	AccountID uint32
+	Title     string
 }
 
 type GuildEmblemChange struct {
@@ -369,54 +405,98 @@ func ParseGuildNotice(packet Packet) (GuildNotice, bool, error) {
 }
 
 func ParseGuildExpelHistory(packet Packet) ([]GuildExpelHistory, bool, error) {
-	if packet.ID != PacketZCGuildBanList {
+	var entrySize int
+	switch packet.ID {
+	case PacketZCGuildBanList:
+		entrySize = 88
+	case PacketZCGuildBanList2:
+		entrySize = 44
+	case PacketZCGuildBanList3:
+		entrySize = 68
+	default:
 		return nil, false, nil
 	}
-	const entrySize = 88
 	if len(packet.Data) < 4 {
-		return nil, true, fmt.Errorf("ZC_BAN_LIST too short: %d", len(packet.Data))
+		return nil, true, fmt.Errorf("ZC_BAN_LIST 0x%04X too short: %d", packet.ID, len(packet.Data))
 	}
 	if (len(packet.Data)-4)%entrySize != 0 {
-		return nil, true, fmt.Errorf("ZC_BAN_LIST invalid length: %d", len(packet.Data))
+		return nil, true, fmt.Errorf("ZC_BAN_LIST 0x%04X invalid length: %d", packet.ID, len(packet.Data))
 	}
 	body := packet.Data[4:]
 	history := make([]GuildExpelHistory, 0, len(body)/entrySize)
 	for offset := 0; offset < len(body); offset += entrySize {
 		entry := body[offset : offset+entrySize]
-		history = append(history, GuildExpelHistory{
-			CharName: decodeROFixedString(entry[0:24]),
-			Account:  decodeROFixedString(entry[24:48]),
-			Reason:   decodeROFixedString(entry[48:88]),
-		})
+		switch packet.ID {
+		case PacketZCGuildBanList3:
+			// { char_id.L message.40B char_name.24B }
+			history = append(history, GuildExpelHistory{
+				CharID:   binary.LittleEndian.Uint32(entry[0:4]),
+				Reason:   decodeROFixedString(entry[4:44]),
+				CharName: decodeROFixedString(entry[44:68]),
+			})
+		case PacketZCGuildBanList2:
+			history = append(history, GuildExpelHistory{
+				CharID: binary.LittleEndian.Uint32(entry[0:4]),
+				Reason: decodeROFixedString(entry[4:44]),
+			})
+		default:
+			history = append(history, GuildExpelHistory{
+				CharName: decodeROFixedString(entry[0:24]),
+				Account:  decodeROFixedString(entry[24:48]),
+				Reason:   decodeROFixedString(entry[48:88]),
+			})
+		}
 	}
 	return history, true, nil
 }
 
 func ParseGuildMemberDeparture(packet Packet) (GuildMemberDeparture, bool, error) {
-	if packet.ID != PacketZCAckLeaveGuild {
+	switch packet.ID {
+	case PacketZCAckLeaveGuild:
+		if len(packet.Data) < 66 {
+			return GuildMemberDeparture{}, true, fmt.Errorf("ZC_ACK_LEAVE_GUILD too short: %d", len(packet.Data))
+		}
+		return GuildMemberDeparture{
+			CharName: decodeROFixedString(packet.Data[2:26]),
+			Reason:   decodeROFixedString(packet.Data[26:66]),
+		}, true, nil
+	case PacketZCAckLeaveGuild2:
+		// GID.L reason.40B
+		if len(packet.Data) < 46 {
+			return GuildMemberDeparture{}, true, fmt.Errorf("ZC_ACK_LEAVE_GUILD2 too short: %d", len(packet.Data))
+		}
+		return GuildMemberDeparture{
+			CharID: binary.LittleEndian.Uint32(packet.Data[2:6]),
+			Reason: decodeROFixedString(packet.Data[6:46]),
+		}, true, nil
+	default:
 		return GuildMemberDeparture{}, false, nil
 	}
-	if len(packet.Data) < 66 {
-		return GuildMemberDeparture{}, true, fmt.Errorf("ZC_ACK_LEAVE_GUILD too short: %d", len(packet.Data))
-	}
-	return GuildMemberDeparture{
-		CharName: decodeROFixedString(packet.Data[2:26]),
-		Reason:   decodeROFixedString(packet.Data[26:66]),
-	}, true, nil
 }
 
 func ParseGuildMemberExpulsion(packet Packet) (GuildMemberExpulsion, bool, error) {
-	if packet.ID != PacketZCAckExpelGuildMember {
+	switch packet.ID {
+	case PacketZCAckExpelGuildMember:
+		if len(packet.Data) < 90 {
+			return GuildMemberExpulsion{}, true, fmt.Errorf("ZC_ACK_BAN_GUILD too short: %d", len(packet.Data))
+		}
+		return GuildMemberExpulsion{
+			CharName: decodeROFixedString(packet.Data[2:26]),
+			Reason:   decodeROFixedString(packet.Data[26:66]),
+			Account:  decodeROFixedString(packet.Data[66:90]),
+		}, true, nil
+	case PacketZCAckExpelGuildMember3:
+		// reason.40B GID.L
+		if len(packet.Data) < 46 {
+			return GuildMemberExpulsion{}, true, fmt.Errorf("ZC_ACK_BAN_GUILD3 too short: %d", len(packet.Data))
+		}
+		return GuildMemberExpulsion{
+			Reason: decodeROFixedString(packet.Data[2:42]),
+			CharID: binary.LittleEndian.Uint32(packet.Data[42:46]),
+		}, true, nil
+	default:
 		return GuildMemberExpulsion{}, false, nil
 	}
-	if len(packet.Data) < 90 {
-		return GuildMemberExpulsion{}, true, fmt.Errorf("ZC_ACK_BAN_GUILD too short: %d", len(packet.Data))
-	}
-	return GuildMemberExpulsion{
-		CharName: decodeROFixedString(packet.Data[2:26]),
-		Reason:   decodeROFixedString(packet.Data[26:66]),
-		Account:  decodeROFixedString(packet.Data[66:90]),
-	}, true, nil
 }
 
 func ParseGuildDisbandResult(packet Packet) (GuildDisbandResult, bool, error) {
@@ -526,20 +606,40 @@ func ParseGuildPositionNames(packet Packet) ([]GuildPosition, bool, error) {
 }
 
 func ParseGuildMembers(packet Packet) ([]GuildMember, bool, error) {
-	if packet.ID != PacketZCGuildMembers {
+	var entrySize int
+	switch packet.ID {
+	case PacketZCGuildMembers:
+		entrySize = 104
+	case PacketZCGuildMembers2:
+		entrySize = 34
+	case PacketZCGuildMembers3:
+		entrySize = 58
+	default:
 		return nil, false, nil
 	}
-	const entrySize = 104
 	if len(packet.Data) < 4 {
-		return nil, true, fmt.Errorf("ZC_MEMBERMGR_INFO too short: %d", len(packet.Data))
+		return nil, true, fmt.Errorf("ZC_MEMBERMGR_INFO 0x%04X too short: %d", packet.ID, len(packet.Data))
 	}
 	if (len(packet.Data)-4)%entrySize != 0 {
-		return nil, true, fmt.Errorf("ZC_MEMBERMGR_INFO invalid length: %d", len(packet.Data))
+		return nil, true, fmt.Errorf("ZC_MEMBERMGR_INFO 0x%04X invalid length: %d", packet.ID, len(packet.Data))
 	}
 	body := packet.Data[4:]
 	members := make([]GuildMember, 0, len(body)/entrySize)
 	for offset := 0; offset < len(body); offset += entrySize {
-		members = append(members, parseGuildMemberEntry(body[offset:offset+entrySize]))
+		entry := body[offset : offset+entrySize]
+		switch packet.ID {
+		case PacketZCGuildMembers:
+			members = append(members, parseGuildMemberEntry(entry))
+		default:
+			// GUILD_MEMBER_INFO: AID GID head palette sex job level exp state
+			// position lastLoginTime [char_name.24B on 0x0B7D]
+			member := parseGuildMemberHeader(entry)
+			member.LastLogin = binary.LittleEndian.Uint32(entry[30:34])
+			if packet.ID == PacketZCGuildMembers3 {
+				member.CharName = decodeROFixedString(entry[34:58])
+			}
+			members = append(members, member)
+		}
 	}
 	return members, true, nil
 }
@@ -580,6 +680,13 @@ func ParseGuildMemberPositions(packet Packet) ([]GuildMemberPosition, bool, erro
 }
 
 func parseGuildMemberEntry(entry []byte) GuildMember {
+	member := parseGuildMemberHeader(entry)
+	member.Memo = decodeROFixedString(entry[30:80])
+	member.CharName = decodeROFixedString(entry[80:104])
+	return member
+}
+
+func parseGuildMemberHeader(entry []byte) GuildMember {
 	return GuildMember{
 		AccountID:    binary.LittleEndian.Uint32(entry[0:4]),
 		CharID:       binary.LittleEndian.Uint32(entry[4:8]),
@@ -591,30 +698,27 @@ func parseGuildMemberEntry(entry []byte) GuildMember {
 		MemberExp:    binary.LittleEndian.Uint32(entry[18:22]),
 		CurrentState: binary.LittleEndian.Uint32(entry[22:26]),
 		PositionID:   binary.LittleEndian.Uint32(entry[26:30]),
-		Memo:         decodeROFixedString(entry[30:80]),
-		CharName:     decodeROFixedString(entry[80:104]),
 	}
 }
 
 func ParseGuildInfo(packet Packet) (GuildInfo, bool, error) {
+	minLen := 0
 	switch packet.ID {
-	case PacketZCGuildInfo, PacketZCGuildInfo2:
+	case PacketZCGuildInfo:
+		minLen = 110
+	case PacketZCGuildInfo2:
+		minLen = 114
+	case PacketZCGuildInfo3:
+		minLen = 94
+	case PacketZCGuildInfo4:
+		minLen = 118
 	default:
 		return GuildInfo{}, false, nil
-	}
-	minLen := 110
-	if packet.ID == PacketZCGuildInfo2 {
-		minLen = 114
 	}
 	if len(packet.Data) < minLen {
 		return GuildInfo{}, true, fmt.Errorf("ZC_GUILD_INFO 0x%04X too short: %d", packet.ID, len(packet.Data))
 	}
-	emblemVersion := binary.LittleEndian.Uint32(packet.Data[42:46])
-	var zeny uint32
-	if packet.ID == PacketZCGuildInfo2 {
-		zeny = binary.LittleEndian.Uint32(packet.Data[110:114])
-	}
-	return GuildInfo{
+	info := GuildInfo{
 		GuildID:          binary.LittleEndian.Uint32(packet.Data[2:6]),
 		Level:            binary.LittleEndian.Uint32(packet.Data[6:10]),
 		UserNum:          binary.LittleEndian.Uint32(packet.Data[10:14]),
@@ -625,28 +729,52 @@ func ParseGuildInfo(packet Packet) (GuildInfo, bool, error) {
 		Point:            binary.LittleEndian.Uint32(packet.Data[30:34]),
 		Honor:            binary.LittleEndian.Uint32(packet.Data[34:38]),
 		Virtue:           binary.LittleEndian.Uint32(packet.Data[38:42]),
-		EmblemVersion:    emblemVersion,
+		EmblemVersion:    binary.LittleEndian.Uint32(packet.Data[42:46]),
 		GuildName:        decodeROFixedString(packet.Data[46:70]),
-		MasterName:       decodeROFixedString(packet.Data[70:94]),
-		ManageLand:       decodeROFixedString(packet.Data[94:110]),
-		Zeny:             zeny,
-	}, true, nil
+	}
+	switch packet.ID {
+	case PacketZCGuildInfo3, PacketZCGuildInfo4:
+		// guildname.24B manageLand.16B zeny.L masterGID.L [masterName.24B]
+		info.ManageLand = decodeROFixedString(packet.Data[70:86])
+		info.Zeny = binary.LittleEndian.Uint32(packet.Data[86:90])
+		info.MasterCharID = binary.LittleEndian.Uint32(packet.Data[90:94])
+		if packet.ID == PacketZCGuildInfo4 {
+			info.MasterName = decodeROFixedString(packet.Data[94:118])
+		}
+	default:
+		info.MasterName = decodeROFixedString(packet.Data[70:94])
+		info.ManageLand = decodeROFixedString(packet.Data[94:110])
+		if packet.ID == PacketZCGuildInfo2 {
+			info.Zeny = binary.LittleEndian.Uint32(packet.Data[110:114])
+		}
+	}
+	return info, true, nil
 }
 
 func ParseGuildBelonging(packet Packet) (GuildBelonging, bool, error) {
-	if packet.ID != PacketZCUpdateGuildID {
+	minLen := 0
+	switch packet.ID {
+	case PacketZCUpdateGuildID:
+		minLen = 43
+	case PacketZCUpdateGuildID2:
+		minLen = 47
+	default:
 		return GuildBelonging{}, false, nil
 	}
-	if len(packet.Data) < 43 {
-		return GuildBelonging{}, true, fmt.Errorf("ZC_UPDATE_GDID too short: %d", len(packet.Data))
+	if len(packet.Data) < minLen {
+		return GuildBelonging{}, true, fmt.Errorf("ZC_UPDATE_GDID 0x%04X too short: %d", packet.ID, len(packet.Data))
 	}
-	return GuildBelonging{
+	belonging := GuildBelonging{
 		GuildID:       binary.LittleEndian.Uint32(packet.Data[2:6]),
 		EmblemVersion: binary.LittleEndian.Uint32(packet.Data[6:10]),
 		Mode:          binary.LittleEndian.Uint32(packet.Data[10:14]),
 		IsMaster:      packet.Data[14] != 0,
 		GuildName:     decodeROFixedString(packet.Data[19:43]),
-	}, true, nil
+	}
+	if packet.ID == PacketZCUpdateGuildID2 {
+		belonging.MasterCharID = binary.LittleEndian.Uint32(packet.Data[43:47])
+	}
+	return belonging, true, nil
 }
 
 func ParseGuildMenuAccess(packet Packet) (GuildMenuAccess, bool, error) {
@@ -703,30 +831,71 @@ func ParseGuildChat(packet Packet) (GuildChat, bool, error) {
 }
 
 func ParseGuildEmblemImage(packet Packet) (GuildEmblemImage, bool, error) {
-	if packet.ID != PacketZCGuildEmblem {
+	switch packet.ID {
+	case PacketZCGuildEmblem:
+		if len(packet.Data) < 12 {
+			return GuildEmblemImage{}, true, fmt.Errorf("ZC_GUILD_EMBLEM_IMG too short: %d", len(packet.Data))
+		}
+		return GuildEmblemImage{
+			GuildID:       binary.LittleEndian.Uint32(packet.Data[4:8]),
+			EmblemVersion: binary.LittleEndian.Uint32(packet.Data[8:12]),
+			Data:          append([]byte(nil), packet.Data[12:]...),
+		}, true, nil
+	case PacketZCGuildEmblem2:
+		// len.W result.W guild_id.L emblem_id.L emblem_data.?B
+		if len(packet.Data) < 14 {
+			return GuildEmblemImage{}, true, fmt.Errorf("ZC_GUILD_EMBLEM_IMG 0x0B36 too short: %d", len(packet.Data))
+		}
+		return GuildEmblemImage{
+			Result:        binary.LittleEndian.Uint16(packet.Data[4:6]),
+			GuildID:       binary.LittleEndian.Uint32(packet.Data[6:10]),
+			EmblemVersion: binary.LittleEndian.Uint32(packet.Data[10:14]),
+			Data:          append([]byte(nil), packet.Data[14:]...),
+			Chunked:       true,
+		}, true, nil
+	default:
 		return GuildEmblemImage{}, false, nil
 	}
-	if len(packet.Data) < 12 {
-		return GuildEmblemImage{}, true, fmt.Errorf("ZC_GUILD_EMBLEM_IMG too short: %d", len(packet.Data))
-	}
-	return GuildEmblemImage{
-		GuildID:       binary.LittleEndian.Uint32(packet.Data[4:8]),
-		EmblemVersion: binary.LittleEndian.Uint32(packet.Data[8:12]),
-		Data:          append([]byte(nil), packet.Data[12:]...),
-	}, true, nil
 }
 
 func ParseGuildEmblemChange(packet Packet) (GuildEmblemChange, bool, error) {
-	if packet.ID != PacketZCChangeGuild {
+	switch packet.ID {
+	case PacketZCChangeGuild:
+		if len(packet.Data) < 12 {
+			return GuildEmblemChange{}, true, fmt.Errorf("ZC_CHANGE_GUILD too short: %d", len(packet.Data))
+		}
+		return GuildEmblemChange{
+			ActorID:       binary.LittleEndian.Uint32(packet.Data[2:6]),
+			GuildID:       binary.LittleEndian.Uint32(packet.Data[6:10]),
+			EmblemVersion: uint32(binary.LittleEndian.Uint16(packet.Data[10:12])),
+		}, true, nil
+	case PacketZCChangeGuild2, PacketZCChangeGuild3:
+		// guild_id.L emblem_id.L AID.L
+		if len(packet.Data) < 14 {
+			return GuildEmblemChange{}, true, fmt.Errorf("ZC_CHANGE_GUILD 0x%04X too short: %d", packet.ID, len(packet.Data))
+		}
+		return GuildEmblemChange{
+			GuildID:       binary.LittleEndian.Uint32(packet.Data[2:6]),
+			EmblemVersion: binary.LittleEndian.Uint32(packet.Data[6:10]),
+			ActorID:       binary.LittleEndian.Uint32(packet.Data[10:14]),
+		}, true, nil
+	default:
 		return GuildEmblemChange{}, false, nil
 	}
-	if len(packet.Data) < 12 {
-		return GuildEmblemChange{}, true, fmt.Errorf("ZC_CHANGE_GUILD too short: %d", len(packet.Data))
+}
+
+// ParseGuildPositionTitle reads ZC_GUILD_POSITION (0x0AFD): len.W AID.L
+// position.?B. An empty title means the player has no guild position.
+func ParseGuildPositionTitle(packet Packet) (GuildPositionTitle, bool, error) {
+	if packet.ID != PacketZCGuildPositionTitle {
+		return GuildPositionTitle{}, false, nil
 	}
-	return GuildEmblemChange{
-		ActorID:       binary.LittleEndian.Uint32(packet.Data[2:6]),
-		GuildID:       binary.LittleEndian.Uint32(packet.Data[6:10]),
-		EmblemVersion: uint32(binary.LittleEndian.Uint16(packet.Data[10:12])),
+	if len(packet.Data) < 8 {
+		return GuildPositionTitle{}, true, fmt.Errorf("ZC_GUILD_POSITION too short: %d", len(packet.Data))
+	}
+	return GuildPositionTitle{
+		AccountID: binary.LittleEndian.Uint32(packet.Data[4:8]),
+		Title:     decodeROFixedString(packet.Data[8:]),
 	}, true, nil
 }
 

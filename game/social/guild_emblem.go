@@ -56,6 +56,13 @@ func (m *System) ApplyGuildEmblemImage(ctx client.Context, packet network.GuildE
 	if ctx.Config.Headless {
 		return
 	}
+	if packet.Chunked {
+		data, complete := m.collectGuildEmblemChunk(packet)
+		if !complete {
+			return
+		}
+		packet.Data = data
+	}
 	decodedImage, err := decodeGuildEmblemImage(packet.Data)
 	if err != nil {
 		glog.Warnf("decode guild emblem failed guild=%d version=%d: %v", packet.GuildID, packet.EmblemVersion, err)
@@ -72,6 +79,28 @@ func (m *System) ApplyGuildEmblemImage(ctx client.Context, packet network.GuildE
 	}
 	m.bindings.Windows.GuildWindow.Refresh(ctx)
 	glog.Debugf("guild emblem loaded guild=%d version=%d size=%dx%d", packet.GuildID, packet.EmblemVersion, decodedImage.Bounds().Dx(), decodedImage.Bounds().Dy())
+}
+
+// collectGuildEmblemChunk assembles the 0x0B36 stream: clear, one or more
+// add chunks, then complete. It returns the whole emblem on complete.
+func (m *System) collectGuildEmblemChunk(packet network.GuildEmblemImage) ([]byte, bool) {
+	if m.guildEmblemChunks == nil {
+		m.guildEmblemChunks = make(map[uint32][]byte)
+	}
+	switch packet.Result {
+	case network.GuildEmblemChunkClear:
+		m.guildEmblemChunks[packet.GuildID] = m.guildEmblemChunks[packet.GuildID][:0]
+	case network.GuildEmblemChunkAdd:
+		m.guildEmblemChunks[packet.GuildID] = append(m.guildEmblemChunks[packet.GuildID], packet.Data...)
+	case network.GuildEmblemChunkComplete:
+		data := m.guildEmblemChunks[packet.GuildID]
+		delete(m.guildEmblemChunks, packet.GuildID)
+		if len(packet.Data) > 0 {
+			data = append(data, packet.Data...)
+		}
+		return data, len(data) > 0
+	}
+	return nil, false
 }
 
 func buildGuildFlagEmblemTexture(source image.Image) *render.Image {
