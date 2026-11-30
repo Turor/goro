@@ -1,0 +1,130 @@
+# Seamless overworld edit plan (designer review t383u).
+# Resolved by `seamless plan`: offsets, closest walkable cells, tile regions
+# (local GAT cells, inclusive) and estimated edit size; the links are then
+# added to the placement solve. Nothing here edits a map.
+#
+# types: link-like (add a walkable connection; a placement constraint when
+# the maps have no portal pair): link, extend_path, valley, plateau, beach,
+# walkable_overlap. Other: keep_portal (pair stays a classic portal, out of
+# the seam solve), merge (assess one combined map), bridge_move (maps[0]'s
+# walkway moves to line up with maps[1]'s), extend_plain (maps[0] gets a
+# plain all around; the other maps extend their plains toward it),
+# portal_move (maps[0]'s portal to maps[1] moves to `side`), reclassify.
+version: 1
+width: 6   # default corridor width in cells
+band: 120  # search depth from the facing edge
+entries:
+  - id: P01
+    request: "Morroc is also missing from where it should be"
+    type: reclassify
+    maps: [morocc, moc_fild20, moc_fild21, moc_fild22, moc_fild22b, dali, dicastes01]
+    notes: renewal town.txt has no morocc town flag; built-in class defaults now mark it a town
+  - id: P01b
+    request: "Morroc is also missing (east gate to the rift field)"
+    type: link
+    maps: [morocc, moc_fild20]
+    offset_from_warp: true
+    notes: moc005 is one-way (the way back is the Continental Guard script), so the scan keeps it; the plan places moc_fild20 by it
+  - id: P02
+    request: "Mjolnir 3 and 4 as a separate portal"
+    type: keep_portal
+    maps: [mjolnir_03, mjolnir_04]
+  - id: P03
+    request: "Mjolnir 3 and 4 ... possibly combined"
+    type: merge
+    maps: [mjolnir_03, mjolnir_04]
+  - id: P04
+    request: "Morroc 16 to 13"
+    type: link
+    maps: [moc_fild16, moc_fild13]
+    offset: {x: 296, y: 365}
+    search: {dx: [-400, 400], dy: [-400, 400], step: 20, max_gap: 10}
+    notes: >-
+      offset from the pre-renewal portals that renewal commented out:
+      moc_fild16 124,381 and 333,380 -> moc_fild20 197,24 and moc_fild13 32,171 -> moc_fild20 349,179
+      (mean of the two moc_fild16 portals); joins the Comodo/south-Morroc group to the main group
+  - id: P05
+    request: "Geffen 13 and 7 valley"
+    type: valley
+    maps: [gef_fild13, gef_fild07]
+  - id: P06
+    request: "Mjo 10 and 8"
+    type: extend_path
+    maps: [mjolnir_10, mjolnir_08]
+  - id: P07
+    request: "Yuno 12 and 11 connected near the top"
+    type: extend_path
+    maps: [yuno_fild12, yuno_fild11]
+    near: top
+    avoid_portals: true
+  - id: P08
+    request: "Yuno 12 and 11 connected near the bottom"
+    type: extend_path
+    maps: [yuno_fild12, yuno_fild11]
+    near: bottom
+    avoid_portals: true
+    band: 400
+  - id: P09
+    request: "Yuno 8 and 7: a strip of land from 8 to where the portals are on 7"
+    type: extend_path
+    maps: [yuno_fild08, yuno_fild07]
+    anchor_portal: yuno_fild07
+  - id: P10
+    request: "Einbroch field 6 to Yuno 4, extending Yuno 4's southern walkway"
+    type: extend_path
+    maps: [yuno_fild04, ein_fild06]
+    facing: {yuno_fild04: S}
+  - id: P11
+    request: "Rachel 12 and Veins 02 walkable at the overlap so the city can be bypassed"
+    type: walkable_overlap
+    maps: [ra_fild12, ve_fild02]
+  - id: P12
+    request: "The sliver of Yuno 8's walkway extended to 12"
+    type: extend_path
+    maps: [yuno_fild08, yuno_fild12]
+  - id: P13
+    request: "Yuno 1 extended to meet 12"
+    type: extend_path
+    maps: [yuno_fild01, yuno_fild12]
+  - id: P14
+    request: "Yuno 9 extended on its right side to Yuno 1"
+    type: extend_path
+    maps: [yuno_fild09, yuno_fild01]
+    facing: {yuno_fild09: E}
+  - id: P15
+    request: "Mjolnir 5's bridge moved to align with Mjolnir 4's bridge"
+    type: bridge_move
+    maps: [mjolnir_05, mjolnir_04]
+  - id: P16
+    request: "Geffen extended with a plain all around it; plain sections of 4, 7 and 0 extended toward the city"
+    type: extend_plain
+    maps: [geffen, gef_fild04, gef_fild07, gef_fild00]
+  - id: P17
+    request: "Comodo field 8's right-side plateau toward Morroc field 12's left plateau, and vice versa"
+    type: plateau
+    maps: [cmd_fild08, moc_fild12]
+    facing: {cmd_fild08: E, moc_fild12: W}
+  - id: P18
+    request: "Comodo field 8's south-east region extended to Comodo field 9"
+    type: extend_path
+    maps: [cmd_fild08, cmd_fild09]
+    near: right
+  - id: P19
+    request: "Comodo field 4's south-west beach extended toward Comodo field 2"
+    type: beach
+    maps: [cmd_fild04, cmd_fild02]
+    near: bottom
+  - id: P20
+    request: "Gonryun 1's entrance portal moved to the north side, the city extending a bridge toward it"
+    type: portal_move
+    maps: [gon_fild01, gonryun]
+    side: N
+focus:
+  - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
+  - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
+  - {name: geffen, title: "Geffen (P05 P16)", maps: [geffen, gef_fild00, gef_fild01, gef_fild03, gef_fild04, gef_fild06, gef_fild07, gef_fild13], margin: 40}
+  - {name: comodo-morroc, title: "Comodo - Morroc (P17-P19)", maps: [comodo, cmd_fild01, cmd_fild02, cmd_fild03, cmd_fild04, cmd_fild07, cmd_fild08, cmd_fild09, moc_fild12, morocc], margin: 40}
+  - {name: rachel-veins, title: "Rachel - Veins (P11)", maps: [rachel, ra_fild12, ra_fild11, ra_fild13, ve_fild01, ve_fild02, ve_fild03, veins], margin: 40}
+  - {name: gonryun, title: "Gonryun (P20)", maps: [gonryun, gon_fild01], margin: 60}
+  - {name: morroc, title: "Morroc and its fields after the class fix (P01)", maps: [morocc, moc_ruins, moc_fild07, moc_fild12, moc_fild19, moc_fild20, moc_fild11, moc_fild13, moc_fild16], margin: 40}
+  - {name: moc16-13, title: "moc_fild16 - moc_fild13 link (P04): conflicting and unconnectable cells", maps: [moc_fild13, moc_fild16, moc_fild01, moc_fild02, moc_fild03, moc_fild12, moc_fild17, moc_fild18, morocc], margin: 60}
