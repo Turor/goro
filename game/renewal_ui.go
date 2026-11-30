@@ -126,6 +126,13 @@ func (m *WorldMode) handleRenewalUIPacket(ctx client.Context, pkt network.Packet
 		m.ui.market.OpenList(ctx, items)
 		return true
 	}
+	if res, ok, err := network.ParseMarketPurchaseResult(pkt); err != nil {
+		glog.Errorf("parse market result 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.console.AddSystemMessage("%s", m.ui.market.ApplyPurchaseResult(ctx, res))
+		return true
+	}
 	if items, ok, err := network.ParseBarterList(pkt); err != nil {
 		glog.Errorf("parse barter 0x%04X: %v", pkt.ID, err)
 		return true
