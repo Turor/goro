@@ -193,6 +193,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 	if whisper, ok, err := network.ParseWhisperMessage(pkt); err != nil {
 		glog.Errorf("parse whisper message 0x%04X: %v", pkt.ID, err)
 	} else if ok {
+		glog.Debugf("whisper from %q gid=%d admin=%t: %q", whisper.Sender, whisper.SenderGID, whisper.IsAdmin, whisper.Message)
 		social.AddWhisperMessage(&m.ui.console, whisper)
 		m.social().AddWhisperWindowIncoming(ctx, whisper)
 		return nil, false
@@ -202,6 +203,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 	} else if ok {
 		// This reply has no recipient and may arrive out of send order across
 		// map servers. Keep it in the console, without guessing a conversation.
+		glog.Debugf("whisper ack result=%d aid=%d", ack.Result, ack.AID)
 		social.AddWhisperAck(&m.ui.console, ctx.Resources, ack)
 		return nil, false
 	}
