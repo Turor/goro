@@ -353,7 +353,7 @@ func (w *ItemInfoWindow) loadItemIcon(manager *res.Manager, itemID uint32) image
 	if !ok {
 		return nil
 	}
-	return w.loadSlotIcon(manager, "item:"+resourceName, res.ItemIconTextureCandidates(resourceName))
+	return ApplyIconUpscaling(manager, w.loadSlotIcon(manager, "item:"+resourceName, res.ItemIconTextureCandidates(resourceName)))
 }
 
 func (w *ItemInfoWindow) loadSlotIcon(manager *res.Manager, key string, candidates []string) image.Image {

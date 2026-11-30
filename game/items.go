@@ -20,6 +20,7 @@ import (
 	"github.com/kivutar/goro/render"
 	"github.com/kivutar/goro/res"
 	"github.com/kivutar/goro/session"
+	gameui "github.com/kivutar/goro/ui"
 	worldstate "github.com/kivutar/goro/world"
 )
 
@@ -596,8 +597,8 @@ func (m *WorldMode) itemIconTexture(manager *res.Manager, itemID uint32, identif
 	if !ok {
 		return nil
 	}
-	key := fmt.Sprintf("__item_icon_%t_%s", identified, resourceName)
-	return m.loadSceneTextureWithin(key, manager, res.ItemIconTextureCandidates(resourceName))
+	key := fmt.Sprintf("__item_icon_%t_%s_%t", identified, resourceName, manager.IconUpscaling())
+	return m.loadSceneTextureWithin(key, manager, res.ItemIconTextureCandidates(resourceName), true)
 }
 
 func (m *WorldMode) itemCollectionTexture(manager *res.Manager, itemID uint32, identified bool) *render.Image {
@@ -609,7 +610,7 @@ func (m *WorldMode) itemCollectionTexture(manager *res.Manager, itemID uint32, i
 		return nil
 	}
 	key := fmt.Sprintf("__item_collection_%t_%s", identified, resourceName)
-	return m.loadSceneTextureWithin(key, manager, res.ItemCollectionTextureCandidates(resourceName))
+	return m.loadSceneTextureWithin(key, manager, res.ItemCollectionTextureCandidates(resourceName), false)
 }
 
 func (m *WorldMode) drawSkillIcon(screen *render.Frame, manager *res.Manager, skill session.Skill, x, y, size int) {
@@ -640,11 +641,11 @@ func (m *WorldMode) skillIconTexture(manager *res.Manager, skill session.Skill) 
 	if !ok {
 		resourceName = strings.ToUpper(strings.ReplaceAll(skills.SkillLabel(skill), " ", "_"))
 	}
-	key := fmt.Sprintf("__skill_icon_%d_%s", skill.ID, resourceName)
-	return m.loadSceneTextureWithin(key, manager, res.SkillIconTextureCandidates(resourceName, int(skill.ID)))
+	key := fmt.Sprintf("__skill_icon_%d_%s_%t", skill.ID, resourceName, manager.IconUpscaling())
+	return m.loadSceneTextureWithin(key, manager, res.SkillIconTextureCandidates(resourceName, int(skill.ID)), true)
 }
 
-func (m *WorldMode) loadSceneTextureWithin(key string, manager *res.Manager, candidates []string) *render.Image {
+func (m *WorldMode) loadSceneTextureWithin(key string, manager *res.Manager, candidates []string, upscaleIcon bool) *render.Image {
 	if m.mapScene.Textures == nil {
 		m.mapScene.Textures = make(map[string]*render.Image)
 	}
@@ -663,6 +664,8 @@ func (m *WorldMode) loadSceneTextureWithin(key string, manager *res.Manager, can
 	}
 	if res.IsMissingCheckerboard(img) {
 		m.mapScene.TextureMiss[key] = struct{}{}
+	} else if upscaleIcon {
+		img = gameui.ApplyIconUpscaling(manager, img)
 	}
 	texture := render.NewImageFromImage(img)
 	m.mapScene.Textures[key] = texture

@@ -812,7 +812,7 @@ func (b *achievementBoard) drawDetail(canvas widget.Canvas, v *achievementView) 
 		case achievementHitRewardItem:
 			iconSize := float32(achievementRewardIcon)
 			icon := geometry.NewRect(slot.rect.Min.X+achievementHalf(slot.rect.Width()-iconSize), slot.rect.Min.Y+achievementHalf(slot.rect.Height()-iconSize), iconSize, iconSize)
-			if img := b.win.itemIcons[detail.rewardItem]; img != nil {
+			if img := ApplyIconUpscaling(b.win.ctx.Resources, b.win.itemIcons[detail.rewardItem]); img != nil {
 				drawFittedImage(canvas, img, b.at(icon))
 			} else {
 				b.text(canvas, "Item", slot.rect, achievementSmallText, colors.LabelText, true, widget.TextAlignCenter)

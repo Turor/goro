@@ -365,5 +365,5 @@ func tradeItemIconImage(manager *res.Manager, item session.InventoryItem) image.
 	if err != nil {
 		return nil
 	}
-	return img
+	return ApplyIconUpscaling(manager, img)
 }

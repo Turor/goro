@@ -888,7 +888,7 @@ func (w *VendingWindow) itemIconImage(manager *res.Manager, item session.Invento
 	key := shopItemIconKey{itemID: item.ItemID, identified: item.Identified}
 	if w.icons != nil {
 		if img := w.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, missed := w.iconMiss[key]; missed {
@@ -908,7 +908,7 @@ func (w *VendingWindow) itemIconImage(manager *res.Manager, item session.Invento
 		w.icons = make(map[shopItemIconKey]image.Image)
 	}
 	w.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *VendingWindow) vendingItemIconImage(manager *res.Manager, item network.VendingItem) image.Image {

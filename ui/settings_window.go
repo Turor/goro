@@ -169,7 +169,11 @@ func (w *SettingsWindow) displayTree(ctx client.Context) widget.Widget {
 			primitives.Expanded(rotheme.Text("Upscaling (Next map)")),
 			rotheme.Button(textureUpscalingLabel(settingsTextureUpscaling(ctx)), func() {
 				if ctx.Runtime != nil {
-					ctx.Runtime.SetTextureUpscaling(!ctx.Runtime.TextureUpscaling())
+					enabled := !ctx.Runtime.TextureUpscaling()
+					ctx.Runtime.SetTextureUpscaling(enabled)
+					if ctx.Resources != nil {
+						ctx.Resources.SetIconUpscaling(enabled)
+					}
 				}
 				w.saveSettings(ctx)
 				w.refresh(ctx)

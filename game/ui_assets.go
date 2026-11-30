@@ -16,6 +16,7 @@ import (
 	"github.com/kivutar/goro/render"
 	"github.com/kivutar/goro/res"
 	"github.com/kivutar/goro/session"
+	gameui "github.com/kivutar/goro/ui"
 	worldstate "github.com/kivutar/goro/world"
 )
 
@@ -40,7 +41,7 @@ func (m *WorldMode) SkillIconImage(manager *res.Manager, skill session.Skill) im
 	if !ok {
 		resourceName = strings.ToUpper(strings.ReplaceAll(skills.SkillLabel(skill), " ", "_"))
 	}
-	key := fmt.Sprintf("__skill_icon_image_%d_%s", skill.ID, resourceName)
+	key := fmt.Sprintf("__skill_icon_image_%d_%s_%t", skill.ID, resourceName, manager.IconUpscaling())
 	if m.imageCache == nil {
 		m.imageCache = make(map[string]image.Image)
 	}
@@ -59,6 +60,8 @@ func (m *WorldMode) SkillIconImage(manager *res.Manager, skill session.Skill) im
 	}
 	if res.IsMissingCheckerboard(img) {
 		m.imageMiss[key] = struct{}{}
+	} else {
+		img = gameui.ApplyIconUpscaling(manager, img)
 	}
 	m.imageCache[key] = img
 	return img

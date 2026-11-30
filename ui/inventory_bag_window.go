@@ -402,7 +402,7 @@ func (w *InventoryBagWindow) itemIconImage(manager *res.Manager, item session.In
 	key := inventoryBagIconKey{itemID: item.ItemID, identified: item.Identified}
 	if w.icons != nil {
 		if img := w.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := w.iconMiss[key]; ok {
@@ -422,7 +422,7 @@ func (w *InventoryBagWindow) itemIconImage(manager *res.Manager, item session.In
 		w.icons = make(map[inventoryBagIconKey]image.Image)
 	}
 	w.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *InventoryBagWindow) itemIcons(ctx Context, items []session.InventoryItem) []image.Image {

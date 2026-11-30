@@ -342,7 +342,7 @@ func (w *CartWindow) itemIconImage(manager *res.Manager, item session.InventoryI
 	key := storageItemIconKey{itemID: item.ItemID, identified: item.Identified}
 	if w.icons != nil {
 		if img := w.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := w.iconMiss[key]; ok {
@@ -362,7 +362,7 @@ func (w *CartWindow) itemIconImage(manager *res.Manager, item session.InventoryI
 		w.icons = make(map[storageItemIconKey]image.Image)
 	}
 	w.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *CartWindow) markIconMiss(key storageItemIconKey) {
