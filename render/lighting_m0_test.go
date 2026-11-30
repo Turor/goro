@@ -18,11 +18,14 @@ func TestLightingUniformFitsGLESUniformBlock(t *testing.T) {
 	if !strings.Contains(lightingShaderWGSL, "lights: array<vec4<f32>, 128>") || MaxPointLights*2 != 128 {
 		t.Fatal("WGSL light array does not hold MaxPointLights")
 	}
-	if !strings.Contains(lightingShaderWGSL, "tile_words: array<vec4<u32>, 768>") || MaxLightTiles*lightingTileWords != 768*4 {
-		t.Fatal("WGSL tile words do not hold MaxLightTiles")
+	if !strings.Contains(lightingShaderWGSL, "@binding(7) var light_tiles: texture_2d<u32>") || !strings.Contains(lightingShaderWGSL, "LIGHT_TILE_TEXELS: u32 = 9u") || lightTileTexels != 9 {
+		t.Fatal("WGSL light tile texture layout does not match lightTileTexels")
 	}
-	if lightingLightsOffset != 144 || lightingTilesOffset%16 != 0 {
-		t.Fatalf("uniform arrays are misaligned: lights %d tiles %d", lightingLightsOffset, lightingTilesOffset)
+	if !strings.Contains(lightingShaderWGSL, "MAX_LIGHTS_PER_TILE: u32 = 32u") || MaxLightsPerTile != 32 {
+		t.Fatal("WGSL per-tile cap does not match MaxLightsPerTile")
+	}
+	if lightingLightsOffset != 144 || LightingUniformBytes%16 != 0 {
+		t.Fatalf("uniform arrays are misaligned: lights %d size %d", lightingLightsOffset, LightingUniformBytes)
 	}
 }
 
@@ -50,18 +53,19 @@ func TestLitShadersCompileToGLSLES300(t *testing.T) {
 
 func TestLightTileGridTracksResolution(t *testing.T) {
 	cases := []struct{ w, h, tx, ty, px int }{
-		{1024, 1024, 16, 16, 64},
-		{1280, 720, 20, 12, 64},
-		{1920, 1080, 30, 17, 64},
-		{3840, 2160, 40, 23, 96},
-		{0, 0, 1, 1, 64},
+		{1024, 1024, 64, 64, 16},
+		{1280, 720, 80, 45, 16},
+		{1920, 1080, 120, 68, 16},
+		{3840, 2160, 240, 135, 16},
+		{7680, 4320, 320, 180, 24},
+		{0, 0, 1, 1, 16},
 	}
 	for _, c := range cases {
 		tx, ty, px := LightTileGrid(c.w, c.h)
 		if tx != c.tx || ty != c.ty || px != c.px {
 			t.Fatalf("%dx%d grid = %dx%d@%d, want %dx%d@%d", c.w, c.h, tx, ty, px, c.tx, c.ty, c.px)
 		}
-		if tx*ty > MaxLightTiles {
+		if tx*ty > MaxLightTiles || tx*lightTileTexels > maxLightTileTextureWidth {
 			t.Fatalf("%dx%d grid has %d tiles", c.w, c.h, tx*ty)
 		}
 	}
@@ -115,8 +119,8 @@ func TestEncodeLightingUniformPacksTilesAndDebug(t *testing.T) {
 	light := PointLight{Position: [3]float32{0, 0, 0}, Color: [3]float32{0.5, 0.25, 1}, Range: 0.01, Intensity: 10}
 	raw := EncodeLightingUniform(SunLight{}, []PointLight{light}, IdentityViewProjection(), IdentityViewProjection(), 1920, 1080, true, true)
 	f := func(off int) float32 { return math.Float32frombits(binary.LittleEndian.Uint32(raw[off:])) }
-	if f(40) != 30 || f(44) != 17 {
-		t.Fatalf("tile grid %vx%v, want 30x17", f(40), f(44))
+	if f(40) != 120 || f(44) != 68 {
+		t.Fatalf("tile grid %vx%v, want 120x68", f(40), f(44))
 	}
 	if f(lightingDebugOffset) != 1 || f(lightingDebugOffset+4) != MaxLightsPerTile {
 		t.Fatal("debug heatmap flag or scale not packed")
@@ -124,16 +128,17 @@ func TestEncodeLightingUniformPacksTilesAndDebug(t *testing.T) {
 	if f(lightingLightsOffset+12) != 0.01 || f(lightingLightsOffset+20) != 0.25 || f(lightingLightsOffset+28) != 10 {
 		t.Fatal("light record not packed at the lights offset")
 	}
-	col, row := ShaderFramebufferTile(960, 540, 1920, 1080, 30, 17)
-	tile := row*30 + col
-	if uniformTileCount(raw, tile) != 1 || uniformTileLight(raw, tile, 0) != 0 {
+	tiles := EncodeLightTiles([]PointLight{light}, IdentityViewProjection(), 1920, 1080)
+	col, row := ShaderFramebufferTile(960, 540, 1920, 1080, 120, 68)
+	tile := row*120 + col
+	if packedTileCount(tiles, tile) != 1 || packedTileLight(tiles, tile, 0) != 0 {
 		t.Fatalf("centre tile %d does not carry light 0", tile)
 	}
-	if uniformTileCount(raw, 0) != 0 {
+	if packedTileCount(tiles, 0) != 0 {
 		t.Fatal("corner tile carries the centre light")
 	}
-	_, stats := encodeLightingUniform(SunLight{}, []PointLight{light}, IdentityViewProjection(), IdentityViewProjection(), 1920, 1080, false, false)
-	if stats.Uploaded != 1 || stats.TilesX != 30 || stats.TilesY != 17 || stats.BusiestTile != 1 || stats.DebugHeatmap || stats.Enhanced {
+	stats := encodeLightingUniform(SunLight{}, []PointLight{light}, IdentityViewProjection(), IdentityViewProjection(), 1920, 1080, false, false, true).stats
+	if stats.Uploaded != 1 || stats.TilesX != 120 || stats.TilesY != 68 || stats.BusiestTile != 1 || stats.DebugHeatmap || stats.Enhanced {
 		t.Fatalf("stats %+v", stats)
 	}
 	off := EncodeLightingUniform(SunLight{}, nil, IdentityViewProjection(), IdentityViewProjection(), 64, 64, false, false)

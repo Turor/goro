@@ -175,9 +175,11 @@ func TestEnhancedShade(t *testing.T) {
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[112:116])) != float32(len(points)) {
 		t.Fatal("uniform light count exceeds or misses the cap")
 	}
-	encodedTiles := AssignTileLights(SelectPointLights(points, MaxPointLights), IdentityViewProjection(), LightTileCount, LightTileCount)
-	if uniformTileCount(rawOn, 0) != uint32(len(encodedTiles[0])) {
-		t.Fatalf("uniform tile 0 count %d does not match AssignTileLights %d", uniformTileCount(rawOn, 0), len(encodedTiles[0]))
+	tx, ty, _ := LightTileGrid(1024, 1024)
+	encodedTiles := AssignTileLights(SelectPointLights(points, MaxPointLights), IdentityViewProjection(), tx, ty)
+	packed := EncodeLightTiles(points, IdentityViewProjection(), 1024, 1024)
+	if packedTileCount(packed, 0) != uint32(len(encodedTiles[0])) {
+		t.Fatalf("tile 0 count %d does not match AssignTileLights %d", packedTileCount(packed, 0), len(encodedTiles[0]))
 	}
 	if math.Float32frombits(binary.LittleEndian.Uint32(rawOn[28:32])) != sun.Ambient[2] {
 		t.Fatal("ambient blue is not packed in sun_color.w")
@@ -311,15 +313,15 @@ func TestTileRowMatchesShader(t *testing.T) {
 	if tileRowHas(tiles, 0) {
 		t.Fatal("light at NDC y=-1 was assigned to the top tile row")
 	}
-	raw := EncodeLightingUniform(SunLight{}, []PointLight{bottom}, IdentityViewProjection(), IdentityViewProjection(), int(screen), int(screen), true, false)
+	raw := EncodeLightTiles([]PointLight{bottom}, IdentityViewProjection(), int(screen), int(screen))
 	tile := row*LightTileCount + col
-	if uniformTileCount(raw, tile) == 0 {
+	if packedTileCount(raw, tile) == 0 {
 		t.Fatalf("uniform tile %d (row %d) does not carry the bottom light", tile, row)
 	}
-	if uniformTileCount(raw, col) != 0 {
+	if packedTileCount(raw, col) != 0 {
 		t.Fatal("uniform top row carries the bottom light")
 	}
-	t.Logf("NDC y=-1 shader row %d tile %d count %d", row, tile, uniformTileCount(raw, tile))
+	t.Logf("NDC y=-1 shader row %d tile %d count %d", row, tile, packedTileCount(raw, tile))
 }
 
 func tileRowHas(tiles [][]int, row int) bool {

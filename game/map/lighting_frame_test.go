@@ -1,6 +1,7 @@
 package maps
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -39,8 +40,12 @@ func TestMapPointLightsUseFileColorAndSceneRange(t *testing.T) {
 }
 
 func TestLightDebugTextNamesModeAndCounts(t *testing.T) {
-	lines := lightDebugText(LightStats{MapLights: 67, Shaded: 9}, render.LightingStats{Enhanced: true, TilesX: 20, TilesY: 12, TilePixels: 64, BusiestTile: 3})
-	if len(lines) != 3 || !strings.Contains(lines[0], "enhanced: map lights 67") || !strings.Contains(lines[1], "tiles 20x12 @ 64px, busiest tile 3/8") {
+	lines := lightDebugText(LightStats{MapLights: 67, Shaded: 9}, render.LightingStats{Enhanced: true, TilesX: 80, TilesY: 45, TilePixels: 16, BusiestTile: 3})
+	if len(lines) != 3 || !strings.Contains(lines[0], "enhanced: map lights 67") || !strings.Contains(lines[1], fmt.Sprintf("tiles 80x45 @ 16px, busiest tile 3/%d", render.MaxLightsPerTile)) {
 		t.Fatalf("debug text %q", lines)
+	}
+	gpu := lightDebugText(LightStats{}, render.LightingStats{TilesX: 80, TilesY: 45, TilePixels: 16, GPULightCull: true})
+	if !strings.Contains(gpu[1], "culled on the GPU") {
+		t.Fatalf("gpu cull debug text %q", gpu)
 	}
 }

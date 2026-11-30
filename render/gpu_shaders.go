@@ -73,33 +73,34 @@ struct LightingUniforms {
 	shadow_params: vec4<f32>,
 	debug: vec4<f32>,
 	lights: array<vec4<f32>, 128>,
-	tile_words: array<vec4<u32>, 768>,
 }
 
 @group(0) @binding(5) var<uniform> lighting: LightingUniforms;
 @group(0) @binding(6) var shadow_map: texture_depth_2d;
+// Per-tile light lists (light_cull.wgsl or the CPU): LIGHT_TILE_TEXELS
+// texels per tile across, the count then four 8-bit light indices each.
+@group(0) @binding(7) var light_tiles: texture_2d<u32>;
+
+const LIGHT_TILE_TEXELS: u32 = 9u;
+const MAX_LIGHTS_PER_TILE: u32 = 32u;
 
 // Each light is two vec4s: position + range, then color + intensity.
 fn light_at(index: u32) -> PointLightGPU {
 	return PointLightGPU(lighting.lights[index * 2u], lighting.lights[index * 2u + 1u]);
 }
 
-fn tile_word(word: u32) -> u32 {
-	let packed = lighting.tile_words[word / 4u];
-	let lane = word % 4u;
-	if (lane == 0u) { return packed.x; }
-	if (lane == 1u) { return packed.y; }
-	if (lane == 2u) { return packed.z; }
-	return packed.w;
+fn tile_texel(tile: u32, texel: u32) -> u32 {
+	let tiles_x = max(u32(lighting.screen_tile.z), 1u);
+	let x = (tile % tiles_x) * LIGHT_TILE_TEXELS + texel;
+	return textureLoad(light_tiles, vec2<i32>(i32(x), i32(tile / tiles_x)), 0).x;
 }
 
-// A tile is three words: the light count, then eight one-byte light indices.
 fn tile_count_at(tile: u32) -> u32 {
-	return tile_word(tile * 3u);
+	return tile_texel(tile, 0u);
 }
 
 fn tile_index_at(tile: u32, slot: u32) -> u32 {
-	let word = tile_word(tile * 3u + 1u + slot / 4u);
+	let word = tile_texel(tile, 1u + slot / 4u);
 	return (word >> ((slot % 4u) * 8u)) & 255u;
 }
 
@@ -157,13 +158,17 @@ fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> 
 fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
 	// framebuffer_tile reads pixel.y / screen.y * tiles.y from the top row.
 	let tile = framebuffer_tile(pixel);
-	let count = min(tile_count_at(tile), 8u);
+	let count = min(tile_count_at(tile), MAX_LIGHTS_PER_TILE);
 	var sum = vec3<f32>(0.0);
-	for (var slot = 0u; slot < 8u; slot++) {
+	var word = 0u;
+	for (var slot = 0u; slot < MAX_LIGHTS_PER_TILE; slot++) {
 		if (slot >= count) {
 			break;
 		}
-		let index = tile_index_at(tile, slot);
+		if (slot % 4u == 0u) {
+			word = tile_texel(tile, 1u + slot / 4u);
+		}
+		let index = (word >> ((slot % 4u) * 8u)) & 255u;
 		if (index < 64u) {
 			sum = sum + point_term(light_at(index), world_pos, normal);
 		}

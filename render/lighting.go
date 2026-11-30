@@ -9,7 +9,8 @@ const (
 	// framebuffer size is known. Frames use LightTileGrid.
 	LightTileCount = 16
 	// MaxLightsPerTile is how many lights one tile's shade loop may see.
-	MaxLightsPerTile = 8
+	// Tiles are 16 px (E3), so a tile rarely reaches it.
+	MaxLightsPerTile = 32
 	// ShadowBias is added to the shadow-map depth before the occlusion test.
 	ShadowBias float32 = 0.002
 	// ShadowDarken is the previous occluded-sun scale. Enhanced shading now

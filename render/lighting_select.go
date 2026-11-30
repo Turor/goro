@@ -6,11 +6,14 @@ import (
 )
 
 const (
-	// LightTilePixels is the target edge of one light tile in framebuffer pixels.
-	LightTilePixels = 64
-	// MaxLightTiles caps the tile grid so the lighting uniform stays under the
-	// 16 KiB uniform-block minimum that OpenGL ES guarantees.
-	MaxLightTiles = 1024
+	// LightTilePixels is the target edge of one light tile in framebuffer
+	// pixels (Korangar's TILE_SIZE).
+	LightTilePixels = 16
+	// MaxLightTiles caps the tile grid. Tile lists live in a texture
+	// (lightTileTexels texels per tile across), so the grid also keeps its
+	// width under the 8192-texel 2D texture minimum.
+	MaxLightTiles            = 1 << 16
+	maxLightTileTextureWidth = 8192
 )
 
 // LightTileGrid returns the light tile grid for a framebuffer. Tiles start at
@@ -26,7 +29,7 @@ func LightTileGrid(width, height int) (tilesX, tilesY, tilePixels int) {
 	for {
 		tilesX = (width + tilePixels - 1) / tilePixels
 		tilesY = (height + tilePixels - 1) / tilePixels
-		if tilesX*tilesY <= MaxLightTiles {
+		if tilesX*tilesY <= MaxLightTiles && tilesX*lightTileTexels <= maxLightTileTextureWidth {
 			return tilesX, tilesY, tilePixels
 		}
 		tilePixels += LightTilePixels / 2
