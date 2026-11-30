@@ -601,6 +601,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		glog.Errorf("parse item identify list 0x%04X: %v", pkt.ID, err)
 	} else if ok {
 		glog.Debugf("item identify list indexes=%v", identifyList.Indexes)
+		m.ui.itemWindows.HideHover(ctx)
 		m.ui.identifyWindow.OpenList(ctx, identifyList)
 		return nil, false
 	}

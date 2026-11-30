@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"slices"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/gogpu/ui/state"
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/glog"
+	"github.com/kivutar/goro/input"
 	"github.com/kivutar/goro/network"
 	"github.com/kivutar/goro/res"
 	"github.com/kivutar/goro/session"
@@ -19,13 +19,15 @@ const identifyCancelIndex = uint16(0xFFFF)
 
 type IdentifyWindow struct {
 	Window
-	scrollY  state.Signal[float32]
-	selected session.InventoryItem
-	indexes  []uint16
-	snapshot []session.InventoryItem
-	itemList itemDialogList
-	icons    map[identifyItemIconKey]image.Image
-	iconMiss map[identifyItemIconKey]struct{}
+	scrollY            state.Signal[float32]
+	selected           session.InventoryItem
+	indexes            []uint16
+	snapshot           []session.InventoryItem
+	itemList           itemDialogList
+	icons              map[identifyItemIconKey]image.Image
+	iconMiss           map[identifyItemIconKey]struct{}
+	openedFrame        uint64
+	ignoreMouseUntilUp bool
 }
 
 type identifyItemIconKey struct {
@@ -34,6 +36,7 @@ type identifyItemIconKey struct {
 }
 
 func (w *IdentifyWindow) OpenList(ctx Context, list network.ItemIdentifyList) {
+	w.armOpenInput(ctx)
 	w.EnsureWindow(identifyWindowWidth, identifyWindowHeight)
 	w.SetSize(identifyWindowWidth, identifyWindowHeight)
 	w.indexes = append(w.indexes[:0], list.Indexes...)
@@ -69,6 +72,10 @@ func (w *IdentifyWindow) Update(ctx Context) bool {
 		w.snapshot = snapshot
 		w.SetContent(w.widgetTree(ctx))
 	}
+	if w.suppressOpenInput(ctx) {
+		w.Publish(ctx)
+		return true
+	}
 	consumed := w.Window.Update(ctx)
 	w.Publish(ctx)
 	return consumed
@@ -79,6 +86,9 @@ func (w *IdentifyWindow) widgetTree(ctx Context) widget.Widget {
 		Title("Item Appraisal"),
 		CloseButton(true),
 		OnClose(func() {
+			if w.suppressOpenInput(ctx) {
+				return
+			}
 			w.cancel(ctx)
 			w.Publish(ctx)
 		}),
@@ -91,10 +101,16 @@ func (w *IdentifyWindow) widgetTree(ctx Context) widget.Widget {
 		Footer(
 			primitives.Expanded(primitives.Box()),
 			rotheme.Button("Cancel", func() {
+				if w.suppressOpenInput(ctx) {
+					return
+				}
 				w.cancel(ctx)
 				w.Publish(ctx)
 			}),
 			rotheme.Button("OK", func() {
+				if w.suppressOpenInput(ctx) {
+					return
+				}
 				w.identifySelected(ctx)
 				w.Publish(ctx)
 			}),
@@ -149,10 +165,7 @@ func (w *IdentifyWindow) selectedRow(items []session.InventoryItem) int {
 func (w *IdentifyWindow) identifyTableRows(ctx Context, items []session.InventoryItem) []itemTableRow {
 	rows := make([]itemTableRow, len(items))
 	for i, item := range items {
-		name := inventoryItemDisplayName(ctx.Resources, item)
-		if item.Refine > 0 {
-			name = fmt.Sprintf("+%d %s", item.Refine, name)
-		}
+		name := ItemDisplayName(ctx.Resources, item)
 		rows[i] = itemTableRow{
 			name: name,
 			icon: w.itemIconImage(ctx.Resources, item),
@@ -235,6 +248,39 @@ func (w *IdentifyWindow) cancel(ctx Context) {
 		}
 	}
 	w.Close()
+}
+
+func (w *IdentifyWindow) armOpenInput(ctx Context) {
+	w.openedFrame = 0
+	w.ignoreMouseUntilUp = false
+	if ctx.Input == nil {
+		return
+	}
+	w.openedFrame = ctx.Input.FrameID()
+	if ctx.Input.MousePressed(input.MouseButtonLeft) {
+		w.ignoreMouseUntilUp = true
+	}
+}
+
+// suppressOpenInput ignores the click or key that used a Magnifier (or the
+// Identify skill) so that leftover mouse-up cannot cancel or confirm the
+// picker on the frame it opens, including a following release after a
+// double-click.
+func (w *IdentifyWindow) suppressOpenInput(ctx Context) bool {
+	if ctx.Input == nil {
+		return false
+	}
+	if ctx.Input.FrameID() == w.openedFrame {
+		return true
+	}
+	if !w.ignoreMouseUntilUp {
+		return false
+	}
+	if ctx.Input.MousePressed(input.MouseButtonLeft) || ctx.Input.MouseJustReleased(input.MouseButtonLeft) {
+		return true
+	}
+	w.ignoreMouseUntilUp = false
+	return false
 }
 
 func (w *IdentifyWindow) ensureScrollSignal() state.Signal[float32] {

@@ -63,6 +63,15 @@ func (p *itemHoverPreview) close(ctx Context) {
 	p.pending = session.InventoryItem{}
 }
 
+// HideHover closes the unpinned item description so a modal picker such as
+// item appraisal can receive the leftover click from using a Magnifier.
+func (w *ItemWindows) HideHover(ctx Context) {
+	if w == nil {
+		return
+	}
+	w.hover.close(ctx)
+}
+
 // HoverItem returns the item whose description is popped up, or zero.
 func (w *ItemWindows) HoverItem() session.InventoryItem {
 	if !w.hover.open() {

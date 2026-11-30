@@ -305,6 +305,15 @@ func TestBuildDropInventoryItemPacketFor20080910(t *testing.T) {
 	}
 }
 
+func TestParseItemIdentifyListAndAckFromHercules20250716(t *testing.T) {
+	// ZC_ITEMIDENTIFY_LIST 0x0177 and ZC_ACK_ITEMIDENTIFY 0x0179 keep the
+	// same shapes at PACKETVER 20250716 as in older clients:
+	// 0177 <packet len>.W { <index>.W }*
+	// 0179 <index>.W <result>.B  (result 0 = success)
+	// CZ_REQ_ITEMIDENTIFY 0x0178 is 4 bytes: <index>.W, with 0xFFFF = cancel.
+	TestParseItemIdentifyListAndAck(t)
+}
+
 func TestParseItemIdentifyListAndAck(t *testing.T) {
 	listData := make([]byte, 8)
 	binary.LittleEndian.PutUint16(listData[0:2], 0x0177)
