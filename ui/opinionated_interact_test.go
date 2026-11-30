@@ -58,33 +58,6 @@ func TestTabDragReleaseDoesNotSelectTheTab(t *testing.T) {
 	tab.Event(widget.NewContext(), release)
 }
 
-func TestItemHoverClosesUnlessPinned(t *testing.T) {
-	window := &InventoryBagWindow{}
-	info := &ItemWindows{}
-	item := session.InventoryItem{Index: 3, ItemID: 501, Amount: 2, Identified: true}
-	ctx := Context{ScreenW: 800, ScreenH: 600}
-	window.showItemHover(ctx, item)
-	if window.hoverInfo == nil || !window.hoverInfo.IsOpen() {
-		t.Fatal("hover did not open the item window")
-	}
-	window.hideItemHover(ctx)
-	if window.hoverInfo.IsOpen() {
-		t.Fatal("mouse off left the item window open")
-	}
-	window.showItemHover(ctx, item)
-	window.pinItemHover(ctx, info, item, 40, 40)
-	if window.hoverInfo != nil {
-		t.Fatal("pinned window stayed on the hover slot")
-	}
-	if len(info.descriptions) != 1 || !info.descriptions[0].IsOpen() {
-		t.Fatal("right click did not pin the item window")
-	}
-	window.hideItemHover(ctx)
-	if !info.descriptions[0].IsOpen() {
-		t.Fatal("mouse off closed the pinned item window")
-	}
-}
-
 func TestSplitFooterNamesTheTransfer(t *testing.T) {
 	window := &InventoryBagWindow{opinionated: true, source: opinionatedSourceStorage}
 	root := window.opinionatedWindow(Context{ScreenW: 800, ScreenH: 600}, nil)

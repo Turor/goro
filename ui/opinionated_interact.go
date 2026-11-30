@@ -108,55 +108,22 @@ func (g *inventoryGridWidget) giveAmount(item session.InventoryItem, amount int)
 	g.SetNeedsRedraw(true)
 }
 
-func (w *InventoryBagWindow) showItemHover(ctx Context, item session.InventoryItem) {
-	if w == nil || item.ItemID == 0 {
+// applyFrameSize sizes the window for the current chrome (single bag vs
+// split with a footer) and reapplies a user resize the same way dragging
+// the grip does, so opening storage or cart fills the width without a
+// dummy resize.
+func (w *InventoryBagWindow) applyFrameSize() {
+	if w == nil {
 		return
 	}
-	w.hideTooltip()
-	x, y := 0, 0
-	if ctx.Input != nil {
-		x = ctx.Input.MouseX
-		y = ctx.Input.MouseY
+	width, height := w.frameSize()
+	if w.holdsUserSize() && w.userWidth > 0 && width > 0 {
+		scale := float32(w.userWidth) / float32(width)
+		if scale <= 0 {
+			scale = 1
+		}
+		w.rememberSize(w.userWidth, maxInt(1, int(float32(height)*scale)))
 	}
-	if w.hoverInfo != nil && w.hoverInfo.IsOpen() && w.hoverInfo.item.Index == item.Index && w.hoverInfo.item.ItemID == item.ItemID {
-		return
-	}
-	if w.hoverInfo == nil {
-		w.hoverInfo = &ItemInfoWindow{}
-	}
-	w.hoverInfo.openItem(ctx, item, x, y)
-}
-
-func (w *InventoryBagWindow) hideItemHover(ctx Context) {
-	if w == nil || w.hoverInfo == nil || !w.hoverInfo.IsOpen() {
-		return
-	}
-	w.hoverInfo.Close()
-	w.hoverInfo.Publish(ctx)
-}
-
-func (w *InventoryBagWindow) pinItemHover(ctx Context, itemInfo *ItemWindows, item session.InventoryItem, mx, my int) {
-	if itemInfo == nil {
-		return
-	}
-	if w != nil && w.hoverInfo != nil && w.hoverInfo.IsOpen() && w.hoverInfo.item.ItemID == item.ItemID {
-		itemInfo.adopt(w.hoverInfo)
-		w.hoverInfo = nil
-		return
-	}
-	itemInfo.openItem(ctx, item, mx, my)
-}
-
-func (w *ItemWindows) adopt(info *ItemInfoWindow) {
-	if w == nil || info == nil {
-		return
-	}
-	w.descriptions = append(w.descriptions, info)
-}
-
-func (w *InventoryBagWindow) updateItemHover(ctx Context) bool {
-	if w == nil || w.hoverInfo == nil || !w.hoverInfo.IsOpen() {
-		return false
-	}
-	return w.hoverInfo.Update(ctx, nil)
+	w.SetSize(width, height)
+	invalidateWindowLayout(w.ctx)
 }

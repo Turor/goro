@@ -125,10 +125,15 @@ type InventoryBagWindow struct {
 	centerSources int
 	bagGrid       *inventoryGridWidget
 	sideGrid      *inventoryGridWidget
-	hoverInfo     *ItemInfoWindow
-	tabPressX     int
-	tabPressY     int
-	tabPressed    bool
+	// hoverDismissed closes the shared description immediately (tab, scroll,
+	// close) instead of waiting for the hide delay used when the pointer
+	// leaves a cell.
+	hoverDismissed   bool
+	hoverScrollY     float32
+	hoverScrollYSide float32
+	tabPressX        int
+	tabPressY        int
+	tabPressed       bool
 }
 
 type inventoryBagIconKey struct {
@@ -141,9 +146,8 @@ func (w *InventoryBagWindow) Toggle(ctx Context) {
 	width, height := inventoryBagFrameSize(inventoryOpinionatedSession(ctx.Session))
 	w.EnsureWindow(width, height)
 	if w.IsOpen() {
-		w.clearHover()
+		w.dismissHover()
 		w.hideTooltip()
-		w.hideItemHover(ctx)
 		w.amountPrompt.Close(ctx)
 		w.disarmSearch()
 		w.Window.Close()
@@ -177,9 +181,7 @@ func (w *InventoryBagWindow) Update(ctx Context, shortcuts *ShortcutBar, storage
 		w.noteTabPress(ctx)
 	}
 	consumed := w.Window.Update(ctx)
-	if w.updateItemHover(ctx) {
-		consumed = true
-	}
+	w.syncHoverScroll()
 	if w.opinionated {
 		w.syncSearchTyping(ctx)
 	}
@@ -216,11 +218,11 @@ func (w *InventoryBagWindow) UpdatePresentation(ctx Context, itemInfo *ItemWindo
 	if gen := rotheme.Generation(); gen != w.layoutGen {
 		// A reloaded ui-layout.ini may change the cell size or rows.
 		w.layoutGen = gen
-		w.SetSize(width, height)
+		w.applyFrameSize()
 		w.snapshot = ""
 	}
 	if snapshot != w.snapshot || itemInfo != w.itemInfo {
-		chrome := w.inventoryChromeKey()
+		chrome := w.inventoryChromeKey(ctx)
 		if w.bagGrid != nil && chrome == w.chromeKey {
 			w.snapshot = snapshot
 			w.itemInfo = itemInfo
@@ -234,11 +236,11 @@ func (w *InventoryBagWindow) UpdatePresentation(ctx Context, itemInfo *ItemWindo
 			w.syncSearchGrids(ctx)
 			return
 		}
-		w.clearHover()
+		w.dismissHover()
 		w.hideTooltip()
 		w.snapshot = snapshot
 		w.itemInfo = itemInfo
-		w.SetSize(width, height)
+		w.applyFrameSize()
 		w.SetContent(w.widgetTree(ctx, itemInfo))
 		w.Publish(ctx)
 	}
@@ -677,11 +679,16 @@ func (w *InventoryBagWindow) categoryStrip(ctx Context) widget.Widget {
 }
 
 func (w *InventoryBagWindow) refresh(ctx Context, itemInfo *ItemWindows) {
-	w.clearHover()
+	w.dismissHover()
 	w.ClampScroll(ctx.Session)
-	w.chromeKey = w.inventoryChromeKey()
+	w.chromeKey = w.inventoryChromeKey(ctx)
 	w.snapshot = w.inventorySnapshot(ctx.Session)
 	w.itemInfo = itemInfo
+	// Recompute the frame before replacing the tree. Switching to storage
+	// or cart adds the footer and the split panes; without SetSize the
+	// window keeps the single-pane height and the grids stay narrow until
+	// the player resizes.
+	w.applyFrameSize()
 	w.SetContent(w.widgetTree(ctx, itemInfo))
 	w.Publish(ctx)
 }
@@ -740,6 +747,37 @@ func (w *InventoryBagWindow) clearHover() {
 	w.hoverItem = session.InventoryItem{}
 }
 
+func (w *InventoryBagWindow) dismissHover() {
+	w.clearHover()
+	w.hoverDismissed = true
+	if w.bagGrid != nil {
+		w.bagGrid.setHovered(-1)
+	}
+	if w.sideGrid != nil {
+		w.sideGrid.setHovered(-1)
+	}
+}
+
+func (w *InventoryBagWindow) syncHoverScroll() {
+	if w == nil {
+		return
+	}
+	y, side := float32(0), float32(0)
+	if w.scrollY != nil {
+		y = w.scrollY.Get()
+	}
+	if w.scrollYSide != nil {
+		side = w.scrollYSide.Get()
+	}
+	if y != w.hoverScrollY || side != w.hoverScrollYSide {
+		if w.hoverItem.ItemID != 0 || (w.bagGrid != nil && w.bagGrid.hovered >= 0) || (w.sideGrid != nil && w.sideGrid.hovered >= 0) {
+			w.dismissHover()
+		}
+		w.hoverScrollY = y
+		w.hoverScrollYSide = side
+	}
+}
+
 func (w *InventoryBagWindow) showTooltip(ctx Context, item session.InventoryItem) {
 	if item.ItemID == 0 || w.dragActive || ctx.Input == nil {
 		w.hideTooltip()
@@ -760,14 +798,20 @@ func (w *InventoryBagWindow) UpdateHoverPreview(ctx Context, now time.Time) {
 	if w.itemInfo == nil {
 		return
 	}
-	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen()}
+	w.syncHoverScroll()
+	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen() || w.hoverDismissed}
+	w.hoverDismissed = false
 	if !req.Cancel {
 		req.Item = w.hoverItem
 	}
 	if ctx.Input != nil {
 		req.MouseX, req.MouseY = ctx.Input.MouseX, ctx.Input.MouseY
 	}
-	width, height := w.currentSize(inventoryBagWidth, inventoryBagHeight)
+	designW, designH := inventoryBagWidth, inventoryBagHeight
+	if w.opinionated {
+		designW, designH = w.frameSize()
+	}
+	width, height := w.currentSize(designW, designH)
 	req.Window = image.Rect(w.x, w.y, w.x+width, w.y+height)
 	if req.Item.ItemID != 0 && !image.Pt(req.MouseX, req.MouseY).In(req.Window) {
 		// The grid was rebuilt under the pointer (an inventory update) and
@@ -1003,11 +1047,11 @@ func (w *InventoryBagWindow) sortOpinionated(items []session.InventoryItem) {
 	}
 }
 
-func (w *InventoryBagWindow) inventoryChromeKey() string {
+func (w *InventoryBagWindow) inventoryChromeKey(ctx Context) string {
 	if w == nil {
 		return ""
 	}
-	return fmt.Sprintf("%d|%t|%s|%d|%d", w.tab, w.opinionated, w.search, w.sort, w.source)
+	return fmt.Sprintf("%d|%t|%s|%d|%d|%t|%t", w.tab, w.opinionated, w.search, w.sort, w.source, inventoryBagHasCart(ctx), opinionatedGuildAvailable(ctx))
 }
 
 func (w *InventoryBagWindow) inventorySnapshot(s *session.Session) string {
