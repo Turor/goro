@@ -26,13 +26,27 @@ var (
 	equipmentWindowContentH int
 	equipmentWindowHeight   int
 	equipmentLoadoutH       = 24
-	equipmentShadowRows     = 2
+	equipmentCostumeRows    = 2
+	equipmentShadowRows     = 3
 )
 
 func recomputeEquipmentWindowMetrics() {
 	equipmentCenterColH = equipmentPreviewImageH + equipmentRowH
-	equipmentWindowContentH = equipmentCenterColH + equipmentRowH*(1+equipmentShadowRows) + equipmentWindowPad*2
+	// Viewed equipment is the paperdoll only; costume and shadow live on Gear.
+	equipmentWindowContentH = equipmentCenterColH + equipmentWindowPad*2
 	equipmentWindowHeight = ROWindowTitleHeight + equipmentWindowContentH + ROWindowFooterHeight
+}
+
+func equipmentSlotStripHeight() int {
+	return equipmentRowH * (equipmentCostumeRows + equipmentShadowRows)
+}
+
+func equipmentPaperdollColumnHeight(includeLoadout bool) int {
+	height := equipmentCenterColH + equipmentSlotStripHeight() + equipmentWindowPad*2
+	if includeLoadout {
+		height += equipmentLoadoutH
+	}
+	return height
 }
 
 func init() {
@@ -45,6 +59,7 @@ func init() {
 	s.Int("row_height", &equipmentRowH, 16, 72, "equipment slot row height")
 	s.Int("preview_height", &equipmentPreviewImageH, 40, 360, "character preview height")
 	s.Int("loadout_height", &equipmentLoadoutH, 16, 48, "gear loadout bar height")
+	s.Int("costume_rows", &equipmentCostumeRows, 1, 4, "costume socket rows under the paperdoll")
 	s.Int("shadow_rows", &equipmentShadowRows, 1, 4, "shadow socket rows under the costume strip")
 	s.Int("footer_check_width", &equipmentFooterCheckW, 40, 360, "show equip checkbox width")
 	s.Int("footer_check_height", &equipmentFooterCheckH, 12, 64, "show equip checkbox height")

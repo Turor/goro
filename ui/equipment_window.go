@@ -217,22 +217,11 @@ func (w *EquipmentWindow) widgetTree(ctx Context, itemInfo *ItemWindows, cart *C
 								Gap(0),
 						).
 							Gap(0),
-						primitives.HBox(
-							w.slotWidget(ctx, itemInfo, equipmentSlotCHeadTop, equipmentLeftColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotCHeadMid, equipmentRightColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotCHeadLow, equipmentLeftColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotCRobe, equipmentRightColW),
-						).Height(float32(equipmentRowH)).Gap(0),
-						primitives.HBox(
-							w.slotWidget(ctx, itemInfo, equipmentSlotShadowWep, equipmentLeftColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotShadowArm, equipmentRightColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotShadowShd, equipmentLeftColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotShadowSho, equipmentRightColW),
-						).Height(float32(equipmentRowH)).Gap(0),
-						primitives.HBox(
-							w.slotWidget(ctx, itemInfo, equipmentSlotShadowAccL, equipmentLeftColW),
-							w.slotWidget(ctx, itemInfo, equipmentSlotShadowAccR, equipmentRightColW),
-						).Height(float32(equipmentRowH)).Gap(0),
+						w.slotPair(ctx, itemInfo, equipmentSlotCHeadTop, equipmentSlotCHeadMid),
+						w.slotPair(ctx, itemInfo, equipmentSlotCHeadLow, equipmentSlotCRobe),
+						w.slotPair(ctx, itemInfo, equipmentSlotShadowWep, equipmentSlotShadowArm),
+						w.slotPair(ctx, itemInfo, equipmentSlotShadowShd, equipmentSlotShadowSho),
+						w.slotPair(ctx, itemInfo, equipmentSlotShadowAccL, equipmentSlotShadowAccR),
 						w.loadoutBar(ctx),
 					).
 						Width(float32(equipmentWindowWidth)).
@@ -286,6 +275,16 @@ func (w *EquipmentWindow) footerWidgets(ctx Context, itemInfo *ItemWindows, cart
 		}))
 	}
 	return children
+}
+
+func (w *EquipmentWindow) slotPair(ctx Context, itemInfo *ItemWindows, left, right equipmentSlotDef) widget.Widget {
+	return primitives.HBox(
+		w.slotWidget(ctx, itemInfo, left, equipmentLeftColW),
+		primitives.Box().
+			Width(float32(equipmentCenterColW)).
+			Height(float32(equipmentRowH)),
+		w.slotWidget(ctx, itemInfo, right, equipmentRightColW),
+	).Height(float32(equipmentRowH)).Gap(0)
 }
 
 func (w *EquipmentWindow) slotWidget(ctx Context, itemInfo *ItemWindows, slot equipmentSlotDef, width int) widget.Widget {
@@ -550,7 +549,6 @@ func (w *equipmentSlotWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 			}
 		}
 	}
-	text = trimRunes(text, equipmentSlotTextLimit(w.cfg.slot))
 	textBounds := equipmentSlotTextBounds(bounds, w.cfg.slot, w.cfg.icon)
 	if w.cfg.icon != nil {
 		drawFittedImage(canvas, w.cfg.icon, equipmentSlotIconRect(bounds, w.cfg.slot))
@@ -559,11 +557,15 @@ func (w *equipmentSlotWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	if w.cfg.slot.side == equipmentSlotCenter && w.cfg.icon != nil {
 		align = widget.TextAlignRight
 	}
+	size := rotheme.Default.Typography.TextSize
+	text = ellipsizeTextWidth(text, textBounds.Width(), func(s string) float32 {
+		return rotheme.MeasureText(canvas, s, size, false)
+	})
 	rotheme.DrawText(
 		canvas,
 		text,
 		textBounds,
-		rotheme.Default.Typography.TextSize,
+		size,
 		color,
 		false,
 		align,
@@ -662,13 +664,6 @@ func equipmentSlotTextAlign(slot equipmentSlotDef) widget.TextAlign {
 	return widget.TextAlignLeft
 }
 
-func equipmentSlotTextLimit(slot equipmentSlotDef) int {
-	if slot.side == equipmentSlotCenter {
-		return 8 // theme:ok text length limit
-	}
-	return 14 // theme:ok text length limit
-}
-
 func equipmentSlotShowsAmount(slot equipmentSlotDef, item session.InventoryItem) bool {
 	return slot.location == db.EquipAmmo && item.Amount > 0
 }
@@ -706,4 +701,32 @@ func jobSupportsAmmo(job int) bool {
 	default:
 		return false
 	}
+}
+
+func ellipsizeTextWidth(text string, width float32, measure func(string) float32) string {
+	if text == "" || width <= 0 || measure == nil {
+		return ""
+	}
+	if measure(text) <= width {
+		return text
+	}
+	ellipsis := "…"
+	ellipsisW := measure(ellipsis)
+	if ellipsisW >= width {
+		return ellipsis
+	}
+	runes := []rune(text)
+	lo, hi := 0, len(runes)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if measure(string(runes[:mid])+ellipsis) <= width {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	if lo <= 0 {
+		return ellipsis
+	}
+	return string(runes[:lo]) + ellipsis
 }

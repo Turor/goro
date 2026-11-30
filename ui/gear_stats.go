@@ -20,10 +20,11 @@ const (
 // paperdoll size.
 func gearWindowSize() (int, int) {
 	width := equipmentWindowWidth + equipmentWindowPad + gearStatsColumnWidth()
-	contentH := equipmentWindowContentH + equipmentLoadoutH + equipmentWindowPad
+	contentH := equipmentPaperdollColumnHeight(true)
 	if statsH := gearStatsContentHeight(); statsH > contentH {
 		contentH = statsH
 	}
+	// Include the gap above the composite band, and no slack beyond that.
 	contentH += equipmentWindowPad + gearCompositeBandHeight()
 	return width, ROWindowTitleHeight + contentH + ROWindowFooterHeight
 }

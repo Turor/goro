@@ -7,7 +7,6 @@ import (
 	"github.com/gogpu/ui/geometry"
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/session"
-	"github.com/kivutar/goro/ui/rotheme"
 )
 
 func characterLabels(root widget.Widget) string {
@@ -49,7 +48,7 @@ func TestCharacterWindowAPResizesAfterOpen(t *testing.T) {
 	}
 	ctx.Session.Vitals.AP, ctx.Session.Vitals.MaxAP = 40, 200
 	window.Update(ctx, nil)
-	want := characterWindowHeight + int(rotheme.ProgressBarHeight+characterVitalsGap)
+	want := characterWindowOuterHeight(false, true)
 	if window.baseHeight() != want {
 		t.Fatalf("height after AP = %d, want %d", window.baseHeight(), want)
 	}
@@ -73,7 +72,7 @@ func TestCharacterWindowCompactAPUsesItsOwnLine(t *testing.T) {
 	window.Update(ctx, nil)
 	ctx.Session.Vitals.AP, ctx.Session.Vitals.MaxAP = 4, 12
 	window.Update(ctx, nil)
-	want := characterWindowCompactHeight + int(rotheme.ProgressBarHeight+characterVitalsGap)
+	want := characterWindowOuterHeight(true, true)
 	if window.baseHeight() != want || mountedFrameHeight(window.content) != float32(want) {
 		t.Fatalf("compact mounted height = base %d frame %.1f, want %d", window.baseHeight(), mountedFrameHeight(window.content), want)
 	}
