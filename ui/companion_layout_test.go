@@ -27,7 +27,6 @@ func TestCompanionWindowsFollowLayoutReload(t *testing.T) {
 	monster.OpenInfo(ctx, MonsterInfoView{Name: "Poring"})
 	quest := &QuestWindow{}
 	quest.OpenWindow(ctx)
-	quest.openDetail(ctx, 1)
 	hom := &HomunculusInfoWindow{}
 	hom.OpenInfo(ctx, ctx.Session.Homunculus)
 	merc := &MercenaryInfoWindow{}
@@ -50,7 +49,6 @@ func TestCompanionWindowsFollowLayoutReload(t *testing.T) {
 	windows := []opened{
 		{name: "monster", win: &monster.Window, x: monster.x, y: monster.y, w: monster.width, h: monster.height, content: monster.content},
 		{name: "quest", win: &quest.Window, x: quest.x, y: quest.y, w: quest.width, h: quest.height, content: quest.content},
-		{name: "quest detail", win: &quest.detail, x: quest.detail.x, y: quest.detail.y, w: quest.detail.width, h: quest.detail.height, content: quest.detail.content},
 		{name: "homunculus", win: &hom.Window, x: hom.x, y: hom.y, w: hom.width, h: hom.height, content: hom.content},
 		{name: "mercenary", win: &merc.Window, x: merc.x, y: merc.y, w: merc.width, h: merc.height, content: merc.content},
 		{name: "skill", win: &skill.Window, x: skill.x, y: skill.y, w: skill.width, h: skill.height, content: skill.content},
@@ -72,8 +70,8 @@ func TestCompanionWindowsFollowLayoutReload(t *testing.T) {
 	}
 	set("monster_info", "width", "520")
 	set("monster_info", "preview_width", "140")
-	set("quest", "width", "420")
-	set("quest", "detail_width", "440")
+	set("quest", "width", "720")
+	set("quest", "list_width", "260")
 	set("homunculus_info", "width", "360")
 	set("homunculus_info", "exp_color", "#ff00aa")
 	set("homunculus_info", "bar_background", "#101010")
@@ -88,8 +86,8 @@ func TestCompanionWindowsFollowLayoutReload(t *testing.T) {
 	if n := manager.RebuildStaleWindows(); n != len(windows) {
 		t.Fatalf("rebuilt %d windows, want %d", n, len(windows))
 	}
-	if monster.width != 520 || quest.width != 420 || quest.detail.width != 440 {
-		t.Fatalf("widths monster=%d quest=%d detail=%d", monster.width, quest.width, quest.detail.width)
+	if monster.width != 520 || quest.width != 720 || questListW != 260 {
+		t.Fatalf("widths monster=%d quest=%d list=%d", monster.width, quest.width, questListW)
 	}
 	// Mercenary width follows the homunculus window width, as it did before tokens.
 	if hom.width != 360 || merc.width != 360 || merc.height != 320 {
@@ -123,9 +121,9 @@ func TestCompanionWindowsFollowLayoutReload(t *testing.T) {
 	if n := manager.RebuildStaleWindows(); n != len(windows) {
 		t.Fatalf("restore rebuilt %d windows, want %d", n, len(windows))
 	}
-	if monster.width != 400 || quest.width != 350 || quest.detail.width != 360 || hom.width != 300 || merc.width != 300 || merc.height != 272 || skill.width != 360 || pet.width != 292 || settings.width != 300 || instance.width != 320 {
-		t.Fatalf("restored monster=%d quest=%d detail=%d hom=%d merc=%dx%d skill=%d pet=%d settings=%d instance=%d",
-			monster.width, quest.width, quest.detail.width, hom.width, merc.width, merc.height, skill.width, pet.width, settings.width, instance.width)
+	if monster.width != 400 || quest.width != 660 || questListW != 236 || hom.width != 300 || merc.width != 300 || merc.height != 272 || skill.width != 360 || pet.width != 292 || settings.width != 300 || instance.width != 320 {
+		t.Fatalf("restored monster=%d quest=%d list=%d hom=%d merc=%dx%d skill=%d pet=%d settings=%d instance=%d",
+			monster.width, quest.width, questListW, hom.width, merc.width, merc.height, skill.width, pet.width, settings.width, instance.width)
 	}
 	if !widgetHasBarFill(hom.content, Color(homunculusInfoExpColor)) {
 		t.Fatal("homunculus exp bar did not return to the default color")

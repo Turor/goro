@@ -2,7 +2,11 @@
 
 package ui
 
-import "github.com/gogpu/ui/widget"
+import (
+	"time"
+
+	"github.com/gogpu/ui/widget"
+)
 
 // Shot helpers used by the offscreen window-shot harness in package game.
 // They are excluded from the normal build.
@@ -34,3 +38,13 @@ func (w *CharacterWindow) ShotWidget(ctx Context) widget.Widget { return w.widge
 func (w *CharacterWindow) ShotHeight() int { return w.windowHeight() }
 
 func (m *BasicMenu) ShotWidget() widget.Widget { return m.widgetTree() }
+
+func QuestWindowOuterSize() (int, int) { return questWindowW, questWindowH }
+
+func (w *QuestWindow) ShotWidget(ctx Context) widget.Widget { return w.widgetTree(ctx) }
+
+func (t *QuestTracker) ShotWidget(now time.Time) widget.Widget {
+	return t.widgetTree(questTrackerEntries(t.ctx), t.width, t.height, now)
+}
+
+func (t *QuestTracker) ShotSize() (int, int) { return t.width, t.height }

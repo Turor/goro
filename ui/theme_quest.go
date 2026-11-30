@@ -2,33 +2,34 @@ package ui
 
 import "github.com/kivutar/goro/ui/rotheme"
 
+// [quest] defaults: the Quest Log (Alt+U) with its list and detail panes.
 var (
-	questWindowW          = 350
-	questWindowH          = 310
+	questWindowW          = 660
+	questWindowH          = 420
 	questTabW             = 34
 	questTabH             = 70
 	questTabOverlap       = -1
-	questDetailW          = 360
-	questDetailH          = 390
-	questDetailOffset     = 8
+	questListW            = 236
+	questTrackColW        = 58
 	questDetailPad        = 10
-	questDetailGap        = 8
+	questDetailGap        = 6
 	questRowH             = 32
-	questDescriptionRunes = 40
+	questDescriptionRunes = 54
+	questListTitleRunes   = 24
 )
 
 func init() {
-	s := rotheme.Section("quest", "quest journal and detail windows")
-	s.Int("width", &questWindowW, 200, 1200, "journal width")
-	s.Int("height", &questWindowH, 160, 1000, "journal height")
+	s := rotheme.Section("quest", "quest log window (list and detail panes)")
+	s.Int("width", &questWindowW, 320, 1600, "quest log width")
+	s.Int("height", &questWindowH, 160, 1200, "quest log height")
 	s.Int("tab_width", &questTabW, 16, 120, "side tab width")
 	s.Int("tab_height", &questTabH, 24, 240, "side tab height")
 	s.Int("tab_overlap", &questTabOverlap, -16, 16, "overlap between side tabs")
-	s.Int("detail_width", &questDetailW, 200, 1200, "detail window width")
-	s.Int("detail_height", &questDetailH, 160, 1200, "detail window height")
-	s.Int("detail_offset", &questDetailOffset, 0, 64, "gap between the journal and the detail window")
-	s.Int("detail_padding", &questDetailPad, 0, 48, "detail content padding")
+	s.Int("list_width", &questListW, 120, 800, "quest list pane width")
+	s.Int("track_column_width", &questTrackColW, 0, 160, "width of the list column that marks tracked quests")
+	s.Int("detail_padding", &questDetailPad, 0, 48, "detail pane padding")
 	s.Int("detail_gap", &questDetailGap, 0, 32, "gap between detail lines")
 	s.Int("row_height", &questRowH, 16, 96, "quest list row height")
-	s.Int("description_runes", &questDescriptionRunes, 10, 160, "description wrap width in runes")
+	s.Int("list_title_runes", &questListTitleRunes, 8, 120, "longest quest title in the list before it is cut")
+	s.Int("description_runes", &questDescriptionRunes, 10, 160, "detail text wrap width in runes")
 }

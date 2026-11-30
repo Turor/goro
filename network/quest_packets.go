@@ -24,6 +24,11 @@ type QuestObjective struct {
 	MonsterID uint32
 	Current   uint16
 	Name      string
+	// Required, MobType and the level range are only in the renewal layouts.
+	Required uint16
+	MobType  uint32
+	LevelMin int16
+	LevelMax int16
 }
 
 type QuestMission struct {

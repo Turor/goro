@@ -49,6 +49,41 @@ func (m *WorldMode) handleQuestPacket(ctx client.Context, pkt network.Packet) bo
 				ctx.Session.Quests.UpdateHunt(hunt.QuestID, hunt.MonsterID, hunt.Current, hunt.Required)
 			}
 		}
+	case network.PacketZCQuestListV4:
+		var list []network.QuestEntry
+		list, _, err = network.ParseQuestListV4(pkt)
+		if err == nil {
+			entries := make([]session.Quest, len(list))
+			for i, entry := range list {
+				entries[i] = session.Quest{ID: entry.ID, Active: entry.Active, ExpiresAt: entry.ExpiresAt, Objectives: questObjectives(entry.Objectives)}
+			}
+			ctx.Session.Quests.Replace(entries)
+		}
+	case network.PacketZCQuestAddV4:
+		var quest network.QuestAdd
+		quest, _, err = network.ParseQuestAddV4(pkt)
+		if err == nil {
+			ctx.Session.Quests.Set(session.Quest{ID: quest.ID, Active: quest.Active, ExpiresAt: quest.ExpiresAt, Objectives: questObjectives(quest.Objectives)})
+		}
+	case network.PacketZCQuestHuntV4:
+		var hunts []network.QuestHuntProgress
+		hunts, _, err = network.ParseQuestHuntV4(pkt)
+		if err == nil {
+			for _, hunt := range hunts {
+				ctx.Session.Quests.UpdateHuntIndex(hunt.QuestID, hunt.Index, hunt.Current, hunt.Required)
+			}
+		}
+	case network.PacketZCQuestHuntInfo:
+		var hunts []network.QuestHunt
+		hunts, _, err = network.ParseQuestHuntInfo(pkt)
+		if err == nil {
+			// Records for one quest arrive in objective order.
+			index := map[uint32]int{}
+			for _, hunt := range hunts {
+				ctx.Session.Quests.UpdateHuntIndex(hunt.QuestID, index[hunt.QuestID], hunt.Current, hunt.Required)
+				index[hunt.QuestID]++
+			}
+		}
 	case network.PacketZCQuestActive:
 		var state network.QuestState
 		state, _, err = network.ParseQuestActive(pkt)
@@ -67,7 +102,10 @@ func (m *WorldMode) handleQuestPacket(ctx client.Context, pkt network.Packet) bo
 func questObjectives(objectives []network.QuestObjective) []session.QuestObjective {
 	result := make([]session.QuestObjective, len(objectives))
 	for i, objective := range objectives {
-		result[i] = session.QuestObjective{MonsterID: objective.MonsterID, Name: objective.Name, Current: objective.Current}
+		result[i] = session.QuestObjective{
+			MonsterID: objective.MonsterID, Name: objective.Name, Current: objective.Current, Required: objective.Required,
+			LevelMin: objective.LevelMin, LevelMax: objective.LevelMax,
+		}
 	}
 	return result
 }

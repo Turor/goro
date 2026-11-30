@@ -23,6 +23,7 @@ type BasicMenuCallbacks struct {
 	OnMap         func()
 	OnComm        func()
 	OnFriend      func()
+	OnQuest       func()
 	OnWarpra      func()
 	OnBank        func()
 	OnMail        func()
@@ -47,6 +48,7 @@ var basicMenuButtons = []basicMenuButton{
 	{key: "map", label: "Map"},
 	{key: "comm", label: "Comm"},
 	{key: "friend", label: "Friend"},
+	{key: "quest", label: "Quest"},
 	{key: "warpra", label: "Warpra"},
 	{key: "bank", label: "Bank"},
 	{key: "mail", label: "Mail"},
@@ -309,6 +311,8 @@ func (m *BasicMenu) invoke(key string) {
 		callback = m.callbacks.OnComm
 	case "friend":
 		callback = m.callbacks.OnFriend
+	case "quest":
+		callback = m.callbacks.OnQuest
 	case "warpra":
 		callback = m.callbacks.OnWarpra
 	case "bank":

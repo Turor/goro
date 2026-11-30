@@ -55,6 +55,7 @@ func (u *worldUI) windowPositions(s *config.UISettings) []windowPositionBinding 
 		{&u.companions.MercenarySkill, &s.MercenarySkillsPosition},
 		{&u.characterWindow, &s.BasicInfoPosition},
 		{&u.minimap, &s.MinimapPosition},
+		{&u.questTracker, &s.QuestTrackerPosition},
 	}
 }
 
@@ -81,6 +82,10 @@ func (m *WorldMode) restoreUISettings(ctx client.Context) {
 		}
 		m.ui.characterWindow.SetCompact(s.BasicInfoCompact)
 		m.ui.basicMenu.SetCollapsed(s.BasicMenuCollapsed)
+		m.ui.questTracker.SetCollapsed(s.QuestTrackerCollapsed)
+		if s.QuestUntracked != "" {
+			ctx.Session.Quests.SetUntrackedList(s.QuestUntracked)
+		}
 		m.ui.companions.Companion.SetTab(gameui.ClampCompanionTab(s.CompanionTab))
 		m.ui.equipmentWindow.SetLeftTab(s.EquipmentTab)
 		m.ui.skillWindow.SetTreeMode(ctx, s.SkillTree)
@@ -178,34 +183,36 @@ func (m *WorldMode) uiSettings() config.UISettings {
 	u := &m.ui
 	p := u.preferences.pending
 	settings := config.UISettings{
-		InventoryOpen:        u.inventoryBag.IsOpen(),
-		EquipmentOpen:        u.equipmentWindow.IsOpen(),
-		StatsOpen:            u.statsWindow.IsOpen(),
-		SkillsOpen:           u.skillWindow.IsOpen(),
-		QuestsOpen:           u.questWindow.IsOpen(),
-		FriendsOpen:          u.social.FriendsWindow.IsOpen(),
-		GuildOpen:            u.social.GuildWindow.IsOpen() || p.GuildOpen,
-		CartOpen:             u.cartWindow.IsOpen() || p.CartOpen,
-		WorldMapOpen:         u.worldMap.IsOpen(),
-		WarpraOpen:           u.warpra.IsOpen(),
-		EmotesOpen:           u.emoteWindow.IsOpen(),
-		ChatShortcutsOpen:    u.chatShortcuts.IsOpen(),
-		SettingsOpen:         u.settingsWindow.IsOpen(),
-		PetOpen:              u.pet.Info.IsOpen() || p.PetOpen,
-		CompanionOpen:        u.companions.Companion.IsOpen(),
-		CompanionTab:         int(u.companions.Companion.Tab()),
-		EquipmentTab:         u.equipmentWindow.LeftTab(),
-		HomunculusOpen:       u.companions.HomunculusInfo.IsOpen() || p.HomunculusOpen,
-		HomunculusSkillsOpen: u.companions.HomunculusSkill.IsOpen() || p.HomunculusSkillsOpen,
-		MercenaryOpen:        u.companions.MercenaryInfo.IsOpen() || p.MercenaryOpen,
-		MercenarySkillsOpen:  u.companions.MercenarySkill.IsOpen() || p.MercenarySkillsOpen,
-		MinimapHidden:        u.minimap.Hidden(),
-		BasicInfoCompact:     u.characterWindow.Compact(),
-		BasicMenuCollapsed:   u.basicMenu.Collapsed(),
-		SkillTree:            u.skillWindow.TreeMode(),
-		ShortcutRows:         u.shortcutBar.VisibleRows(),
-		CameraZoom:           m.camera.targetZoom(),
-		EquipLoadoutsJSON:    p.EquipLoadoutsJSON,
+		InventoryOpen:         u.inventoryBag.IsOpen(),
+		EquipmentOpen:         u.equipmentWindow.IsOpen(),
+		StatsOpen:             u.statsWindow.IsOpen(),
+		SkillsOpen:            u.skillWindow.IsOpen(),
+		QuestsOpen:            u.questWindow.IsOpen(),
+		FriendsOpen:           u.social.FriendsWindow.IsOpen(),
+		GuildOpen:             u.social.GuildWindow.IsOpen() || p.GuildOpen,
+		CartOpen:              u.cartWindow.IsOpen() || p.CartOpen,
+		WorldMapOpen:          u.worldMap.IsOpen(),
+		WarpraOpen:            u.warpra.IsOpen(),
+		EmotesOpen:            u.emoteWindow.IsOpen(),
+		ChatShortcutsOpen:     u.chatShortcuts.IsOpen(),
+		SettingsOpen:          u.settingsWindow.IsOpen(),
+		PetOpen:               u.pet.Info.IsOpen() || p.PetOpen,
+		CompanionOpen:         u.companions.Companion.IsOpen(),
+		CompanionTab:          int(u.companions.Companion.Tab()),
+		EquipmentTab:          u.equipmentWindow.LeftTab(),
+		HomunculusOpen:        u.companions.HomunculusInfo.IsOpen() || p.HomunculusOpen,
+		HomunculusSkillsOpen:  u.companions.HomunculusSkill.IsOpen() || p.HomunculusSkillsOpen,
+		MercenaryOpen:         u.companions.MercenaryInfo.IsOpen() || p.MercenaryOpen,
+		MercenarySkillsOpen:   u.companions.MercenarySkill.IsOpen() || p.MercenarySkillsOpen,
+		MinimapHidden:         u.minimap.Hidden(),
+		BasicInfoCompact:      u.characterWindow.Compact(),
+		BasicMenuCollapsed:    u.basicMenu.Collapsed(),
+		QuestTrackerCollapsed: u.questTracker.Collapsed(),
+		SkillTree:             u.skillWindow.TreeMode(),
+		ShortcutRows:          u.shortcutBar.VisibleRows(),
+		CameraZoom:            m.camera.targetZoom(),
+		EquipLoadoutsJSON:     p.EquipLoadoutsJSON,
+		QuestUntracked:        p.QuestUntracked,
 	}
 	for _, binding := range u.windowPositions(&settings) {
 		*binding.position = binding.window.SavedPosition()
@@ -242,6 +249,8 @@ func (m *WorldMode) saveUISettings(ctx client.Context, retry bool) {
 	if ctx.Session != nil {
 		next.EquipLoadoutsJSON = session.EncodeEquipLoadouts(ctx.Session.EquipSwitch)
 		p.pending.EquipLoadoutsJSON = next.EquipLoadoutsJSON
+		next.QuestUntracked = ctx.Session.Quests.UntrackedList()
+		p.pending.QuestUntracked = next.QuestUntracked
 	}
 	if next.CameraZoom != p.zoomTarget {
 		p.zoomTarget = next.CameraZoom

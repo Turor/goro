@@ -138,6 +138,7 @@ type worldUI struct {
 	statsWindow     gameui.StatsWindow
 	skillWindow     gameui.SkillWindow
 	questWindow     gameui.QuestWindow
+	questTracker    gameui.QuestTracker
 	instanceWindow  gameui.InstanceWindow
 	worldMap        gameui.WorldMapWindow
 	warpra          gameui.WarpraWindow
@@ -455,6 +456,7 @@ func (m *WorldMode) rebindPersistentUI(ctx client.Context) {
 	m.ui.statsWindow.Rebind(ctx)
 	m.ui.skillWindow.Rebind(ctx, m)
 	m.ui.questWindow.Rebind(ctx, func(id uint32, active bool) { m.setQuestActive(ctx, id, active) })
+	m.ui.questTracker.Rebind(ctx, func(id uint32) { m.ui.questWindow.ShowQuest(ctx, id) })
 	m.ui.instanceWindow.Rebind(ctx, func() { m.destroyInstance(ctx) })
 	m.bindWarpra(ctx)
 	m.ui.worldMap.Rebind(ctx)
@@ -613,6 +615,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	}
 	m.ui.console.UpdatePresentation(ctx)
 	m.ui.questWindow.UpdatePresentation(ctx, now)
+	m.ui.questTracker.UpdatePresentation(ctx, now)
 	m.ui.instanceWindow.UpdatePresentation(ctx, now)
 	if m.ui.instanceWindow.Confirm.Update(ctx) {
 		return nil, nil
@@ -1016,6 +1019,9 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.questWindow.Update(ctx) {
 		return nil, nil
 	}
+	if m.ui.questTracker.Update(ctx) {
+		return nil, nil
+	}
 	if m.ui.instanceWindow.Update(ctx) {
 		return nil, nil
 	}
@@ -1203,6 +1209,7 @@ func (m *WorldMode) basicMenuCallbacks(ctx client.Context) gameui.BasicMenuCallb
 		OnMap:    func() { m.openWorldMap(ctx) },
 		OnComm:   func() { m.ui.social.ChatRoomCreate.Open(ctx) },
 		OnFriend: func() { m.ui.social.FriendsWindow.Toggle(ctx) },
+		OnQuest:  func() { m.ui.questWindow.Toggle(ctx) },
 		OnWarpra: func() { m.ui.warpra.Toggle(ctx) },
 		OnBank:   func() { m.openBank(ctx) },
 		OnMail: func() {
@@ -1352,6 +1359,7 @@ func (m *WorldMode) nextWorldMode() *WorldMode {
 	next.ui.statsWindow = m.ui.statsWindow
 	next.ui.skillWindow = m.ui.skillWindow
 	next.ui.questWindow = m.ui.questWindow
+	next.ui.questTracker = m.ui.questTracker
 	next.ui.instanceWindow = m.ui.instanceWindow
 	next.ui.worldMap = m.ui.worldMap
 	next.ui.warpra = m.ui.warpra
