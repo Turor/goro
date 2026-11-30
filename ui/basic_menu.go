@@ -9,9 +9,10 @@ import (
 
 type BasicMenu struct {
 	Window
-	content   widget.Widget
-	callbacks BasicMenuCallbacks
-	collapsed bool
+	content       widget.Widget
+	callbacks     BasicMenuCallbacks
+	collapsed     bool
+	overlayHidden bool
 }
 
 type BasicMenuCallbacks struct {
@@ -62,6 +63,10 @@ var basicMenuButtons = []basicMenuButton{
 }
 
 func (m *BasicMenu) Update(ctx client.Context, callbacks BasicMenuCallbacks) bool {
+	if m.overlayHidden {
+		m.Unpublish(ctx)
+		return false
+	}
 	m.callbacks = callbacks
 	width, height := basicMenuSize(m.collapsed)
 	if m.EnsureWindow(width, height) {
@@ -152,7 +157,7 @@ func (m *BasicMenu) FollowCharacterWindow(ctx client.Context, character *Charact
 	m.ctx = ctx
 	m.positioned = true
 	m.setPosition(ctx, x, y)
-	if m.IsOpen() {
+	if m.IsOpen() && !m.overlayHidden {
 		m.Publish(ctx)
 	}
 }
@@ -214,6 +219,20 @@ func (m *BasicMenu) toggleCollapsed() {
 }
 
 func (m *BasicMenu) Collapsed() bool { return m.collapsed }
+
+func (m *BasicMenu) SetOverlayHidden(ctx client.Context, hidden bool) {
+	if m.overlayHidden == hidden {
+		return
+	}
+	m.overlayHidden = hidden
+	if hidden {
+		m.Unpublish(ctx)
+		return
+	}
+	if m.IsOpen() {
+		m.Publish(ctx)
+	}
+}
 
 func (m *BasicMenu) SetCollapsed(collapsed bool) {
 	if m.collapsed == collapsed {

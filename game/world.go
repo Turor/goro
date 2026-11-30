@@ -1066,9 +1066,14 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if m.ui.statsWindow.Update(ctx) {
 		return nil, nil
 	}
-	if !m.ui.keyboardInputBlocked(ctx) {
-		if m.ui.basicMenu.Update(ctx, m.basicMenuCallbacks(ctx)) {
-			return nil, nil
+	if m.ui.npc.Dialog.HidesHUDMenu() {
+		m.ui.basicMenu.SetOverlayHidden(ctx, true)
+	} else {
+		m.ui.basicMenu.SetOverlayHidden(ctx, false)
+		if !m.ui.keyboardInputBlocked(ctx) {
+			if m.ui.basicMenu.Update(ctx, m.basicMenuCallbacks(ctx)) {
+				return nil, nil
+			}
 		}
 	}
 	m.ui.minimap.SetWorldMapOpener(func() { m.openWorldMap(ctx) })

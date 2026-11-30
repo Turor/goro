@@ -43,6 +43,7 @@ func (m *WorldMode) requestNPCTalk(ctx client.Context, actor worldstate.Actor, s
 		return
 	}
 	m.cancelPlayerAction(ctx)
+	m.ui.npc.Dialog.ClearHeldClosed()
 	if err := ctx.Network.SendNPCContact(actor.ID); err == nil {
 		m.setWalkCooldown(walkRequestCooldown)
 	} else {
@@ -72,5 +73,6 @@ func (m *WorldMode) npc() *npc.System {
 		Map:            &m.mapScene,
 		PointerBlocked: m.mapPointerBlocked,
 	})
+	m.ui.npc.Dialog.SetPortraitProvider(m)
 	return &m.npcSystem
 }

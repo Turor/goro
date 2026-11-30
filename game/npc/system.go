@@ -17,6 +17,7 @@ type Windows struct {
 
 func (w *Windows) BindDialogLifecycle() {
 	w.Dialog.SetCloseHandler(w.Cutin.Clear)
+	w.Dialog.BindCutin(&w.Cutin)
 }
 
 type Bindings struct {

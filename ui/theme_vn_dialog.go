@@ -1,0 +1,84 @@
+package ui
+
+import (
+	"image/color"
+
+	"github.com/gogpu/ui/widget"
+	"github.com/kivutar/goro/ui/rotheme"
+)
+
+// Visual-novel NPC dialog geometry and colours (opinionated UI only).
+var (
+	vnBandMargin                 = 16
+	vnBandMinWidth               = 320
+	vnBandHeightMin              = 150
+	vnBandHeightMax              = 240
+	vnBandHeightRatio    float32 = 0.28
+	vnFrameGap                   = 8
+	vnFrameBorder                = 2
+	vnFramePad                   = 4
+	vnMinWindowWidth             = 320
+	vnCharsPerSecond     float32 = 40
+	vnPortraitDim        float32 = 0.45
+	vnChoicesPerRow              = 5
+	vnReservedOptionRows         = 2
+	vnButtonHeight               = 28
+	vnInputHeight                = 26
+	vnFooterGap                  = 5
+	vnNamePlateHeight            = 20
+	vnTextPad                    = 12
+	vnTextLineH                  = 16
+	vnTextLineGap                = 2
+	vnFacingRight                = 7
+	vnFacingLeft                 = 1
+	vnBandColor                  = color.RGBA{R: 236, G: 244, B: 252, A: 255}
+	vnFrameFill                  = color.RGBA{R: 214, G: 226, B: 238, A: 255}
+	vnFrameBorderColor           = WindowBorderColor
+	vnFrameAccent                = color.RGBA{R: 118, G: 160, B: 206, A: 255}
+	vnChoiceFill                 = color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	vnChoiceFocusFill            = color.RGBA{R: 214, G: 230, B: 246, A: 255}
+	vnHighlightColor             = color.RGBA{R: 198, G: 150, B: 32, A: 255}
+	vnNamePlateColor             = TitleTextColor
+	vnInputBg                    = widget.RGBA8(255, 255, 255, 255)
+	vnInputBorder                = widget.RGBA8(193, 198, 194, 255)
+	vnInputRadius        float32 = 5
+	vnInputBorderW       float32 = 1
+)
+
+func init() {
+	s := rotheme.Section("vn_dialog", "visual-novel NPC dialog band (opinionated UI)")
+	s.Int("band_margin", &vnBandMargin, 0, 64, "gap between the dialog band and the screen edge")
+	s.Int("band_min_width", &vnBandMinWidth, 160, 1600, "minimum dialog band width")
+	s.Int("band_height_min", &vnBandHeightMin, 80, 600, "minimum dialog band height")
+	s.Int("band_height_max", &vnBandHeightMax, 80, 800, "maximum dialog band height")
+	s.Float("band_height_ratio", &vnBandHeightRatio, 0.1, 0.6, "dialog band height as a fraction of the screen")
+	s.Int("frame_gap", &vnFrameGap, 0, 32, "gap between a portrait frame and the text window")
+	s.Int("frame_border", &vnFrameBorder, 0, 12, "portrait frame border width")
+	s.Int("frame_padding", &vnFramePad, 0, 16, "space inside a portrait frame around the art")
+	s.Int("min_window_width", &vnMinWindowWidth, 160, 800, "text window shrinks portraits before going narrower than this")
+	s.Float("chars_per_second", &vnCharsPerSecond, 1, 200, "typewriter reveal speed")
+	s.Float("portrait_dim", &vnPortraitDim, 0.15, 1, "alpha of the side that is not speaking")
+	s.Int("choices_per_row", &vnChoicesPerRow, 1, 12, "menu options per row before wrapping")
+	s.Int("reserved_option_rows", &vnReservedOptionRows, 1, 6, "option rows the band always reserves")
+	s.Int("button_height", &vnButtonHeight, 16, 64, "Next, Close, and choice button height")
+	s.Int("input_height", &vnInputHeight, 16, 64, "inline number or text input height")
+	s.Int("footer_gap", &vnFooterGap, 0, 24, "gap between footer rows and choice buttons")
+	s.Int("name_plate_height", &vnNamePlateHeight, 10, 48, "speaker name plate height")
+	s.Int("text_padding", &vnTextPad, 0, 32, "text area padding")
+	s.Int("text_line_height", &vnTextLineH, 10, 40, "dialog text line height")
+	s.Int("text_line_gap", &vnTextLineGap, 0, 16, "gap between dialog text lines")
+	s.Int("facing_right", &vnFacingRight, 0, 7, "player portrait ACT direction (screen-right)")
+	s.Int("facing_left", &vnFacingLeft, 0, 7, "NPC portrait ACT direction (screen-left)")
+	s.RGBA("band_color", &vnBandColor, "dialog band background")
+	s.RGBA("frame_fill", &vnFrameFill, "portrait frame fill")
+	s.RGBA("frame_border_color", &vnFrameBorderColor, "portrait frame border")
+	s.RGBA("frame_accent", &vnFrameAccent, "speaking-side portrait frame and focused choice ring")
+	s.RGBA("choice_fill", &vnChoiceFill, "choice button background")
+	s.RGBA("choice_focus_fill", &vnChoiceFocusFill, "focused choice button background")
+	s.RGBA("highlight_color", &vnHighlightColor, "colour of the ^000001 highlight token")
+	s.RGBA("name_plate_color", &vnNamePlateColor, "speaker name colour")
+	s.Color("input_background", &vnInputBg, "inline input background")
+	s.Color("input_border", &vnInputBorder, "inline input border")
+	s.Float("input_radius", &vnInputRadius, 0, 24, "inline input corner radius")
+	s.Float("input_border_width", &vnInputBorderW, 0, 8, "inline input border width")
+}
