@@ -809,7 +809,7 @@ func (w *ShopWindow) shopItemIconImage(manager *res.Manager, itemID uint32) imag
 	key := shopItemIconKey{itemID: itemID, identified: true}
 	if w.buyIcons != nil {
 		if img := w.buyIcons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := w.buyIconMiss[key]; ok {
@@ -829,7 +829,7 @@ func (w *ShopWindow) shopItemIconImage(manager *res.Manager, itemID uint32) imag
 		w.buyIcons = make(map[shopItemIconKey]image.Image)
 	}
 	w.buyIcons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *ShopWindow) markShopIconMiss(key shopItemIconKey) {

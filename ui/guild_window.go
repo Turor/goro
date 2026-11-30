@@ -1092,7 +1092,7 @@ func (w *GuildWindow) guildSkillIconImage(ctx Context, skill session.Skill) imag
 		w.skillIcons = make(map[uint16]image.Image)
 	}
 	if img := w.skillIcons[skill.ID]; img != nil {
-		return img
+		return ApplyIconUpscaling(ctx.Resources, img)
 	}
 	if w.skillMiss != nil {
 		if _, ok := w.skillMiss[skill.ID]; ok {
@@ -1112,7 +1112,7 @@ func (w *GuildWindow) guildSkillIconImage(ctx Context, skill session.Skill) imag
 		return nil
 	}
 	w.skillIcons[skill.ID] = img
-	return img
+	return ApplyIconUpscaling(ctx.Resources, img)
 }
 
 func guildSkillLevelText(skill session.Skill) string {

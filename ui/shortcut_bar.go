@@ -952,7 +952,7 @@ func (b *ShortcutBar) itemIconImage(manager *res.Manager, item session.Inventory
 	key := shortcutItemIconKey{itemID: item.ItemID, identified: item.Identified}
 	if b.icons != nil {
 		if img := b.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := b.iconMiss[key]; ok {
@@ -972,7 +972,7 @@ func (b *ShortcutBar) itemIconImage(manager *res.Manager, item session.Inventory
 		b.icons = make(map[shortcutItemIconKey]image.Image)
 	}
 	b.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (b *ShortcutBar) markIconMiss(key shortcutItemIconKey) {

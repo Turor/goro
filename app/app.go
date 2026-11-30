@@ -111,6 +111,7 @@ func NewWithResources(cfg config.Config, resource *res.Manager) *Game {
 		screenW:  cfg.Window.Width,
 		screenH:  cfg.Window.Height,
 	}
+	resource.SetIconUpscaling(g.runtime.TextureUpscaling())
 	g.uiLayout = newUILayoutWatcher(cfg, time.Now())
 	g.skillData = newSkillDataWatcher(cfg.UILayout.Watch, resource, time.Now())
 	g.effectData = newEffectDataWatcher(cfg.UILayout.Watch, resource, time.Now())

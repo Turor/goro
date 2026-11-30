@@ -13,7 +13,7 @@ func cachedIdentifiedItemIcon(manager *res.Manager, itemID uint32, icons *map[id
 	key := identifyItemIconKey{itemID: itemID, identified: true}
 	if *icons != nil {
 		if img := (*icons)[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := (*misses)[key]; ok {
@@ -33,7 +33,7 @@ func cachedIdentifiedItemIcon(manager *res.Manager, itemID uint32, icons *map[id
 		*icons = make(map[identifyItemIconKey]image.Image)
 	}
 	(*icons)[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func markIdentifiedItemIconMiss(key identifyItemIconKey, misses *map[identifyItemIconKey]struct{}) {

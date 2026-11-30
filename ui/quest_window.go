@@ -385,14 +385,14 @@ func (w *QuestWindow) questImage(ctx Context, name string) image.Image {
 		return nil
 	}
 	if img, ok := w.images[name]; ok {
-		return img
+		return ApplyIconUpscaling(ctx.Resources, img)
 	}
 	if w.images == nil {
 		w.images = make(map[string]image.Image)
 	}
 	img, _, _ := res.LoadImage(ctx.Resources, res.ItemIconTextureCandidates(name))
 	w.images[name] = img // Cache missing optional artwork too.
-	return img
+	return ApplyIconUpscaling(ctx.Resources, img)
 }
 
 func questDescription(text string) widget.Widget {

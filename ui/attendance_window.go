@@ -303,7 +303,7 @@ func (w *AttendanceWindow) iconFor(itemID int) image.Image {
 	if w.icons == nil || itemID == 0 {
 		return nil
 	}
-	return w.icons[itemID]
+	return ApplyIconUpscaling(w.ctx.Resources, w.icons[itemID])
 }
 
 func attendanceRewards(ctx Context) []res.AttendanceReward {

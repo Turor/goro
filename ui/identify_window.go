@@ -168,7 +168,7 @@ func (w *IdentifyWindow) itemIconImage(manager *res.Manager, item session.Invent
 	key := identifyItemIconKey{itemID: item.ItemID, identified: item.Identified}
 	if w.icons != nil {
 		if img := w.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := w.iconMiss[key]; ok {
@@ -188,7 +188,7 @@ func (w *IdentifyWindow) itemIconImage(manager *res.Manager, item session.Invent
 		w.icons = make(map[identifyItemIconKey]image.Image)
 	}
 	w.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *IdentifyWindow) markIconMiss(key identifyItemIconKey) {

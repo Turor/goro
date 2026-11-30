@@ -85,3 +85,22 @@ func (b *ShortcutBar) ShotCornerDrag(ctx Context, dx, dy int) {
 	b.contentDirty = true
 	b.Publish(ctx, b.actions, b.assets)
 }
+
+// ShotWidget is the bag window tree after it has been opened.
+func (w *InventoryBagWindow) ShotWidget(ctx Context) widget.Widget {
+	if w.content != nil {
+		return w.content
+	}
+	return w.widgetTree(ctx, w.itemInfo)
+}
+
+// ShotSize is the bag window size.
+func (w *InventoryBagWindow) ShotSize() (int, int) { return w.width, w.height }
+
+// ShotWidget rebuilds the skill window tree so skill icons load through assets.
+func (w *SkillWindow) ShotWidget(ctx Context, assets AssetProvider, actions GameActions) widget.Widget {
+	return w.widgetTreeWithAssets(ctx, assets, actions)
+}
+
+// ShotSize is the skill window size.
+func (w *SkillWindow) ShotSize() (int, int) { return w.width, w.height }

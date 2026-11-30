@@ -456,7 +456,7 @@ func (w *StorageWindow) itemIconImage(manager *res.Manager, item session.Invento
 	key := storageItemIconKey{itemID: item.ItemID, identified: item.Identified}
 	if w.icons != nil {
 		if img := w.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := w.iconMiss[key]; ok {
@@ -476,7 +476,7 @@ func (w *StorageWindow) itemIconImage(manager *res.Manager, item session.Invento
 		w.icons = make(map[storageItemIconKey]image.Image)
 	}
 	w.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *StorageWindow) markIconMiss(key storageItemIconKey) {

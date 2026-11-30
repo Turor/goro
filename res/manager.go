@@ -97,6 +97,7 @@ type Manager struct {
 	hatEffectsLoaded         bool
 	mapDisplayNames          map[string]string
 	mapDisplayNamesLoaded    bool
+	icons                    iconUpscaleState
 }
 
 type CameraViewPoint struct {

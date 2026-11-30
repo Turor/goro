@@ -198,7 +198,7 @@ func (w *CardCompositionWindow) itemIconImage(manager *res.Manager, item session
 	key := identifyItemIconKey{itemID: item.ItemID, identified: item.Identified}
 	if w.icons != nil {
 		if img := w.icons[key]; img != nil {
-			return img
+			return ApplyIconUpscaling(manager, img)
 		}
 	}
 	if _, ok := w.iconMiss[key]; ok {
@@ -218,7 +218,7 @@ func (w *CardCompositionWindow) itemIconImage(manager *res.Manager, item session
 		w.icons = make(map[identifyItemIconKey]image.Image)
 	}
 	w.icons[key] = img
-	return img
+	return ApplyIconUpscaling(manager, img)
 }
 
 func (w *CardCompositionWindow) markIconMiss(key identifyItemIconKey) {
