@@ -69,6 +69,7 @@ the maps (real map names). Types:
 | `reclassify` | reports the class and placement of the listed maps |
 | `height_offset` | how far a set of maps (globs allowed, e.g. `"yuno_fild*"`) sits above the outside maps it meets: solved z per map, the *world drop* to the outside maps' median level, the *terrain drop* (edit to the stored heights, no runtime offsets) per map and for the whole set, and every seam's step before and after |
 | `new_map` | a new field `maps[0]` between `maps[1]` and `maps[2]` (on `side` of `maps[1]`), replacing the link entry `replaces` (its `offset`): `search` adds 0..`dy` cells of spacing and +-`dx` sideways, keeping the spacing whose groups claim the fewest walkable cells twice; the field is as wide as the shared span, as deep as the gap plus `seam_overlap` rows into each neighbour, all walkable, with a linear height ramp between the two edges. The report compares the plan with the replaced link against the plan with the new field. |
+| `new_maps` | several connector fields placed together (`connectors`: name, near map, far map, side of the near map, terrain `style`). Their near/far pairs leave the seam solve; when that splits the world in two, the far side moves as one block by the `search` shift with the fewest walkable cells claimed twice (between the two sides, plus other maps under the new fields; ties go to the smaller shift). Each field fills the gap between its pair (at least 20 cells, `seam_overlap` rows into each neighbour) with a height ramp between the two edges on the height baseline. `align: {a, b, offset, weight, why}` adds `weight` x cells of distance from `b` sitting at `offset` in `a`'s frame to the score (weight 0 only reports the distance). |
 
 `plan` writes `plan-report.md`/`.json` (per entry: offset source, anchors,
 gap, regions in local cells, estimate; before/after metrics; loops the links
@@ -78,23 +79,63 @@ planned layout in `<out>/plan/`, and one close-up per `focus` entry
 neighbours, magenta = crossings whose loop does not close, orange = plan
 links and their regions). A link with `search` also gets `focus-<name>-best.png`.
 
+Classes come from `classes_default.txt` (regex rules, first match wins, then
+exact names; `-classes` overrides it). The scan lists dungeon/other maps with
+two-way warps near their border into the overworld (`border_linked_non_overworld`
+in `summary.json`, a table in `conflicts.md`): candidates for a wrong class.
+
+Edge artifacts: `-edge-band 8 -edge-thresh 8` (defaults; `-edge-band 0` turns
+it off) treats steep border walls and pits of overworld maps as artifacts:
+every cell within the band of a map edge whose height differs by more than
+the threshold from the cell `band` cells further in (along the nearest
+edge's inward normal) takes that inner height, before seams, baselines and
+offsets are computed. The viewer shows them flattened and flagged (magenta
+in the grid), with the stored heights in the raw
+preset. The counts are in `summary.json` (`edges`) and the plan report.
+
 ## 3D pilot viewer (`viewer/`)
 
 A Godot 4.3 project (GL Compatibility, so it also exports to the web).
 `plan -export viewer/data` writes `index.json` plus one heightfield per
-placed map (`maps/<name>.swm`: `SWM1`, u16 w, h, step, int16 heights x4,
-walkable bytes). Groups that are not connected are laid side by side.
+placed map (`maps/<name>.swm`: `SWM2`, u16 w, h, step, flags; int16
+heights x4 (edge-flattened); u8 walkable; int16 raw heights when flags&1;
+f32 water level (NaN = none); u32 n + n x 7 f32 model boxes (centre x, y,
+z, width, depth, height, rotation); u32 length + JPEG albedo baked from the
+GND textures (`tex_px` pixels per cell in `index.json`); u32 length + PNG
+grid overlay (one pixel per cell: walkable/blocked/water, owner colour, red =
+claimed by two maps, yellow = seam cell walkable on both sides, orange = blocked seam (the neighbour blocks it),
+plan region outline (white), magenta = flattened edge)). `-data <dir>` must hold the client
+`data/` (GAT, GND, RSW, textures) for the terrain. Groups that are not
+connected are laid side by side.
 
 Open `viewer/project.godot` in Godot 4.3 and run it, or export the `Linux`
 preset (`godot --headless --path viewer --export-release Linux build-linux/goro-seamless-viewer.x86_64`,
-one self-contained binary) or the `Web` preset
+one self-contained binary with the data) or the `Web` preset
 (`godot --headless --path viewer --export-release Web build-web/index.html`).
+The web build does not pack `data/`: copy the exported `data/` folder next to
+`index.html`; the viewer streams `data/index.json` and then each map's `.swm`
+nearest first (4 requests at a time). The native build streams from the pack.
+Heights: `plan -heights mean` (default; or `median`, `solved`) sets the
+baseline. With mean/median every map's walkable GAT heights are moved by one
+constant so they centre on world zero; that value is the map's render plane
+(`heights.render_plane` in the report) and the server and client must apply
+the same per-map offset. Nothing is rescaled inside a map. Height entries
+(`height_offset`, `match`, the `new_map` ramp) are computed on that baseline
+and become deliberate per-map deltas on top; the report gives the seam step
+median/p90/max for raw terrain, the seam solve, the baseline and baseline +
+plan. `height_offset` with `match: {map: target}` raises/lowers the set so
+each matched map meets its target on their contact (world heights in the
+final layout) and the other set maps settle between their contacts.
+
 `index.json` carries height presets (solved offsets, raw terrain, and per
 `height_offset` entry: the first map lowered by its world drop, the set
 flattened to its neighbours, raw terrain with the per-map terrain drops); the
 top drop-down or Z switches between them. New maps from `new_map` are pink.
 Controls: WASD move, Q/E down/up, right mouse drag to look, wheel for speed,
-Shift fast, V toggles 3x height, F toggles full detail. The jump list on the
+Shift fast, V toggles 3x height, F toggles full detail, G cycles the GAT
+grid (off / overlay on the terrain / cells only), M toggles model boxes, O
+toggles water, H hides the panel. The drop-down or Z switches raw / normalized (baseline) /
+normalized + plan and the `height_offset` presets. The jump list on the
 left lists numbered seams (plan entries first, then crossings; `[!]` = the
 crossing has issues) and the focus groups from `plan.yaml`.
 `godot --path viewer -- --shots <dir>` renders one PNG per group (needs a

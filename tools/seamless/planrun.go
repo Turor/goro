@@ -66,10 +66,12 @@ func (w *World) metrics() Metrics {
 
 // PlanReport is plan-report.json.
 type PlanReport struct {
-	Plan    string       `json:"plan"`
-	Entries []PlanResult `json:"entries"`
-	Before  Metrics      `json:"before"` // scan without the plan
-	After   Metrics      `json:"after"`  // keep_portal + links applied
+	Plan    string          `json:"plan"`
+	Entries []PlanResult    `json:"entries"`
+	Before  Metrics         `json:"before"` // scan without the plan
+	After   Metrics         `json:"after"`  // keep_portal + links applied
+	Heights *HeightBaseline `json:"heights,omitempty"`
+	Edges   *EdgeFlatten    `json:"edge_flatten,omitempty"`
 	// WithoutNewMaps is the plan with the replaced links and no new maps
 	WithoutNewMaps *Metrics        `json:"after_without_new_maps,omitempty"`
 	ClosedLoops    []LinkClosure   `json:"closed_loops"`
@@ -103,7 +105,11 @@ func runPlan(args []string) error {
 	export := fs.String("export", "", "write 3D viewer data (index.json + per-map heightfields) here")
 	step := fs.Int("step", 2, "viewer heightfield sampling step in cells")
 	width := fs.Int("width", 2600, "overview width in pixels")
+	heights := fs.String("heights", "mean", "height baseline for height entries and the viewer: mean or median (each map's walkable heights centred on world zero), anchored (seam solve pulled toward the mean planes) or solved (per-map seam solve)")
 	fs.Parse(args)
+	if *heights != "mean" && *heights != "median" && *heights != "solved" && *heights != "anchored" {
+		return fmt.Errorf("-heights must be mean, median, anchored or solved")
+	}
 	p, err := LoadPlan(*planPath)
 	if err != nil {
 		return err
@@ -120,12 +126,12 @@ func runPlan(args []string) error {
 	var links []Link
 	var newMaps []*MapInfo
 	var newLinks []Link
-	newSide := map[string]PlanEntry{}
+	newSide := map[string]connSide{}
 	replaced := map[string]bool{}
 	for _, e := range p.Entries {
 		var r PlanResult
 		if e.Type == "height_offset" {
-			r = resolveHeight(base, e)
+			r = PlanResult{ID: e.ID, Type: e.Type, Request: e.Request, Maps: e.Maps, Status: "pending"} // resolved on the final layout and height baseline below
 		} else if e.Type == "new_map" {
 			var nm *MapInfo
 			var nl []Link
@@ -133,10 +139,20 @@ func runPlan(args []string) error {
 			if nm != nil {
 				newMaps = append(newMaps, nm)
 				newLinks = append(newLinks, nl...)
-				newSide[nm.Name] = e
+				newSide[nm.Name] = connSide{e.Maps[1], e.Maps[2], Side(strings.ToUpper(e.Side))}
 				if e.Replaces != "" {
 					replaced[e.Replaces] = true
 				}
+			}
+		} else if e.Type == "new_maps" {
+			var nms []*MapInfo
+			var nl []Link
+			var sd map[string]connSide
+			r, nms, nl, sd = resolveNewMaps(before, base, e)
+			newMaps = append(newMaps, nms...)
+			newLinks = append(newLinks, nl...)
+			for k, v := range sd {
+				newSide[k] = v
 			}
 		} else if linkTypes[e.Type] {
 			wd := e.Width
@@ -180,20 +196,73 @@ func runPlan(args []string) error {
 		links = append(kept, newLinks...)
 	}
 	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
+	// height baseline: per-map constant offsets (server and client apply the
+	// same one); new maps carry world heights and get 0
+	isNew := map[string]bool{}
 	for _, nm := range newMaps {
-		// ramp between the two edges in the final world's heights
+		isNew[nm.Name] = true
+	}
+	zb := baselineZ(after, *heights, isNew)
+	if *heights == "anchored" {
+		zb = anchoredZ(after, baselineZ(after, "mean", isNew), 0.25)
+		for n := range isNew {
+			zb[n] = 0
+		}
+	}
+	hw := *after
+	hw.Z = zb
+	for _, nm := range newMaps {
+		// ramp between the two edges in baseline world heights
 		e := newSide[nm.Name]
-		side := Side(strings.ToUpper(e.Side))
-		from := edgeHeight(maps[e.Maps[1]], side, after.Z[e.Maps[1]])
-		to := edgeHeight(maps[e.Maps[2]], opposite(side), after.Z[e.Maps[2]])
-		fillRamp(nm, side, from, to)
+		from := edgeHeight(maps[e.Near], e.Side, zb[e.Near])
+		to := edgeHeight(maps[e.Far], opposite(e.Side), zb[e.Far])
+		fillRamp(nm, e.Side, from, to)
+		length := nm.H
+		if e.Side == East || e.Side == West {
+			length = nm.W
+		}
 		for i := range res {
 			if res[i].NewMap != nil && res[i].NewMap.Name == nm.Name {
 				res[i].NewMap.RampFrom, res[i].NewMap.RampTo = round2(from), round2(to)
 			}
+			for j := range res[i].NewMaps {
+				if res[i].NewMaps[j].Name == nm.Name {
+					res[i].NewMaps[j].RampFrom, res[i].NewMaps[j].RampTo = round2(from), round2(to)
+					res[i].NewMaps[j].Grade = round2(math.Abs(to-from) / float64(max(1, length)))
+				}
+			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	for i, e := range p.Entries {
+		if e.Type != "height_offset" {
+			continue
+		}
+		if len(e.Match) > 0 {
+			res[i] = resolveHeightMatch(&hw, e)
+		} else {
+			res[i] = resolveHeight(&hw, e)
+		}
+	}
+	plan := planDeltas(res)
+	hs := &HeightBaseline{Mode: *heights, PlanDelta: plan, Plane: map[string]float64{}}
+	for n, z := range zb {
+		if !isNew[n] {
+			hs.Plane[n] = round2(-z)
+		}
+	}
+	zero := map[string]float64{}
+	zp := map[string]float64{}
+	for n, z := range zb {
+		zp[n] = z - plan[n]
+	}
+	mean := baselineZ(after, "mean", isNew)
+	med := baselineZ(after, "median", isNew)
+	anch := anchoredZ(after, mean, 0.25)
+	hs.Steps = []SeamStats{seamStats(after, "raw terrain (no offsets)", zero), seamStats(after, "solved per-map offsets", after.Z),
+		seamStats(after, "normalized (mean)", mean), seamStats(after, "normalized (median)", med), seamStats(after, "anchored (seam solve pulled to the mean planes, lambda 0.25)", anch),
+		seamStats(after, "baseline ("+*heights+") + plan deltas", zp)}
+	hs.Spread = []PlaneSpread{planeSpread("solved per-map offsets", after.Z, mean), planeSpread("normalized (mean)", mean, mean), planeSpread("anchored", anch, mean)}
+	rep := PlanReport{Plan: *planPath, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -271,9 +340,12 @@ func runPlan(args []string) error {
 		return err
 	}
 	if *export != "" {
-		if err := ExportViewer(after, res, p.Focus, *export, *step); err != nil {
+		est, err := ExportViewer(a, &hw, res, p.Focus, *export, *step, map[string]map[string]float64{"solved per-map offsets (seam solve)": after.Z, "anchored (seam solve pulled to the mean planes)": anch}, *heights)
+		if err != nil {
 			return err
 		}
+		fmt.Printf("viewer: %d maps (%d textured, %d with water, %d model boxes); grid: %d doubly claimed, %d seam, %d blocked-seam, %d flattened-edge cells; RSW axis check (used vs mirrored): model centres on walkable cells %d vs %d, mean |base-ground| %.2f vs %.2f\n",
+			est.Maps, est.Textured, est.Water, est.Models, est.Grid.Double, est.Grid.Seam, est.Grid.SeamWall, est.Grid.Edge, est.ModelOnWalk[0], est.ModelOnWalk[1], est.ModelZFit[0], est.ModelZFit[1])
 	}
 	fmt.Printf("plan: %d entries, %d new links; groups %d->%d, placed %d->%d, corner loops %d->%d (worst %.1f), lateral>3 %d->%d, est cells %d\n",
 		len(res), len(links), rep.Before.Groups, rep.After.Groups, rep.Before.Placed, rep.After.Placed,
@@ -297,6 +369,9 @@ func hasAll(set, want []string) bool {
 func (r PlanReport) markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Seamless edit plan report\n\nPlan: `%s`. Cells are GAT cells; regions are inclusive local cell boxes `x0,y0..x1,y1`.\n\n", r.Plan)
+	if e := r.Edges; e != nil && e.Band > 0 {
+		fmt.Fprintf(&b, "Edge artifacts: steep border walls (within %d cells of an overworld map edge, jumping more than %.0f cell units against the height %d cells in) are treated as not meant to be there and flattened before seams, means and offsets are measured: %d cells (%d walkable) on %d maps.\n\n", e.Band, e.Thresh, e.Band, e.Cells, e.Walk, e.Maps)
+	}
 	b.WriteString("Gaps are measured in the frame named under *offset from*: the local frame (portal pair or the common neighbour's view, the chosen direction) when there is one. *Global gap* is the same link on the single global sheet.\n\n")
 	b.WriteString("| id | type | maps | offset from | gap | global gap | est cells | regions | notes |\n|---|---|---|---|---|---|---|---|---|\n")
 	for _, e := range r.Entries {
@@ -332,6 +407,29 @@ func (r PlanReport) markdown() string {
 	for _, a := range r.Alternatives {
 		fmt.Fprintf(&b, "| with %s at searched offset %d,%d: global non-neighbour overlaps (cells) | | %d (%d) |\n", a.ID, a.Offset.X, a.Offset.Y, a.Metrics.NonNbrOverlaps, a.Metrics.NonNbrCells)
 	}
+	if h := r.Heights; h != nil {
+		fmt.Fprintf(&b, "\n## Height baseline: %s\n\nEach map's walkable GAT heights are shifted by one constant so their %s sits on world zero (the map's render plane is that value; server and client must apply the same per-map offset; nothing is rescaled inside a map). Plan deltas from the height entries go on top. Seam step = |height difference| on every crossing cut:\n\n| heights | crossings | median step | p90 | max |\n|---|---|---|---|---|\n", h.Mode, h.Mode)
+		for _, s := range h.Steps {
+			fmt.Fprintf(&b, "| %s | %d | %.1f | %.1f | %.1f |\n", s.Name, s.N, s.Median, s.P90, s.Max)
+		}
+		b.WriteString("\nHow far each map's mean walkable height sits from world zero (0 = level world):\n\n| heights | median |plane| | p90 | max |\n|---|---|---|---|\n")
+		for _, s := range h.Spread {
+			fmt.Fprintf(&b, "| %s | %.1f | %.1f | %.1f |\n", s.Name, s.Median, s.P90, s.Max)
+		}
+		b.WriteString("\nPlan deltas (raise > 0):\n\n| map | render plane | delta |\n|---|---|---|\n")
+		for _, n := range sortedKeys(h.PlanDelta) {
+			fmt.Fprintf(&b, "| %s | %.1f | %+.1f |\n", n, h.Plane[n], -h.PlanDelta[n])
+		}
+	}
+	for _, e := range r.Entries {
+		if len(e.NewMaps) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\n## %s: connector fields\n\n%s\n\nOrigin is in the near map's frame; the far map's origin there after the shift; ramp heights are baseline world heights at the near and far edges.\n\n| field | size | between | side | origin | far map at | ramp | grade | other maps under it | terrain |\n|---|---|---|---|---|---|---|---|---|---|\n", e.ID, e.Detail)
+		for _, n := range e.NewMaps {
+			fmt.Fprintf(&b, "| %s | %dx%d | %s - %s | %s | %d,%d | %d,%d | %.1f -> %.1f | %.2f | %d | %s |\n", n.Name, n.W, n.H, n.Near, n.Far, n.Side, n.Origin.X, n.Origin.Y, n.Shift.X, n.Shift.Y, n.RampFrom, n.RampTo, n.Grade, n.SelfCells, n.Style)
+		}
+	}
 	if w := r.WithoutNewMaps; w != nil {
 		b.WriteString("\n## New maps: replaced link vs new field\n\n| metric | plan with the replaced link | plan with the new field |\n|---|---|---|\n")
 		row("placed maps", w.Placed, r.After.Placed)
@@ -345,7 +443,26 @@ func (r PlanReport) markdown() string {
 		if h == nil {
 			continue
 		}
-		fmt.Fprintf(&b, "\n## %s: height offset for %d maps\n\nHeights are GAT heights / 5 (cell units, up positive). *Solved z* is the runtime per-map offset (Prontera = 0); the outside maps the set meets sit at a median **%.1f**. *World drop* lowers a map to that level. *Terrain drop* is the edit to the stored heights (no runtime offsets) that makes the seams meet, outside maps unchanged; the whole set together would move by %.1f (median boundary seam).\n\n| map | solved z | world drop | terrain drop |\n|---|---|---|---|\n", e.ID, len(h.Maps), h.RingZ, h.Uniform)
+		if h.Match {
+			fmt.Fprintf(&b, "\n## %s: height raise for %d maps (final layout, baseline world heights)\n\n%s\n\n| map | baseline z | raise | new z |\n|---|---|---|---|\n", e.ID, len(h.Maps), e.Detail)
+			for _, n := range h.Maps {
+				fmt.Fprintf(&b, "| %s | %.1f | %+.1f | %.1f |\n", n, h.SolvedZ[n], -h.WorldDrop[n], h.SolvedZ[n]-h.WorldDrop[n])
+			}
+			b.WriteString("\nContacts (median world height of the set map minus the other map over touching walkable cells; > 0 = set map higher):\n\n| set map | other map | other in set | from | solved for | cells | step before | step after |\n|---|---|---|---|---|---|---|---|\n")
+			for _, c := range h.Contacts {
+				ins := ""
+				if c.InSet {
+					ins = "yes"
+				}
+				used := "no (not neighbours)"
+				if c.Used {
+					used = "yes"
+				}
+				fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %d | %.1f | %.1f |\n", c.In, c.Out, ins, c.Source, used, c.Samples, c.Before, c.After)
+			}
+			continue
+		}
+		fmt.Fprintf(&b, "\n## %s: height offset for %d maps\n\nHeights are GAT heights / 5 (cell units, up positive). *Baseline z* is the per-map offset under the height baseline (see above); the outside maps the set meets sit at a median **%.1f**. *World drop* lowers a map to that level. *Terrain drop* is the edit to the stored heights (no runtime offsets) that makes the seams meet, outside maps unchanged; the whole set together would move by %.1f (median boundary seam).\n\n| map | baseline z | world drop | terrain drop |\n|---|---|---|---|\n", e.ID, len(h.Maps), h.RingZ, h.Uniform)
 		for _, n := range h.Maps {
 			fmt.Fprintf(&b, "| %s | %.1f | %.1f | %.1f |\n", n, h.SolvedZ[n], h.WorldDrop[n], h.PerMap[n])
 		}

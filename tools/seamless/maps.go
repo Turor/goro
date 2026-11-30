@@ -99,6 +99,10 @@ type MapInfo struct {
 	Walk     []byte    `json:"-"` // 1 = walkable
 	Height   []float32 `json:"-"` // mean of the 4 corner heights (up is positive)
 	Models   int       `json:"rsw_models"`
+	Water    []byte    `json:"-"` // 1 = GAT water cell
+	// Flattened holds the stored height of every cell FlattenEdges moved
+	// (index -> original), so raw views can restore them.
+	Flattened map[int]float32 `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {
@@ -218,8 +222,12 @@ func loadCells(a *Archive, mi *MapInfo) error {
 	mi.W, mi.H = gat.Width, gat.Height
 	mi.Walk = make([]byte, mi.W*mi.H)
 	mi.Height = make([]float32, mi.W*mi.H)
+	mi.Water = make([]byte, mi.W*mi.H)
 	mi.BBox = Rect{mi.W, mi.H, -1, -1}
 	for i, c := range gat.Cells {
+		if c.Type&res.GATTypeWater != 0 {
+			mi.Water[i] = 1
+		}
 		mi.Height[i] = (c.Heights[0] + c.Heights[1] + c.Heights[2] + c.Heights[3]) / 4
 		if c.Type&res.GATTypeWalkable != 0 {
 			mi.Walk[i] = 1

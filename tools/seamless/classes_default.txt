@@ -9,6 +9,9 @@ manuk       town      # Sapha town (New World)
 mid_camp    town      # Midgard expedition camp (New World)
 niflheim    town
 moscovia    town
+# Glast Heim: the ruined city is an outdoor monster map entered over the
+# gef_fild06 east edge; ^glast in the dungeon rule kept it out of the world.
+glast_01    field     # Glast Heim (ruined city, beside gef_fild06)
 # Dimensional rift: the Dimensional Gap is a portal hub (transport devices
 # to moc_fild22b, bif_fild01, dic_fild02, mid_camp); it stays a portal.
 dali        interior
@@ -16,3 +19,19 @@ dali02      interior
 # moc_fild22b is the rift-state copy of moc_fild22 (same ground, after the
 # event); it overlaps moc_fild22 and is reached only by transport device.
 moc_fild22b variant
+# moc_fild21 is the other quest state of the same rift field (same exit to
+# moc_fild20 349,179, same ground); it layers on moc_fild22's slot.
+moc_fild21  variant
+# War of Emperium castle-area fields: outdoor maps (castle entrances on
+# them) entered over a field/town edge, but "_gld" matched no class rule.
+# The castles themselves (payg_cas01.., prtg_cas01.., ...) stay interiors.
+prt_gld     field     # Prontera guild field (Valkyrie Realm), south of prt_fild01
+pay_gld     field     # Payon guild field (Greenwood Lake), between payon and moc_fild02
+alde_gld    field     # Al De Baran guild field (Luina), beside aldebaran
+gef_fild13  field     # Geffen guild field (Britoniah)
+sch_gld     field     # Schwaltzvalt WoE 2 field (Nithafjoll), beside yuno
+aru_gld     field     # Arunafeltz WoE 2 field (Valfreyja), beside ve_fild02
+# te_* are the WoE:TE copies of the same ground; they would sit on top of
+# the originals, so they stay portal-only.
+te_prt_gld  variant
+te_alde_gld variant

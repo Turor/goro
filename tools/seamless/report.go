@@ -39,6 +39,8 @@ type Summary struct {
 	LocalCornerLoops  int            `json:"local_frame_corner_loops"`
 	LocalOverlaps     int            `json:"local_frame_neighbour_overlaps"`
 	LocalMapsAffected int            `json:"local_frame_maps_affected"`
+	BorderLinked      []BorderLink   `json:"border_linked_non_overworld"`
+	Edges             *EdgeFlatten   `json:"edge_flatten,omitempty"`
 }
 
 func (w *World) Summarize() Summary {
@@ -116,6 +118,8 @@ func (w *World) Summarize() Summary {
 		}
 	}
 	s.LocalMapsAffected = len(aff)
+	s.BorderLinked = w.borderLinked()
+	s.Edges = w.Edges
 	return s
 }
 
@@ -216,7 +220,18 @@ func (w *World) markdown(s Summary) string {
 	fmt.Fprintf(&b, "- Loop-closing edges: %d (%d with closure error > 3 cells)\n", s.LoopEdges, s.LoopEdgesBad)
 	fmt.Fprintf(&b, "- Shared sides: %d, overlaps with non-neighbours: %d\n", s.SharedSides, s.NonNbrOverlaps)
 	fmt.Fprintf(&b, "- Local frames (neighbours placed by pair offset, as a player sees them): %d corner loops > 3 cells, %d neighbour overlaps, on %d maps\n", s.LocalCornerLoops, s.LocalOverlaps, s.LocalMapsAffected)
-	fmt.Fprintf(&b, "- Portals that stay portals: %d (%s)\n\n", s.KeepPortals, classLine(s.KeepByReason))
+	fmt.Fprintf(&b, "- Portals that stay portals: %d (%s)\n", s.KeepPortals, classLine(s.KeepByReason))
+	if e := s.Edges; e != nil && e.Band > 0 {
+		fmt.Fprintf(&b, "- Edge artifacts: border walls within %d cells that jump more than %.0f against the inner height were flattened: %d cells (%d walkable) on %d maps\n", e.Band, e.Thresh, e.Cells, e.Walk, e.Maps)
+	}
+	fmt.Fprintf(&b, "\n")
+	if len(s.BorderLinked) > 0 {
+		fmt.Fprintf(&b, "## Non-overworld maps with border portals to the overworld\n\nDungeon/other maps joined to a town or field by edge portals both ways: candidates for a missing town/field class (add them to classes_default.txt or -classes).\n\n| Map | Class | Overworld partner | Border warps |\n|---|---|---|---|\n")
+		for _, l := range s.BorderLinked {
+			fmt.Fprintf(&b, "| %s | %s | %s | %d |\n", l.Map, l.Class, l.Partner, l.Warps)
+		}
+		fmt.Fprintf(&b, "\n")
+	}
 	fmt.Fprintf(&b, "## Maps ranked by editing needed\n\n| # | Map | Score | Why |\n|---|---|---|---|\n")
 	for i, sc := range w.Scores {
 		if i >= 60 {
