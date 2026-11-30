@@ -276,8 +276,8 @@ fn night_grade(c: vec3<f32>) -> vec3<f32> {
 	var graded = mix(mix(c, moon, 0.2), c, warm);
 	// Silver haze: a faint cool glow over everything but lamp light, and a
 	// blue lift in the shadows so blacks never crush.
-	graded = graded + vec3<f32>(0.020, 0.025, 0.040) * (1.0 - warm);
-	graded = graded + vec3<f32>(0.015, 0.020, 0.045) * (1.0 - clamp(luma / 0.3, 0.0, 1.0));
+	graded = graded + vec3<f32>(0.008, 0.010, 0.020) * (1.0 - warm);
+	graded = graded + vec3<f32>(0.008, 0.012, 0.030) * (1.0 - clamp(luma / 0.3, 0.0, 1.0));
 	return graded;
 }
 
