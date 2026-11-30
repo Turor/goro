@@ -40,7 +40,7 @@ func mountedFrameHeight(root widget.Widget) float32 {
 func TestCharacterWindowAPResizesAfterOpen(t *testing.T) {
 	ctx := Context{Session: &session.Session{Vitals: session.Vitals{HP: 10, MaxHP: 20, SP: 3, MaxSP: 8}}, ScreenW: 800, ScreenH: 600}
 	window := &CharacterWindow{}
-	window.Update(ctx)
+	window.Update(ctx, nil)
 	if window.baseHeight() != characterWindowHeight {
 		t.Fatalf("height without AP = %d, want %d", window.baseHeight(), characterWindowHeight)
 	}
@@ -48,7 +48,7 @@ func TestCharacterWindowAPResizesAfterOpen(t *testing.T) {
 		t.Fatal("AP row shown when max AP is zero")
 	}
 	ctx.Session.Vitals.AP, ctx.Session.Vitals.MaxAP = 40, 200
-	window.Update(ctx)
+	window.Update(ctx, nil)
 	want := characterWindowHeight + int(rotheme.ProgressBarHeight+characterVitalsGap)
 	if window.baseHeight() != want {
 		t.Fatalf("height after AP = %d, want %d", window.baseHeight(), want)
@@ -60,7 +60,7 @@ func TestCharacterWindowAPResizesAfterOpen(t *testing.T) {
 		t.Fatal("mounted window did not show AP")
 	}
 	ctx.Session.Vitals.AP, ctx.Session.Vitals.MaxAP = 0, 0
-	window.Update(ctx)
+	window.Update(ctx, nil)
 	if window.baseHeight() != characterWindowHeight || mountedFrameHeight(window.content) != float32(characterWindowHeight) {
 		t.Fatalf("mounted height after clear = base %d frame %.1f", window.baseHeight(), mountedFrameHeight(window.content))
 	}
@@ -70,9 +70,9 @@ func TestCharacterWindowCompactAPUsesItsOwnLine(t *testing.T) {
 	ctx := Context{Session: &session.Session{Vitals: session.Vitals{HP: 10, MaxHP: 20, SP: 3, MaxSP: 8}}, ScreenW: 800, ScreenH: 600}
 	window := &CharacterWindow{}
 	window.SetCompact(true)
-	window.Update(ctx)
+	window.Update(ctx, nil)
 	ctx.Session.Vitals.AP, ctx.Session.Vitals.MaxAP = 4, 12
-	window.Update(ctx)
+	window.Update(ctx, nil)
 	want := characterWindowCompactHeight + int(rotheme.ProgressBarHeight+characterVitalsGap)
 	if window.baseHeight() != want || mountedFrameHeight(window.content) != float32(want) {
 		t.Fatalf("compact mounted height = base %d frame %.1f, want %d", window.baseHeight(), mountedFrameHeight(window.content), want)

@@ -12,7 +12,7 @@ import (
 func TestCharacterWindowShowsFourthClassAP(t *testing.T) {
 	ctx := Context{Session: &session.Session{Vitals: session.Vitals{HP: 10, MaxHP: 20, SP: 3, MaxSP: 8, AP: 40, MaxAP: 200}}}
 	window := &CharacterWindow{}
-	window.Update(ctx)
+	window.Update(ctx, nil)
 	if window.height != characterWindowHeight+int(rotheme.ProgressBarHeight+characterVitalsGap) {
 		t.Fatalf("height = %d, want base plus an AP row", window.height)
 	}

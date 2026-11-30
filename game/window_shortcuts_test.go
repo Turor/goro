@@ -136,7 +136,7 @@ func TestWindowShortcutsWithoutCartOrCompanion(t *testing.T) {
 func TestBasicInfoShortcut(t *testing.T) {
 	ctx := chatShortcutTestContext(t)
 	m := &WorldMode{}
-	m.ui.characterWindow.Update(ctx)
+	m.ui.characterWindow.Update(ctx, nil)
 	before := m.ui.characterWindow.Widget()
 	ctx.Input.SetKeyCode(gpucontext.KeyLeftAlt, true)
 	ctx.Input.SetKeyCode(gpucontext.KeyV, true)

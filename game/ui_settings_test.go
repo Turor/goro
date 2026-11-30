@@ -216,7 +216,7 @@ func TestUISettingsRestoreBasicInfoAndMinimapPositions(t *testing.T) {
 	ctx.Config.UI.MinimapPosition = config.WindowPosition{X: 400, Y: 50, Set: true}
 	m := NewWorldMode()
 	m.restoreUISettings(ctx)
-	m.ui.characterWindow.Update(ctx)
+	m.ui.characterWindow.Update(ctx, nil)
 	m.ui.basicMenu.FollowCharacterWindow(ctx, &m.ui.characterWindow)
 	m.ui.minimap.Update(ctx)
 	if m.ui.characterWindow.SavedPosition() != ctx.Config.UI.BasicInfoPosition || m.ui.minimap.SavedPosition() != ctx.Config.UI.MinimapPosition {

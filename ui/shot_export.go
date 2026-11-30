@@ -1,0 +1,30 @@
+//go:build shots
+
+package ui
+
+import "github.com/gogpu/ui/widget"
+
+// Shot helpers used by the offscreen window-shot harness in package game.
+// They are excluded from the normal build.
+
+func GearWindowOuterSize() (int, int) { return gearWindowSize() }
+
+func CharacterWindowWidth() int { return characterWindowWidth }
+
+func BasicMenuFollowGapSize() int { return basicMenuFollowGap }
+
+func BasicMenuOuterSize(collapsed bool) (int, int) { return basicMenuSize(collapsed) }
+
+func GearStatTabTrait() int { return gearStatTabTrait }
+
+func (w *EquipmentWindow) ShotWidget(ctx Context) widget.Widget {
+	return w.widgetTree(ctx, w.itemInfo, w.cart)
+}
+
+func (w *EquipmentWindow) ShowGearStatTab(tab int) { w.showStatTab(tab) }
+
+func (w *CharacterWindow) ShotWidget(ctx Context) widget.Widget { return w.widgetTree(ctx) }
+
+func (w *CharacterWindow) ShotHeight() int { return w.windowHeight() }
+
+func (m *BasicMenu) ShotWidget() widget.Widget { return m.widgetTree() }

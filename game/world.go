@@ -446,7 +446,7 @@ func (m *WorldMode) rebindPersistentUI(ctx client.Context) {
 	m.ui.social.GuildWindow.EmblemImage = m.social().SessionGuildEmblemImage
 	m.ui.social.GuildWindow.MemberPortrait = m.social().GuildMemberPortrait
 	m.social().SetGuildEmblemOptions(ctx)
-	m.ui.characterWindow.Rebind(ctx)
+	m.ui.characterWindow.Rebind(ctx, m)
 	m.ui.basicMenu.Rebind(ctx, m.basicMenuCallbacks(ctx))
 	m.ui.inventoryBag.Rebind(ctx, &m.ui.itemWindows)
 	m.ui.equipmentWindow.Rebind(ctx, &m.ui.itemWindows, &m.ui.cartWindow, m)
@@ -932,7 +932,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		m.handleEscapeMenuAction(ctx)
 		return nil, nil
 	}
-	characterWindowConsumed := m.ui.characterWindow.Update(ctx)
+	characterWindowConsumed := m.ui.characterWindow.Update(ctx, m)
 	m.ui.basicMenu.FollowCharacterWindow(ctx, &m.ui.characterWindow)
 	if characterWindowConsumed {
 		return nil, nil

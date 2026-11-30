@@ -99,7 +99,7 @@ func TestBasicMenuRowsUsePointerCursor(t *testing.T) {
 	}
 	var character CharacterWindow
 	var menu BasicMenu
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	menu.Update(ctx, BasicMenuCallbacks{})
 	manager.AddOverlay(positionedWidget(newInertOverlay(), 600, 16, 188, 206))
 
@@ -136,7 +136,7 @@ func TestBasicMenuFollowsCharacterWindow(t *testing.T) {
 	}
 	var character CharacterWindow
 	var menu BasicMenu
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	menu.FollowCharacterWindow(ctx, &character)
 	menu.Update(ctx, BasicMenuCallbacks{})
 
@@ -168,11 +168,11 @@ func testCharacterDragKeepsAttachedBasicMenuOnScreen(t *testing.T, collapsed, co
 		UIApp:     app,
 		UIManager: manager,
 		ScreenW:   800,
-		ScreenH:   300,
+		ScreenH:   600,
 	}
 	var character CharacterWindow
 	var menu BasicMenu
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	menu.FollowCharacterWindow(ctx, &character)
 	menu.Update(ctx, BasicMenuCallbacks{})
 
@@ -185,7 +185,7 @@ func testCharacterDragKeepsAttachedBasicMenuOnScreen(t *testing.T, collapsed, co
 	menu.FollowCharacterWindow(ctx, &character)
 	inputState.SetMousePosition(character.x+10, character.y+5)
 	inputState.SetMouseButton(input.MouseButtonLeft, true)
-	if !character.Update(ctx) {
+	if !character.Update(ctx, nil) {
 		t.Fatal("character window drag start was not consumed")
 	}
 	menu.FollowCharacterWindow(ctx, &character)
@@ -207,7 +207,7 @@ func testCharacterDragKeepsAttachedBasicMenuOnScreen(t *testing.T, collapsed, co
 	}
 	inputState.EndFrame()
 	inputState.SetMousePosition(700, 1000)
-	if !character.Update(ctx) {
+	if !character.Update(ctx, nil) {
 		t.Fatal("character window drag move was not consumed")
 	}
 	menu.FollowCharacterWindow(ctx, &character)
@@ -245,7 +245,7 @@ func testCharacterDragKeepsAttachedBasicMenuOnScreen(t *testing.T, collapsed, co
 
 	inputState.EndFrame()
 	inputState.SetMouseButton(input.MouseButtonLeft, false)
-	if !character.Update(ctx) {
+	if !character.Update(ctx, nil) {
 		t.Fatal("character window drag release was not consumed")
 	}
 	menu.FollowCharacterWindow(ctx, &character)
@@ -345,7 +345,7 @@ func TestBasicMenuCollapseToggleAndClickBounds(t *testing.T) {
 	var menu BasicMenu
 	statusCalls := 0
 	callbacks := BasicMenuCallbacks{OnStatus: func() { statusCalls++ }}
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	menu.FollowCharacterWindow(ctx, &character)
 	menu.Update(ctx, callbacks)
 	draw := func() {
@@ -410,10 +410,10 @@ func TestBasicMenuCollapseToggleAndClickBounds(t *testing.T) {
 
 func TestBasicMenuExpandingKeepsGroupOnScreen(t *testing.T) {
 	ctx := client.Context{Input: input.NewState(), UIManager: NewManager(),
-		Session: &session.Session{}, ScreenW: 800, ScreenH: 300}
+		Session: &session.Session{}, ScreenW: 800, ScreenH: 600}
 	var character CharacterWindow
 	var menu BasicMenu
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	menu.FollowCharacterWindow(ctx, &character)
 	menu.Update(ctx, BasicMenuCallbacks{})
 	menu.toggleCollapsed()

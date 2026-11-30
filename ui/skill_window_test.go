@@ -1998,6 +1998,10 @@ func (r *skillWindowTestRenderer) EquipmentPreviewImageForCharacter(Context, ses
 	return nil
 }
 
+func (r *skillWindowTestRenderer) CharacterPortraitImage(Context, int, int) image.Image {
+	return nil
+}
+
 func (r *skillWindowTestRenderer) UseShortcutSkill(_ Context, skill session.Skill) error {
 	r.used = skill
 	return nil

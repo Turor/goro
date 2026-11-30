@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"math"
+	"image"
 	"strings"
 	"testing"
 
@@ -20,7 +20,7 @@ func TestCharacterRestoreCompactBeforeOpening(t *testing.T) {
 	ctx := Context{Session: session.New(), ScreenW: 800, ScreenH: 600}
 	w := &CharacterWindow{}
 	w.SetCompact(true)
-	w.Update(ctx)
+	w.Update(ctx, nil)
 	if !w.Compact() || w.height != characterWindowCompactHeight {
 		t.Fatalf("restored height = %d", w.height)
 	}
@@ -68,46 +68,21 @@ func TestCharacterEXPPanelWrapsBothRowsInRoundedGreyContainer(t *testing.T) {
 	if second.Min.X != characterEXPPanelPaddingX || second.Min.Y != first.Max.Y+characterEXPPanelGap || second.Width() != wantRowWidth {
 		t.Fatalf("Job EXP row bounds = %v, want below Base EXP with %.1f gap", second, characterEXPPanelGap)
 	}
-	assertCharacterEXPRow := func(row widget.Widget, wantLabel string) {
+	assertCharacterEXPBar := func(row widget.Widget, wantLabel string) {
 		t.Helper()
-		children := row.Children()
-		if len(children) != 2 {
-			t.Fatalf("%s row children = %d, want label and bar", wantLabel, len(children))
-		}
-		labelChildren := children[0].Children()
-		if len(labelChildren) != 1 {
-			t.Fatalf("%s label children = %d, want text", wantLabel, len(labelChildren))
-		}
-		text, ok := labelChildren[0].(interface{ Content() string })
+		bar, ok := row.(*characterBarWidget)
 		if !ok {
-			t.Fatalf("EXP row label = %T, want text", labelChildren[0])
+			t.Fatalf("%s row = %T, want character bar", wantLabel, row)
 		}
-		if text.Content() != wantLabel {
-			t.Fatalf("EXP row label = %q, want %q", text.Content(), wantLabel)
+		if bar.Content() != wantLabel {
+			t.Fatalf("EXP bar label = %q, want %q", bar.Content(), wantLabel)
 		}
-		labelBounds := children[0].(interface{ Bounds() geometry.Rect }).Bounds()
-		barSlotBounds := children[1].(interface{ Bounds() geometry.Rect }).Bounds()
-		if barSlotBounds.Min.X != labelBounds.Max.X+characterEXPLabelBarGap {
-			t.Fatalf("%s bar x = %.1f, want %.1f after label", wantLabel, barSlotBounds.Min.X, labelBounds.Max.X+characterEXPLabelBarGap)
-		}
-		barChildren := children[1].Children()
-		if len(barChildren) != 1 {
-			t.Fatalf("%s bar slot children = %d, want bar", wantLabel, len(barChildren))
-		}
-		bar, ok := barChildren[0].(*characterBarWidget)
-		if !ok {
-			t.Fatalf("%s bar = %T, want character bar", wantLabel, barChildren[0])
-		}
-		uitest.AssertColorEqual(t, bar.background, widget.ColorWhite)
-		barBounds := bar.Bounds()
-		labelCenterY := labelBounds.Center().Y
-		barCenterY := barSlotBounds.Min.Y + barBounds.Center().Y
-		if math.Abs(float64(labelCenterY-barCenterY)) > 0.001 {
-			t.Fatalf("%s vertical centers differ: label=%.3f bar=%.3f", wantLabel, labelCenterY, barCenterY)
+		if bar.height != characterEXPBarHeight {
+			t.Fatalf("%s bar height = %.1f, want %.1f", wantLabel, bar.height, characterEXPBarHeight)
 		}
 	}
-	assertCharacterEXPRow(rows[0], "Base Lv. 42")
-	assertCharacterEXPRow(rows[1], "Job Lv. 27")
+	assertCharacterEXPBar(rows[0], "Base Lv. 42 · 25.0%")
+	assertCharacterEXPBar(rows[1], "Job Lv. 27 · 50.0%")
 	panelBounds := panel.(interface{ Bounds() geometry.Rect }).Bounds()
 	if second.Max.Y+characterEXPPanelPaddingY != panelBounds.Max.Y {
 		t.Fatalf("EXP panel bottom = %.1f, want %.1f after bottom inset", panelBounds.Max.Y, second.Max.Y+characterEXPPanelPaddingY)
@@ -130,7 +105,7 @@ func TestCharacterWindowDoesNotDuplicateLevelOrEXPLabels(t *testing.T) {
 	}
 	walk(root)
 	joined := strings.Join(labels, "\n")
-	for _, label := range []string{"Base Lv. 42", "Job Lv. 27"} {
+	for _, label := range []string{"Base Lv. 42 · --", "Job Lv. 27 · --"} {
 		if strings.Count(joined, label) != 1 {
 			t.Fatalf("character window label %q appears %d times, want once", label, strings.Count(joined, label))
 		}
@@ -153,7 +128,7 @@ func TestCharacterWindowCompactToggleAndLiveValues(t *testing.T) {
 		}}
 	var character CharacterWindow
 	var menu BasicMenu
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	menu.FollowCharacterWindow(ctx, &character)
 	menu.Update(ctx, BasicMenuCallbacks{})
 	menu.toggleCollapsed()
@@ -165,7 +140,7 @@ func TestCharacterWindowCompactToggleAndLiveValues(t *testing.T) {
 	ctx.Input.SetMousePosition(x, y)
 	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
 	app.Window().HandleEvent(uitest.Click(float32(x), float32(y)))
-	if !character.Update(ctx) || character.dragging {
+	if !character.Update(ctx, nil) || character.dragging {
 		t.Fatal("header toggle click leaked to the map or started a drag")
 	}
 	ctx.Input.EndFrame()
@@ -189,13 +164,13 @@ func TestCharacterWindowCompactToggleAndLiveValues(t *testing.T) {
 		t.Fatal("Enter toggled the character window again")
 	}
 	content, published := character.content, character.published
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	if character.content != content || character.published != published {
 		t.Fatal("idle compact window rebuilt its widgets")
 	}
 	ctx.Session.Vitals.HP = 65
 	ctx.Session.Progress.BaseExp = 500
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	assertCharacterWindowCompactText(t, character.content, "Malki", "Lv. 42 / Acolyte / Lv. 27 / Exp. 50.0%", "HP 65 / 100", "SP 30 / 50")
 	app.Frame()
 	app.Window().DrawTo(&uitest.MockCanvas{})
@@ -212,11 +187,10 @@ func assertCharacterWindowCompactText(t *testing.T, root widget.Widget, want ...
 	var texts []string
 	var walk func(widget.Widget)
 	walk = func(current widget.Widget) {
-		if _, ok := current.(*characterBarWidget); ok {
-			t.Error("compact view still contains a bar")
-		}
 		if text, ok := current.(interface{ Content() string }); ok {
-			texts = append(texts, text.Content())
+			if label := text.Content(); label != "" {
+				texts = append(texts, label)
+			}
 		}
 		for _, child := range current.Children() {
 			walk(child)
@@ -230,10 +204,10 @@ func assertCharacterWindowCompactText(t *testing.T, root widget.Widget, want ...
 
 func TestCharacterWindowExpandingKeepsAttachedMenuOnScreen(t *testing.T) {
 	for _, collapsed := range []bool{false, true} {
-		ctx := Context{Input: input.NewState(), UIManager: NewManager(), Session: &session.Session{}, ScreenW: 800, ScreenH: 300}
+		ctx := Context{Input: input.NewState(), UIManager: NewManager(), Session: &session.Session{}, ScreenW: 800, ScreenH: 600}
 		var character CharacterWindow
 		var menu BasicMenu
-		character.Update(ctx)
+		character.Update(ctx, nil)
 		menu.FollowCharacterWindow(ctx, &character)
 		menu.Update(ctx, BasicMenuCallbacks{})
 		if collapsed {
@@ -259,10 +233,10 @@ func TestCharacterWindowRebindKeepsCompactStateAndOwnsToggle(t *testing.T) {
 	manager.SetUIApp(bridge)
 	ctx := Context{Input: input.NewState(), UIApp: bridge, UIManager: manager, Session: &session.Session{}, ScreenW: 800, ScreenH: 600}
 	var original CharacterWindow
-	original.Update(ctx)
+	original.Update(ctx, nil)
 	original.ToggleCompact()
 	carried := original
-	carried.Rebind(ctx)
+	carried.Rebind(ctx, nil)
 	app.Frame()
 	app.Window().DrawTo(&uitest.MockCanvas{})
 	if !carried.compact || carried.height != characterWindowCompactHeight {
@@ -291,7 +265,7 @@ func TestCharacterWindowToggleSurvivesUpdatesWhilePressed(t *testing.T) {
 					Progress: session.Progress{BaseLevel: 42, JobLevel: 27, BaseExp: 257, NextBaseExp: 1000},
 				}}
 			var character CharacterWindow
-			character.Update(ctx)
+			character.Update(ctx, nil)
 			if mode == "compact" {
 				character.ToggleCompact()
 			}
@@ -300,16 +274,13 @@ func TestCharacterWindowToggleSurvivesUpdatesWhilePressed(t *testing.T) {
 			root, published := character.content, character.published
 			header := root.Children()[0]
 			wasCompact := character.compact
-			wantHP := "65 / 100"
-			if wasCompact {
-				wantHP = "HP " + wantHP
-			}
+			wantHP := "HP 65 / 100"
 			x := character.x + character.width - windowTitleButtonPadR - windowTitleButtonSize/2
 			y := character.y + ROWindowTitleHeight/2
 			ctx.Input.SetMousePosition(x, y)
 			ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
 			app.Window().HandleEvent(uitest.Click(float32(x), float32(y)))
-			character.Update(ctx)
+			character.Update(ctx, nil)
 			ctx.Input.EndFrame()
 			for _, update := range []func(){
 				func() { ctx.Session.Vitals.HP = 65 },
@@ -323,7 +294,7 @@ func TestCharacterWindowToggleSurvivesUpdatesWhilePressed(t *testing.T) {
 			} {
 				oldBody := character.body.child
 				update()
-				character.Update(ctx)
+				character.Update(ctx, nil)
 				if character.content != root || character.published != published || character.content.Children()[0] != header {
 					t.Fatal("live update replaced the frame or header")
 				}
@@ -380,5 +351,55 @@ func TestFormatEXPPercent(t *testing.T) {
 func TestDisplayWeightUsesROVisibleUnits(t *testing.T) {
 	if got := displayWeight(240); got != 24 {
 		t.Fatalf("display weight = %d, want 24", got)
+	}
+}
+
+func TestWeightPressureColorBands(t *testing.T) {
+	normal := weightPressureColor(49, 100)
+	caution := weightPressureColor(50, 100)
+	over := weightPressureColor(90, 100)
+	if normal == caution || caution == over || normal == over {
+		t.Fatalf("weight bands are not distinct: normal=%v caution=%v overweight=%v", normal, caution, over)
+	}
+	uitest.AssertColorEqual(t, caution, Color(characterWeightCautionColor))
+	uitest.AssertColorEqual(t, over, Color(characterWeightOverweightColor))
+}
+
+func TestCharacterEXPLabelFormat(t *testing.T) {
+	if got := characterEXPLabel("Base", 48, 6320, 10000); got != "Base Lv. 48 · 63.2%" {
+		t.Fatalf("exp label = %q", got)
+	}
+	if got := characterEXPLabel("Job", 27, 2100, 8000); got != "Job Lv. 27 · 26.2%" {
+		t.Fatalf("job exp label = %q", got)
+	}
+}
+
+type countingPortrait struct {
+	skillWindowTestRenderer
+	calls int
+}
+
+func (c *countingPortrait) CharacterPortraitImage(Context, int, int) image.Image {
+	c.calls++
+	return image.NewRGBA(image.Rect(0, 0, 8, 8))
+}
+
+func TestCharacterOpenDefersPortrait(t *testing.T) {
+	window := &CharacterWindow{}
+	assets := &countingPortrait{}
+	ctx := Context{Session: &session.Session{Selected: session.Character{ID: 1, Name: "Kgap02"}}, ScreenW: 1280, ScreenH: 720}
+	window.Update(ctx, assets)
+	if assets.calls != 0 {
+		t.Fatalf("open frame loaded the portrait %d times", assets.calls)
+	}
+	if window.portrait != nil {
+		t.Fatal("open frame already installed a portrait")
+	}
+	window.Update(ctx, assets)
+	if assets.calls != 1 {
+		t.Fatalf("next frame portrait calls = %d, want 1", assets.calls)
+	}
+	if window.portrait == nil {
+		t.Fatal("second frame left the portrait empty")
 	}
 }

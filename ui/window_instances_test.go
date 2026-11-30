@@ -253,7 +253,7 @@ func TestHUDDoesNotPreventOpeningEscapeMenu(t *testing.T) {
 	var character CharacterWindow
 	var basic BasicMenu
 	var console ChatConsole
-	character.Update(ctx)
+	character.Update(ctx, nil)
 	basic.Update(ctx, BasicMenuCallbacks{})
 	console.Publish(ctx)
 	ctx.Input.SetKey(input.KeyEscape, true)
