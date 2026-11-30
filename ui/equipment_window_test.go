@@ -274,7 +274,7 @@ func TestGearCostumeAndShadowSlotsFitTheirColumns(t *testing.T) {
 
 func TestGearWindowHeightFitsPaperdollAndCompositeBand(t *testing.T) {
 	_, height := gearWindowSize()
-	contentH := equipmentPaperdollColumnHeight(true) + equipmentWindowPad + gearCompositeBandHeight()
+	contentH := equipmentLeftColumnHeight() + equipmentWindowPad + gearCompositeBandHeight()
 	want := ROWindowTitleHeight + contentH + ROWindowFooterHeight
 	if height != want {
 		t.Fatalf("gear height = %d, want tight content height %d", height, want)
@@ -317,6 +317,62 @@ func TestGearWindowSectionGapsFollowTheBand(t *testing.T) {
 	}
 	if crtBottom > compositeTop+1 {
 		t.Fatalf("4th-tab CRT row bottom %.1f is clipped by the Composite band at %.1f", crtBottom, compositeTop)
+	}
+
+	window.showLeftTab(gearLeftTabCostume)
+	costumeTree := layoutGearTree(t, ctx, window)
+	var costumeH, costumeCompositeTop float32
+	var foundCostume, foundShadow, foundSets bool
+	if b, ok := widgetBounds(costumeTree); ok {
+		costumeH = b.Height()
+	}
+	walkAbs(costumeTree, geometry.Point{}, func(current widget.Widget, abs geometry.Rect) {
+		if text, ok := current.(interface{ Content() string }); ok && text.Content() == "Composite" {
+			costumeCompositeTop = abs.Min.Y
+		}
+		if slot, ok := current.(*equipmentSlotWidget); ok {
+			switch slot.cfg.slot.location {
+			case db.EquipCostumeHeadTop, db.EquipCostumeHeadMid, db.EquipCostumeHeadBottom, db.EquipCostumeRobe:
+				foundCostume = true
+			case db.EquipShadowWeapon, db.EquipShadowArmor, db.EquipShadowShield, db.EquipShadowShoes, db.EquipShadowLeftAccessory, db.EquipShadowRightAccessory:
+				foundShadow = true
+			}
+		}
+		if math.Abs(float64(abs.Height()-float32(equipmentLoadoutH))) <= 1 && abs.Max.Y <= costumeCompositeTop+1 && abs.Min.Y > float32(ROWindowTitleHeight+equipmentWindowPad+gearLeftTabChromeHeight()) {
+			foundSets = true
+		}
+	})
+	if math.Abs(float64(costumeH-treeH)) > 1 {
+		t.Fatalf("costume tab resized the window: height %.1f, want %.1f", costumeH, treeH)
+	}
+	if math.Abs(float64(costumeCompositeTop-compositeTop)) > 1 {
+		t.Fatalf("costume tab moved Composite from %.1f to %.1f", compositeTop, costumeCompositeTop)
+	}
+	if !foundCostume {
+		t.Fatal("Costume tab is missing costume slots")
+	}
+	if foundShadow {
+		t.Fatal("shadow slots should stay on the Equip tab")
+	}
+	if foundSets {
+		t.Fatal("Sets should stay on the Equip tab")
+	}
+	w1, h1 := gearWindowSize()
+	window.showLeftTab(gearLeftTabEquip)
+	w2, h2 := gearWindowSize()
+	if w1 != w2 || h1 != h2 {
+		t.Fatalf("gearWindowSize changed with the left tab: %dx%d vs %dx%d", w1, h1, w2, h2)
+	}
+}
+
+func TestGearLeftTabDefaultsToEquip(t *testing.T) {
+	window := &EquipmentWindow{}
+	if window.LeftTab() != gearLeftTabEquip {
+		t.Fatalf("left tab = %d, want Equip (%d)", window.LeftTab(), gearLeftTabEquip)
+	}
+	window.SetLeftTab(99)
+	if window.LeftTab() != gearLeftTabEquip {
+		t.Fatalf("out-of-range left tab = %d, want Equip", window.LeftTab())
 	}
 }
 

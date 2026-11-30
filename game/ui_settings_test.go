@@ -18,7 +18,7 @@ func TestUISettingsRestoreAndRelog(t *testing.T) {
 	ctx := chatShortcutTestContext(t)
 	want := config.UISettings{
 		InventoryOpen: true, SkillsOpen: true, StatsOpen: true,
-		FriendsOpen: true, QuestsOpen: true,
+		FriendsOpen: true, QuestsOpen: true, EquipmentTab: 1,
 		BasicInfoCompact: true, BasicMenuCollapsed: true,
 		SkillTree: true, ShortcutRows: 3, MinimapHidden: true,
 		ShortcutPosition:         config.WindowPosition{X: 200, Y: 160, Set: true},

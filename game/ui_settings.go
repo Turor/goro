@@ -82,6 +82,7 @@ func (m *WorldMode) restoreUISettings(ctx client.Context) {
 		m.ui.characterWindow.SetCompact(s.BasicInfoCompact)
 		m.ui.basicMenu.SetCollapsed(s.BasicMenuCollapsed)
 		m.ui.companions.Companion.SetTab(gameui.ClampCompanionTab(s.CompanionTab))
+		m.ui.equipmentWindow.SetLeftTab(s.EquipmentTab)
 		m.ui.skillWindow.SetTreeMode(ctx, s.SkillTree)
 		m.ui.shortcutBar.SetVisibleRows(ctx, s.ShortcutRows)
 		for _, binding := range m.ui.windowPositions(&s) {
@@ -193,6 +194,7 @@ func (m *WorldMode) uiSettings() config.UISettings {
 		PetOpen:              u.pet.Info.IsOpen() || p.PetOpen,
 		CompanionOpen:        u.companions.Companion.IsOpen(),
 		CompanionTab:         int(u.companions.Companion.Tab()),
+		EquipmentTab:         u.equipmentWindow.LeftTab(),
 		HomunculusOpen:       u.companions.HomunculusInfo.IsOpen() || p.HomunculusOpen,
 		HomunculusSkillsOpen: u.companions.HomunculusSkill.IsOpen() || p.HomunculusSkillsOpen,
 		MercenaryOpen:        u.companions.MercenaryInfo.IsOpen() || p.MercenaryOpen,

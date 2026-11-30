@@ -25,6 +25,7 @@ type UISettings struct {
 	PetOpen                  bool
 	CompanionOpen            bool
 	CompanionTab             int
+	EquipmentTab             int
 	HomunculusOpen           bool
 	HomunculusSkillsOpen     bool
 	MercenaryOpen            bool
@@ -190,6 +191,14 @@ func (s *UISettings) apply(key, value string) error {
 		s.CompanionTab = tab
 		return nil
 	}
+	if key == "equipmenttab" {
+		tab, err := strconv.Atoi(value)
+		if err != nil || tab < 0 || tab > 1 {
+			return fmt.Errorf("equipment_tab must be between 0 and 1")
+		}
+		s.EquipmentTab = tab
+		return nil
+	}
 	for name, field := range s.boolFields() {
 		if normalizeKey(name) == key {
 			return setBool(value, field)
@@ -229,6 +238,7 @@ func (cfg Config) SaveUISettings(settings UISettings) (string, error) {
 	values := map[string]string{
 		"shortcut_rows":  strconv.Itoa(settings.ShortcutRows),
 		"companion_tab":  strconv.Itoa(settings.CompanionTab),
+		"equipment_tab":  strconv.Itoa(settings.EquipmentTab),
 		"camera_zoom":    strconv.FormatFloat(settings.CameraZoom, 'f', -1, 64),
 		"equip_loadouts": settings.EquipLoadoutsJSON,
 	}
