@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
+	"image"
+	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +18,17 @@ func TestDefaultClassesMorocc(t *testing.T) {
 	}
 	if got := classify("morocc", false, ov); got != "town" {
 		t.Fatalf("morocc classified %q", got)
+	}
+	for _, n := range []string{"prt_gld", "pay_gld", "alde_gld", "sch_gld", "aru_gld"} {
+		if got := classify(n, false, ov); got != "field" {
+			t.Fatalf("%s classified %q", n, got)
+		}
+	}
+	if got := classify("te_prt_gld", false, ov); got != "variant" {
+		t.Fatalf("te_prt_gld classified %q", got)
+	}
+	if got := classify("glast_01", false, ov); got != "field" {
+		t.Fatalf("glast_01 classified %q", got)
 	}
 	if got := classify("moc_fild22b", false, ov); got != "variant" {
 		t.Fatalf("moc_fild22b classified %q", got)
@@ -115,17 +131,52 @@ func TestSWMRoundTrip(t *testing.T) {
 	m := box("m", 5, 3)
 	m.Height[2*5+4] = 2.5
 	m.Walk[0] = 0
+	m.Flattened = map[int]float32{2*5 + 4: 7}
 	f := filepath.Join(t.TempDir(), "m.swm")
-	if err := writeSWM(f, m, 2); err != nil {
+	z := 1.5
+	tr := &Terrain{Water: &z, Models: [][7]float32{{1, 2, 3, 4, 5, 6, 90}}}
+	grid := image.NewNRGBA(image.Rect(0, 0, 5, 3))
+	if err := writeSWM(f, m, 2, tr, grid); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(f)
-	if string(b[:4]) != "SWM1" || b[4] != 3 || b[6] != 2 || len(b) != 10+3*2*3 {
-		t.Fatalf("header %v len %d", b[:10], len(b))
+	le := binary.LittleEndian
+	if string(b[:4]) != "SWM2" || b[4] != 3 || b[6] != 2 || b[10] != 1 {
+		t.Fatalf("header %v", b[:12])
 	}
-	// sample (2,1) -> cell (4,2): 2.5*4 = 10
-	if v := int16(uint16(b[10+2*5]) | uint16(b[11+2*5])<<8); v != 10 {
+	n := 3 * 2
+	// sample (2,1) -> cell (4,2): 2.5*4 = 10 flattened, 7*4 = 28 raw
+	if v := int16(le.Uint16(b[12+2*5:])); v != 10 {
 		t.Fatalf("height %d", v)
+	}
+	raw := 12 + 2*n + n
+	if v := int16(le.Uint16(b[raw+2*5:])); v != 28 {
+		t.Fatalf("raw height %d", v)
+	}
+	o := raw + 2*n
+	if w := math.Float32frombits(le.Uint32(b[o:])); w != 1.5 || le.Uint32(b[o+4:]) != 1 {
+		t.Fatalf("water %v models %d", w, le.Uint32(b[o+4:]))
+	}
+	o += 8 + 7*4
+	if le.Uint32(b[o:]) != 0 { // no albedo
+		t.Fatalf("jpg len %d", le.Uint32(b[o:]))
+	}
+	pl := int(le.Uint32(b[o+4:]))
+	if _, err := png.Decode(bytes.NewReader(b[o+8 : o+8+pl])); err != nil || o+8+pl != len(b) {
+		t.Fatalf("grid png: %v, end %d of %d", err, o+8+pl, len(b))
+	}
+}
+
+func TestGridOverlay(t *testing.T) {
+	maps := map[string]*MapInfo{"a": box("a", 100, 100), "b": box("b", 100, 100)}
+	w := BuildWorld(maps, pairWarps("a", "b", 0), 10, "a")
+	img, st := GridOverlay(w, nil, "a")
+	if img.Bounds().Dx() != 100 || st.Seam == 0 || st.Double != 0 {
+		t.Fatalf("grid %v stats %+v", img.Bounds(), st)
+	}
+	maps["a"].Flattened = map[int]float32{0: 9}
+	if _, st := GridOverlay(w, nil, "a"); st.Edge != 1 {
+		t.Fatalf("edge %+v", st)
 	}
 }
 
@@ -182,5 +233,113 @@ func TestNewMapSpacing(t *testing.T) {
 	}
 	if d := w2.Pos["f"].Sub(w2.Pos["s"]); d != (Pt{0, 130}) {
 		t.Fatalf("f at %v from s", d)
+	}
+}
+
+func TestHeightMatchRaise(t *testing.T) {
+	// t | a | b in a row; a and b are 10 below t; a must meet t, b ramps to a
+	maps := map[string]*MapInfo{"t": box("t", 100, 100), "a": box("a", 100, 100), "b": box("b", 100, 100)}
+	for _, n := range []string{"a", "b"} {
+		for i := range maps[n].Height {
+			maps[n].Height[i] = -10
+		}
+	}
+	ws := append(pairWarps("t", "a", 0), pairWarps("a", "b", 2)...)
+	w := BuildWorld(maps, ws, 10, "t")
+	for n := range w.Z { // no runtime offsets: compare stored terrain
+		w.Z[n] = 0
+	}
+	r := resolveHeightMatch(w, PlanEntry{ID: "M", Type: "height_offset", Maps: []string{"a", "b"}, Match: map[string]string{"a": "t"}})
+	if r.Status != "ok" {
+		t.Fatalf("%+v", r)
+	}
+	h := r.Height
+	if d := h.WorldDrop["a"]; d > -9.9 || d < -10.1 {
+		t.Fatalf("a raise %v", -d)
+	}
+	if d := h.WorldDrop["b"]; d > -9.9 || d < -10.1 {
+		t.Fatalf("b raise %v", -d)
+	}
+	for _, c := range h.Contacts {
+		if math.Abs(c.After) > 0.1 {
+			t.Fatalf("contact %+v", c)
+		}
+	}
+}
+
+func TestBaselineNormalizes(t *testing.T) {
+	maps := map[string]*MapInfo{"a": box("a", 100, 100), "b": box("b", 100, 100)}
+	for i := range maps["b"].Height {
+		maps["b"].Height[i] = 30
+	}
+	w := BuildWorld(maps, pairWarps("a", "b", 0), 10, "a")
+	z := baselineZ(w, "mean", nil)
+	if z["a"] != 0 || math.Abs(z["b"]+30) > 1e-6 {
+		t.Fatalf("baseline %v", z)
+	}
+	if s := seamStats(w, "raw", map[string]float64{}); s.N != 1 || math.Abs(s.Median-30) > 0.1 {
+		t.Fatalf("raw %+v", s)
+	}
+	if s := seamStats(w, "norm", z); s.Max > 0.1 {
+		t.Fatalf("norm %+v", s)
+	}
+}
+
+func TestFlattenEdges(t *testing.T) {
+	m := &MapInfo{Name: "f", Class: "field", W: 30, H: 30, HasGAT: true}
+	m.Walk = make([]byte, 900)
+	m.Height = make([]float32, 900)
+	for i := range m.Height {
+		m.Walk[i] = 1
+		m.Height[i] = 2
+	}
+	// a 20-high wall on the west border, 3 cells deep, plus a gentle
+	// 1-cell bump on the east border that must stay
+	for y := 0; y < 30; y++ {
+		for x := 0; x < 3; x++ {
+			m.Height[y*30+x] = 22
+		}
+		m.Height[y*30+29] = 3
+	}
+	r := flattenAll(map[string]*MapInfo{"f": m}, 8, 8)
+	if r.Cells != 90 || r.Maps != 1 || r.Walk != 90 {
+		t.Fatalf("flattened %+v, want 90 cells on 1 map", r)
+	}
+	if m.Height[5*30+1] != 2 || m.Height[5*30+29] != 3 || m.Flattened[5*30+1] != 22 {
+		t.Fatalf("heights %v %v orig %v", m.Height[5*30+1], m.Height[5*30+29], m.Flattened[5*30+1])
+	}
+	if flattenAll(map[string]*MapInfo{"f": m}, 0, 8).Cells != 0 {
+		t.Fatal("band 0 must be off")
+	}
+}
+
+func northWarps(a, b string, id int) []Warp {
+	// b north of a
+	return []Warp{{ID: id, Src: a, X: 50, Y: 98, Dst: b, DX: 50, DY: 5}, {ID: id + 1, Src: b, X: 50, Y: 1, Dst: a, DX: 50, DY: 94}}
+}
+
+func TestNewMapsConnectors(t *testing.T) {
+	maps := map[string]*MapInfo{"a": box("a", 100, 100), "b": box("b", 100, 100), "c": box("c", 100, 100), "d": box("d", 100, 100)}
+	ws := append(append(append(northWarps("a", "b", 0), northWarps("c", "d", 2)...), pairWarps("a", "c", 4)...), pairWarps("b", "d", 6)...)
+	before := BuildWorld(maps, ws, 10, "a")
+	e := PlanEntry{ID: "C", Type: "new_maps", Maps: []string{"n1", "n2"}, Connectors: []Connector{{Name: "n1", Near: "a", Far: "b", Side: "N"}, {Name: "n2", Near: "c", Far: "d", Side: "N"}},
+		Search: &OffsetSearch{DX: [2]int{0, 0}, DY: [2]int{0, 100}, Step: 10}, Align: &AlignSpec{A: "a", B: "b", Offset: Pt{0, 150}, Weight: 1}}
+	p := PlanFile{Entries: []PlanEntry{e}}
+	base := BuildWorldOpts(maps, ws, 10, "a", Options{Keep: p.keepPairs()})
+	r, nms, links, sides := resolveNewMaps(before, base, e)
+	if r.Status != "ok" || len(nms) != 2 || len(links) != 4 || len(sides) != 2 {
+		t.Fatalf("%s: %s (%d maps)", r.Status, r.Detail, len(nms))
+	}
+	// gap of at least 20 cells opens; the align pulls b to 150 above a
+	if r.Offset.Y < 20 || abs(r.NewMaps[0].Shift.Y-150) > 5 || nms[0].H != r.NewMaps[0].H {
+		t.Fatalf("shift %v far %v", *r.Offset, r.NewMaps[0].Shift)
+	}
+	// a connector pair still joined some other way is refused
+	e2 := e
+	e2.Connectors = e.Connectors[:1]
+	p2 := PlanFile{Entries: []PlanEntry{e2}}
+	base2 := BuildWorldOpts(maps, ws, 10, "a", Options{Keep: p2.keepPairs()})
+	if r2, _, _, _ := resolveNewMaps(before, base2, e2); r2.Status == "ok" {
+		t.Fatalf("one cut of a loop must not resolve: %s", r2.Detail)
 	}
 }

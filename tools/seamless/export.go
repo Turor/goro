@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,16 +16,24 @@ import (
 
 // Viewer data for the offline 3D pilot (tools/seamless/viewer). index.json
 // lists every placed map with its world offset and height offset, numbered
-// seam markers and the jump-list groups; maps/<name>.swm is a heightfield:
+// seam markers and the jump-list groups; maps/<name>.swm is one map, all
+// little-endian, fetched one by one so the web viewer can stream:
 //
-//	"SWM1" u16 w u16 h u16 step, then w*h int16 heights (cells*4, local,
-//	add the map z), then w*h bytes (1 = walkable).
+//	"SWM2" u16 w u16 h u16 step u16 flags (1 = raw heights follow)
+//	w*h int16 heights (cells*4, local, edge artifacts flattened; add the map z)
+//	w*h bytes (1 = walkable)
+//	[flags&1] w*h int16 raw heights (as stored, before edge flattening)
+//	f32 water plane height in cells (NaN = no water)
+//	u32 n, n*7 f32 model boxes: cx cy (cells) z (cells, up) w d h (cells) rotY (deg)
+//	u32 len, JPEG ground albedo (TexPx px per cell, row 0 = north)
+//	u32 len, PNG GAT grid overlay (1 px per cell, row 0 = north; see grid.go)
 //
 // Groups (placement components) are laid side by side along +x so they do
 // not overlap; world +y is north, heights are in cells.
 type viewerIndex struct {
 	Version int           `json:"version"`
 	Step    int           `json:"step"`
+	TexPx   int           `json:"tex_px"`
 	Maps    []viewerMap   `json:"maps"`
 	Seams   []viewerSeam  `json:"seams"`
 	Groups  []viewerGroup `json:"groups"`
@@ -34,6 +45,7 @@ type viewerIndex struct {
 type viewerPreset struct {
 	Name string             `json:"name"`
 	Raw  bool               `json:"raw"`
+	Set  map[string]float64 `json:"set,omitempty"` // replaces the map offset
 	Drop map[string]float64 `json:"drop,omitempty"`
 }
 
@@ -66,7 +78,25 @@ type viewerGroup struct {
 	Seams []int  `json:"seams"`
 }
 
-func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, step int) error {
+// ExportViewer writes the viewer data for w, whose Z is the height baseline
+// (mode); sets are other whole offset sets (seam solve, anchored) offered
+// as presets.
+func ExportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir string, step int, sets map[string]map[string]float64, mode string) (*ExportStats, error) {
+	st := &ExportStats{}
+	return st, exportViewer(a, w, res, focus, dir, step, sets, mode, st)
+}
+
+// ExportStats counts what the viewer export baked.
+type ExportStats struct {
+	Maps, Textured, Water, Models int
+	Grid                          GridStats
+	// RSW axis check, used [0] vs mirrored [1]: model centres on walkable
+	// cells and the mean |model base - ground height|
+	ModelOnWalk [2]int
+	ModelZFit   [2]float64 // mean |model base - ground| for the two signs
+}
+
+func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir string, step int, sets map[string]map[string]float64, mode string, st *ExportStats) error {
 	if step < 1 {
 		step = 1
 	}
@@ -90,15 +120,38 @@ func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, ste
 		cursor += r.X1 - r.X0 + 400
 	}
 	world := func(n string, p Pt) Pt { return p.Add(w.Pos[n]).Add(shift[w.Component[n]]) }
-	idx := viewerIndex{Version: 1, Step: step}
+	idx := viewerIndex{Version: 2, Step: step, TexPx: TexPx}
 	isNew := map[string]bool{}
-	idx.Presets = append(idx.Presets, viewerPreset{Name: "solved per-map offsets (runtime)"}, viewerPreset{Name: "raw terrain (no offsets)", Raw: true})
+	base := "normalized (" + mode + " walkable height = 0)"
+	if mode == "solved" {
+		base = "solved per-map offsets"
+	}
+	plan := planDeltas(res)
+	idx.Presets = append(idx.Presets, viewerPreset{Name: base}, viewerPreset{Name: base + " + plan deltas", Drop: plan},
+		viewerPreset{Name: "raw terrain (no offsets)", Raw: true})
+	for _, name := range sortedKeys(sets) {
+		v := map[string]float64{}
+		for k, z := range sets[name] {
+			v[k] = round2(z)
+		}
+		idx.Presets = append(idx.Presets, viewerPreset{Name: name, Set: v})
+	}
 	for _, e := range res {
 		if e.NewMap != nil {
 			isNew[e.NewMap.Name] = true
 		}
+		for _, n := range e.NewMaps {
+			isNew[n.Name] = true
+		}
 		if h := e.Height; h != nil && e.Status == "ok" {
 			label := setLabel(h.Maps)
+			if h.Match {
+				if strings.HasSuffix(label, " maps") {
+					label = h.Anchor + " group"
+				}
+				idx.Presets = append(idx.Presets, viewerPreset{Name: fmt.Sprintf("%s raised (%s %+.0f)", label, h.Anchor, -h.WorldDrop[h.Anchor]), Drop: h.WorldDrop})
+				continue
+			}
 			idx.Presets = append(idx.Presets,
 				viewerPreset{Name: fmt.Sprintf("%s lowered by %.0f (to the fields around it)", h.Anchor, h.WorldDrop[h.Anchor]), Drop: map[string]float64{h.Anchor: h.WorldDrop[h.Anchor]}},
 				viewerPreset{Name: fmt.Sprintf("%s flattened to its neighbours (per map)", label), Drop: h.WorldDrop},
@@ -106,6 +159,7 @@ func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, ste
 		}
 	}
 	names := sortedKeys(w.Pos)
+	tc := &texCache{a: a, imgs: map[string]image.Image{}}
 	for _, n := range names {
 		m := w.Maps[n]
 		o := world(n, Pt{})
@@ -115,7 +169,28 @@ func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, ste
 			cls = "new"
 		}
 		idx.Maps = append(idx.Maps, viewerMap{n, cls, w.Component[n], o.X, o.Y, round2(w.Z[n]), m.W, m.H, file})
-		if err := writeSWM(filepath.Join(dir, file), m, step); err != nil {
+		var t *Terrain
+		if a != nil {
+			t = BakeTerrain(a, tc, m)
+		}
+		grid, gs := GridOverlay(w, res, n)
+		st.Maps++
+		st.Grid.Double += gs.Double
+		st.Grid.Seam += gs.Seam
+		st.Grid.SeamWall += gs.SeamWall
+		st.Grid.Edge += gs.Edge
+		if t != nil {
+			st.Textured++
+			st.Models += len(t.Models)
+			if t.Water != nil {
+				st.Water++
+			}
+			st.ModelOnWalk[0] += t.OnWalk[0]
+			st.ModelOnWalk[1] += t.OnWalk[1]
+			st.ModelZFit[0] += t.ZFit[0]
+			st.ModelZFit[1] += t.ZFit[1]
+		}
+		if err := writeSWM(filepath.Join(dir, file), m, step, t, grid); err != nil {
 			return err
 		}
 	}
@@ -177,6 +252,10 @@ func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, ste
 		}
 		idx.Groups = append(idx.Groups, g)
 	}
+	if st.Models > 0 {
+		st.ModelZFit[0] /= float64(st.Models)
+		st.ModelZFit[1] /= float64(st.Models)
+	}
 	b, err := json.Marshal(idx)
 	if err != nil {
 		return err
@@ -184,20 +263,27 @@ func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, ste
 	return os.WriteFile(filepath.Join(dir, "index.json"), b, 0o644)
 }
 
-func writeSWM(path string, m *MapInfo, step int) error {
+func writeSWM(path string, m *MapInfo, step int, t *Terrain, grid *image.NRGBA) error {
 	w, h := (m.W+step-1)/step, (m.H+step-1)/step
-	buf := make([]byte, 0, 10+w*h*3)
-	buf = append(buf, "SWM1"...)
-	buf = binary.LittleEndian.AppendUint16(buf, uint16(w))
-	buf = binary.LittleEndian.AppendUint16(buf, uint16(h))
-	buf = binary.LittleEndian.AppendUint16(buf, uint16(step))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			v := math.Round(m.hgt(min(x*step, m.W-1), min(y*step, m.H-1)) * 4)
-			v = math.Max(-32768, math.Min(32767, v))
-			buf = binary.LittleEndian.AppendUint16(buf, uint16(int16(v)))
+	buf := make([]byte, 0, 32+w*h*5)
+	buf = append(buf, "SWM2"...)
+	var flags uint16
+	if len(m.Flattened) > 0 {
+		flags |= 1
+	}
+	for _, v := range []uint16{uint16(w), uint16(h), uint16(step), flags} {
+		buf = binary.LittleEndian.AppendUint16(buf, v)
+	}
+	heights := func(at func(x, y int) float64) {
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				v := math.Round(at(min(x*step, m.W-1), min(y*step, m.H-1)) * 4)
+				v = math.Max(-32768, math.Min(32767, v))
+				buf = binary.LittleEndian.AppendUint16(buf, uint16(int16(v)))
+			}
 		}
 	}
+	heights(m.hgt)
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			var c byte
@@ -212,6 +298,43 @@ func writeSWM(path string, m *MapInfo, step int) error {
 			buf = append(buf, c)
 		}
 	}
+	if flags&1 != 0 {
+		heights(func(x, y int) float64 {
+			if v, ok := m.Flattened[y*m.W+x]; ok {
+				return float64(v)
+			}
+			return m.hgt(x, y)
+		})
+	}
+	water := float32(math.NaN())
+	if t != nil && t.Water != nil {
+		water = float32(*t.Water)
+	}
+	buf = binary.LittleEndian.AppendUint32(buf, math.Float32bits(water))
+	var models [][7]float32
+	var jpg []byte
+	if t != nil {
+		models = t.Models
+		if t.Albedo != nil {
+			jpg = encodeJPEG(t.Albedo)
+		}
+	}
+	buf = binary.LittleEndian.AppendUint32(buf, uint32(len(models)))
+	for _, md := range models {
+		for _, f := range md {
+			buf = binary.LittleEndian.AppendUint32(buf, math.Float32bits(f))
+		}
+	}
+	buf = binary.LittleEndian.AppendUint32(buf, uint32(len(jpg)))
+	buf = append(buf, jpg...)
+	var pb bytes.Buffer
+	if grid != nil {
+		if err := png.Encode(&pb, grid); err != nil {
+			return err
+		}
+	}
+	buf = binary.LittleEndian.AppendUint32(buf, uint32(pb.Len()))
+	buf = append(buf, pb.Bytes()...)
 	return os.WriteFile(path, buf, 0o644)
 }
 
@@ -228,7 +351,7 @@ func setLabel(maps []string) string {
 		}
 	}
 	p = strings.TrimRight(p, "_")
-	if p == "" {
+	if len(p) < 3 {
 		return fmt.Sprintf("%d maps", len(maps))
 	}
 	return strings.ToUpper(p[:1]) + p[1:]

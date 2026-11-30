@@ -38,11 +38,24 @@ type PlanEntry struct {
 	AvoidPortals bool              `yaml:"avoid_portals,omitempty"`    // look for a connection away from the existing portals
 	Band         int               `yaml:"band,omitempty"`
 	Search       *OffsetSearch     `yaml:"search,omitempty"`       // try other offsets around the given one (maps in different groups)
+	Match        map[string]string `yaml:"match,omitempty"`        // height_offset: raise/lower these set maps so their contact with the named map meets (world heights); the rest of the set ramps between
 	Replaces     string            `yaml:"replaces,omitempty"`     // new_map: the link entry this map replaces
 	SeamOverlap  int               `yaml:"seam_overlap,omitempty"` // new_map: rows shared with each neighbour
 	Width        int               `yaml:"width,omitempty"`
 	Side         string            `yaml:"side,omitempty"` // portal_move: edge the portal moves to
 	Notes        string            `yaml:"notes,omitempty"`
+	Connectors   []Connector       `yaml:"connectors,omitempty"` // new_maps: connector fields placed together
+	Align        *AlignSpec        `yaml:"align,omitempty"`      // new_maps: pull the shift toward this relation
+}
+
+// AlignSpec asks a new_maps search to keep B (far side) at Offset in A's
+// (near side) frame; each cell off costs Weight doubly claimed cells.
+type AlignSpec struct {
+	A      string  `yaml:"a"`
+	B      string  `yaml:"b"`
+	Offset Pt      `yaml:"offset"`
+	Weight float64 `yaml:"weight"`
+	Why    string  `yaml:"why,omitempty"`
 }
 
 // Placement puts maps[1] on Side of maps[0] with their walkable boxes
@@ -76,7 +89,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)
@@ -116,6 +129,11 @@ func (p *PlanFile) keepPairs() map[[2]string]string {
 		if e.Type == "keep_portal" && len(e.Maps) >= 2 {
 			out[pairKey(e.Maps[0], e.Maps[1])] = "kept by plan " + e.ID
 		}
+		if e.Type == "new_maps" {
+			for _, c := range e.Connectors {
+				out[pairKey(c.Near, c.Far)] = "replaced by connector field " + c.Name + " (plan " + e.ID + ")"
+			}
+		}
 	}
 	return out
 }
@@ -139,6 +157,7 @@ type PlanResult struct {
 	NewLink       bool            `json:"adds_link"`
 	Height        *HeightResult   `json:"height,omitempty"`
 	NewMap        *NewMapResult   `json:"new_map,omitempty"`
+	NewMaps       []NewMapResult  `json:"new_maps,omitempty"`
 	GlobalGap     float64         `json:"global_sheet_gap_cells"` // same link on the global sheet (-1: same offset)
 	Contact       int             `json:"contact_width_cells"`    // lateral cells where both maps are walkable within 3 cells of each other
 	GlobalOverlap int             `json:"global_sheet_overlap_cells,omitempty"`

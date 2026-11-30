@@ -23,6 +23,8 @@ type HeightResult struct {
 	RingZ     float64            `json:"ring_z"`
 	WorldDrop map[string]float64 `json:"world_drop"`
 	Anchor    string             `json:"anchor"`
+	Match     bool               `json:"match,omitempty"`    // raise mode (resolveHeightMatch): WorldDrop = -raise
+	Contacts  []HeightContact    `json:"contacts,omitempty"` // match mode: every contact of a set map in the final layout
 	Unchanged []string           `json:"internal_seams_note,omitempty"`
 }
 
@@ -175,7 +177,7 @@ func resolveHeight(base *World, e PlanEntry) PlanResult {
 	for _, n := range set {
 		hi = append(hi, fmt.Sprintf("%s %.0f", n, h.PerMap[n]))
 	}
-	r.Detail = fmt.Sprintf("solved world: %s sits at %.0f, the outside maps it meets at a median %.0f, so lowering it to their level is %.0f; terrain as stored (no offsets): lower the set by %.1f (median of %d boundary seams; range %.0f..%.0f), per-map: %s",
+	r.Detail = fmt.Sprintf("baseline world: %s sits at %.0f, the outside maps it meets at a median %.0f, so lowering it to their level is %.0f; terrain as stored (no offsets): lower the set by %.1f (median of %d boundary seams; range %.0f..%.0f), per-map: %s",
 		h.Anchor, h.SolvedZ[h.Anchor], h.RingZ, h.WorldDrop[h.Anchor], h.Uniform, len(needs), -needs[len(needs)-1], -needs[0], strings.Join(hi, ", "))
 	return r
 }
@@ -194,6 +196,12 @@ type NewMapResult struct {
 	SelfCells int     `json:"new_map_overlap_cells"` // walkable cells of other maps under the new map
 	RampFrom  float64 `json:"ramp_from"`             // world height at the maps[1] edge
 	RampTo    float64 `json:"ramp_to"`               // world height at the maps[2] edge
+	// new_maps connectors
+	Near  string  `json:"near,omitempty"`
+	Far   string  `json:"far,omitempty"`
+	Side  string  `json:"side,omitempty"`
+	Style string  `json:"style,omitempty"`
+	Grade float64 `json:"grade,omitempty"`
 }
 
 // resolveNewMap searches the spacing a new field between maps[1] (moving
@@ -422,4 +430,352 @@ func median(v []float64) float64 {
 		return s[len(s)/2]
 	}
 	return (s[len(s)/2-1] + s[len(s)/2]) / 2
+}
+
+// outsideWeight scales contacts with maps outside a raised set, so the set
+// keeps one plane and the outside seams take the ramp.
+const outsideWeight = 0.3
+
+// HeightContact is one place where a set map meets another placed map in
+// the final layout (seam, link or overlap): Step is the median world
+// height of In minus Out over the touching walkable cells.
+type HeightContact struct {
+	In      string  `json:"in"`
+	Out     string  `json:"out"`
+	InSet   bool    `json:"out_in_set"`
+	Samples int     `json:"samples"`     // cut cells (crossing) or sampled walkable cells (contact)
+	Source  string  `json:"source"`      // crossing or contact
+	Used    bool    `json:"used"`        // a portal pair or plan link (solved for); otherwise reported only
+	Before  float64 `json:"step_before"` // signed, In higher when > 0
+	After   float64 `json:"step_after"`
+}
+
+// contactStep samples walkable cells of a within reach cells of a
+// walkable cell of b (world positions from w) and returns the median of
+// world height a - b and the sample count.
+func contactStep(w *World, a, b string, reach int) (float64, int) {
+	ma, mb := w.Maps[a], w.Maps[b]
+	pa, pb := w.Pos[a], w.Pos[b]
+	ra := ma.BBox.Add(pa.X, pa.Y)
+	rb := mb.BBox.Add(pb.X, pb.Y)
+	grow := Rect{rb.X0 - reach, rb.Y0 - reach, rb.X1 + reach, rb.Y1 + reach}
+	in := ra.Intersect(grow)
+	if in.Empty() {
+		return 0, 0
+	}
+	var d []float64
+	for y := in.Y0; y <= in.Y1; y += 2 {
+		for x := in.X0; x <= in.X1; x += 2 {
+			ax, ay := x-pa.X, y-pa.Y
+			if !ma.walk(ax, ay) {
+				continue
+			}
+			best, bh := reach*reach+1, 0.0
+			for dy := -reach; dy <= reach; dy++ {
+				for dx := -reach; dx <= reach; dx++ {
+					bx, by := x+dx-pb.X, y+dy-pb.Y
+					if dx*dx+dy*dy < best && mb.walk(bx, by) {
+						best, bh = dx*dx+dy*dy, mb.hgt(bx, by)
+					}
+				}
+			}
+			if best <= reach*reach {
+				d = append(d, (ma.hgt(ax, ay)+w.Z[a])-(bh+w.Z[b]))
+			}
+		}
+	}
+	if len(d) < 10 {
+		return 0, len(d)
+	}
+	return median(d), len(d)
+}
+
+// resolveHeightMatch is a height_offset entry with match: in the final
+// layout every set map is raised by r so that (a) each matched map meets
+// its target at the median contact and (b) the other set maps sit at the
+// least-squares level between their contacts (outside maps fixed). Results
+// go in WorldDrop as -r so the viewer presets can apply them.
+func resolveHeightMatch(w *World, e PlanEntry) PlanResult {
+	r := PlanResult{ID: e.ID, Type: e.Type, Request: e.Request, Status: "ok"}
+	set := expandMaps(w, e.Maps)
+	r.Maps = set
+	in := map[string]bool{}
+	for _, n := range set {
+		in[n] = true
+	}
+	h := &HeightResult{Maps: set, PerMap: map[string]float64{}, SolvedZ: map[string]float64{}, WorldDrop: map[string]float64{}, Anchor: set[0]}
+	if !strings.ContainsAny(e.Maps[0], "*?[") {
+		h.Anchor = e.Maps[0]
+	}
+	type edge struct {
+		o    string
+		step float64
+		wt   float64
+	}
+	// crossing cuts give the step where a portal pair exists; other
+	// contacts (links, overlaps) are sampled; weight = cells, capped
+	cross := map[[2]string][2]float64{} // pairKey -> (sum of signed step A-B * cells, cells)
+	for _, c := range w.Crossings {
+		if c.SeamCells == 0 {
+			continue
+		}
+		k := pairKey(c.A, c.B)
+		st := c.SeamDZ + w.Z[c.A] - w.Z[c.B]
+		if k[0] != c.A {
+			st = -st
+		}
+		v := cross[k]
+		cross[k] = [2]float64{v[0] + st*float64(c.SeamCells), v[1] + float64(c.SeamCells)}
+	}
+	paired := map[[2]string]bool{}
+	for _, pr := range w.Pairs {
+		paired[pairKey(pr.A, pr.B)] = true
+	}
+	adj := map[string][]edge{}
+	for _, a := range set {
+		for _, b := range sortedKeys(w.Pos) {
+			if a == b || (in[b] && b < a) || w.Component[a] != w.Component[b] {
+				continue
+			}
+			var st float64
+			var n int
+			src := "contact"
+			if v, ok := cross[pairKey(a, b)]; ok {
+				st, n, src = v[0]/v[1], int(v[1]), "crossing"
+				if pairKey(a, b)[0] != a {
+					st = -st
+				}
+			} else if st, n = contactStep(w, a, b, 6); n < 10 {
+				continue
+			}
+			used := paired[pairKey(a, b)]
+			h.Contacts = append(h.Contacts, HeightContact{In: a, Out: b, InSet: in[b], Samples: n, Source: src, Used: used, Before: round2(st)})
+			if !used {
+				continue // overlaps with maps that are not neighbours are reported, not solved for
+			}
+			wt := 300.0 // the set stays one plane: its own seams are held hard
+			if !in[b] {
+				wt = math.Min(float64(n), 300) * outsideWeight // outside seams become ramps
+			}
+			adj[a] = append(adj[a], edge{b, st, wt})
+			if in[b] {
+				adj[b] = append(adj[b], edge{a, -st, wt})
+			}
+		}
+	}
+	raise := map[string]float64{}
+	pinned := map[string]bool{}
+	for m, t := range e.Match {
+		st, n := contactStep(w, m, t, 6)
+		if n < 10 || !in[m] {
+			r.Status, r.Detail = "unresolved", fmt.Sprintf("%s does not touch %s in the layout", m, t)
+			return r
+		}
+		raise[m] = -st
+		pinned[m] = true
+	}
+	for iter := 0; iter < 4000; iter++ {
+		move := 0.0
+		for _, n := range set {
+			if pinned[n] || len(adj[n]) == 0 {
+				continue
+			}
+			s, ws := 0.0, 0.0
+			for _, ed := range adj[n] {
+				// (h_n + r_n) - (h_o + r_o) = 0  ->  r_n = r_o - step
+				s += (raise[ed.o] - ed.step) * ed.wt
+				ws += ed.wt
+			}
+			v := s / ws
+			move = math.Max(move, math.Abs(v-raise[n]))
+			raise[n] = v
+		}
+		if move < 1e-4 {
+			break
+		}
+	}
+	var parts []string
+	for _, n := range set {
+		h.SolvedZ[n] = round2(w.Z[n])
+		h.WorldDrop[n] = round2(-raise[n])
+		parts = append(parts, fmt.Sprintf("%s %+.0f", n, raise[n]))
+	}
+	var before, after float64
+	for i := range h.Contacts {
+		c := &h.Contacts[i]
+		c.After = round2(c.Before + raise[c.In] - raise[c.Out])
+		before += math.Abs(c.Before)
+		after += math.Abs(c.After)
+	}
+	h.Match = true
+	r.Height = h
+	var tg []string
+	for _, m := range sortedKeys(e.Match) {
+		tg = append(tg, m+" meets "+e.Match[m])
+	}
+	r.Detail = fmt.Sprintf("raise (world, final layout; %s): %s; mean |step| over %d contacts %.1f -> %.1f",
+		strings.Join(tg, ", "), strings.Join(parts, ", "), len(h.Contacts), before/float64(max(1, len(h.Contacts))), after/float64(max(1, len(h.Contacts))))
+	return r
+}
+
+// HeightBaseline is the per-map height baseline the height entries and the
+// viewer use, with the seam step distribution under each height variant.
+type HeightBaseline struct {
+	Mode      string             `json:"mode"`
+	Plane     map[string]float64 `json:"render_plane"` // the mean/median walkable height removed from each map
+	PlanDelta map[string]float64 `json:"plan_drop"`    // deliberate per-map deltas (drop; raise < 0)
+	Steps     []SeamStats        `json:"seam_steps"`
+	Spread    []PlaneSpread      `json:"plane_spread"`
+}
+
+// SeamStats is the |height step| distribution over the crossing cuts.
+type SeamStats struct {
+	Name   string  `json:"name"`
+	N      int     `json:"crossings"`
+	Median float64 `json:"median"`
+	P90    float64 `json:"p90"`
+	Max    float64 `json:"max"`
+}
+
+func seamStats(w *World, name string, z map[string]float64) SeamStats {
+	var v []float64
+	for _, c := range w.Crossings {
+		if c.SeamCells == 0 {
+			continue
+		}
+		v = append(v, math.Abs(c.SeamDZ+z[c.A]-z[c.B]))
+	}
+	s := SeamStats{Name: name, N: len(v)}
+	if len(v) == 0 {
+		return s
+	}
+	sort.Float64s(v)
+	s.Median = round2(median(v))
+	s.P90 = round2(v[min(len(v)-1, int(math.Ceil(0.9*float64(len(v))))-1)])
+	s.Max = round2(v[len(v)-1])
+	return s
+}
+
+// baselineZ is the per-map offset for mode: solved keeps the seam solve,
+// mean/median moves each map's walkable heights onto world zero.
+func baselineZ(w *World, mode string, skip map[string]bool) map[string]float64 {
+	z := map[string]float64{}
+	for n := range w.Pos {
+		if mode == "solved" {
+			z[n] = w.Z[n]
+			continue
+		}
+		if skip[n] {
+			z[n] = 0
+			continue
+		}
+		m := w.Maps[n]
+		var hs []float64
+		var sum float64
+		for y := 0; y < m.H; y++ {
+			for x := 0; x < m.W; x++ {
+				if m.walk(x, y) {
+					h := m.hgt(x, y)
+					hs = append(hs, h)
+					sum += h
+				}
+			}
+		}
+		if len(hs) == 0 {
+			continue
+		}
+		if mode == "median" {
+			z[n] = -median(hs)
+		} else {
+			z[n] = -sum / float64(len(hs))
+		}
+	}
+	return z
+}
+
+// planDeltas are the deliberate per-map height deltas (as drops; a raise
+// is negative): each lowering entry's first map and every raise entry.
+func planDeltas(res []PlanResult) map[string]float64 {
+	d := map[string]float64{}
+	for _, r := range res {
+		h := r.Height
+		if h == nil || r.Status != "ok" {
+			continue
+		}
+		if h.Match {
+			for k, v := range h.WorldDrop {
+				d[k] = v
+			}
+		} else {
+			d[h.Anchor] = h.WorldDrop[h.Anchor]
+		}
+	}
+	return d
+}
+
+// anchoredZ solves the per-map offsets that make the crossing cuts meet
+// (weight 1 per crossing, as the seam solve) while pulling every map toward
+// its normalized plane base[n] with weight lambda, so the world stays level
+// around zero and seams still close where the terrain allows.
+func anchoredZ(w *World, base map[string]float64, lambda float64) map[string]float64 {
+	type link struct {
+		o  string
+		dz float64
+	}
+	adj := map[string][]link{}
+	for _, c := range w.Crossings {
+		if c.SeamCells == 0 {
+			continue
+		}
+		adj[c.A] = append(adj[c.A], link{c.B, c.SeamDZ})
+		adj[c.B] = append(adj[c.B], link{c.A, -c.SeamDZ})
+	}
+	z := map[string]float64{}
+	for n, v := range base {
+		z[n] = v
+	}
+	nodes := sortedKeys(base)
+	for iter := 0; iter < 4000; iter++ {
+		move := 0.0
+		for _, n := range nodes {
+			s, ws := lambda*base[n], lambda
+			for _, l := range adj[n] {
+				// Z[o] - Z[n] = dz (n = A)  ->  Z[n] = Z[o] - dz
+				s += z[l.o] - l.dz
+				ws++
+			}
+			v := s / ws
+			move = math.Max(move, math.Abs(v-z[n]))
+			z[n] = v
+		}
+		if move < 1e-4 {
+			break
+		}
+	}
+	return z
+}
+
+// PlaneSpread is how far maps' mean walkable heights sit from world zero
+// under an offset set z (mean = the normalized offsets).
+type PlaneSpread struct {
+	Name   string  `json:"name"`
+	Median float64 `json:"median"`
+	P90    float64 `json:"p90"`
+	Max    float64 `json:"max"`
+}
+
+func planeSpread(name string, z, mean map[string]float64) PlaneSpread {
+	var v []float64
+	for n, m := range mean {
+		v = append(v, math.Abs(z[n]-m))
+	}
+	s := PlaneSpread{Name: name}
+	if len(v) == 0 {
+		return s
+	}
+	sort.Float64s(v)
+	s.Median = round2(median(v))
+	s.P90 = round2(v[min(len(v)-1, int(math.Ceil(0.9*float64(len(v))))-1)])
+	s.Max = round2(v[len(v)-1])
+	return s
 }

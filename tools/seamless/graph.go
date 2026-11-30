@@ -132,6 +132,7 @@ type World struct {
 	Overlaps   []Overlap
 	Scores     []MapScore
 	Thresh     int
+	Edges      *EdgeFlatten // border walls flattened at load (report only)
 }
 
 // Overlap is walkable space claimed by two maps once placed.

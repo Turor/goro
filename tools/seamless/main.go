@@ -19,6 +19,9 @@ import (
 type common struct {
 	herc, conf, data, loose, out, classes, anchor string
 	thresh                                        int
+	edgeBand                                      int
+	edgeThresh                                    float64
+	edges                                         *EdgeFlatten
 }
 
 func (c *common) flags(fs *flag.FlagSet) {
@@ -30,6 +33,8 @@ func (c *common) flags(fs *flag.FlagSet) {
 	fs.StringVar(&c.classes, "classes", "", "optional map class overrides (\"map class\" per line)")
 	fs.StringVar(&c.anchor, "anchor", "prontera", "map placed at world origin")
 	fs.IntVar(&c.thresh, "border", 40, "max cells from the map edge for a portal to count as a border portal")
+	fs.IntVar(&c.edgeBand, "edge-band", 8, "treat steep walls within this many cells of an overworld map edge as artifacts and flatten them to the inner height (0 = off)")
+	fs.Float64Var(&c.edgeThresh, "edge-thresh", 8, "height jump (cell units) against the cell edge-band cells further in that counts as an edge artifact")
 }
 
 func (c *common) load() (*World, func(), *Archive, error) {
@@ -61,6 +66,7 @@ func (c *common) loadMaps() (map[string]*MapInfo, []Warp, *Archive, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	c.edges = flattenAll(maps, c.edgeBand, c.edgeThresh)
 	return maps, h.Warps, a, nil
 }
 
@@ -98,6 +104,7 @@ func runScan(args []string) error {
 		return err
 	}
 	defer done()
+	w.Edges = c.edges
 	sum, err := w.WriteOutputs(c.out)
 	if err != nil {
 		return err
