@@ -1025,8 +1025,21 @@ func ParseCartAmount(packet Packet) (CartAmount, bool, error) {
 	}, true, nil
 }
 
+// PacketZCAddItemToStore2025 is ZC_ADD_ITEM_TO_STORE at PACKETVER 20250716 (main).
+const PacketZCAddItemToStore2025 uint16 = 0x0B44
+
+// PacketZCAddItemToCart2025 is ZC_ADD_ITEM_TO_CART at PACKETVER 20250716 (main).
+const PacketZCAddItemToCart2025 uint16 = 0x0B45
+
+// addItemToStore2025Size is sizeof(PACKET_ZC_ADD_ITEM_TO_STORE) in Hercules
+// src/map/packets_struct.h at PACKETVER 20250716 (main). PACKET_ZC_ADD_ITEM_TO_CART
+// uses the same layout and size.
+const addItemToStore2025Size = 73
+
 func ParseStorageItemAdded(packet Packet) (InventoryItem, bool, error) {
 	switch packet.ID {
+	case PacketZCAddItemToStore2025:
+		return parseAddItemToStoreOrCart2025(packet, "ZC_ADD_ITEM_TO_STORE 0x0B44")
 	case 0x00F4:
 		if len(packet.Data) < 21 {
 			return InventoryItem{}, false, fmt.Errorf("ZC_ADD_ITEM_TO_STORE too short: %d", len(packet.Data))
@@ -1059,6 +1072,8 @@ func ParseStorageItemAdded(packet Packet) (InventoryItem, bool, error) {
 
 func ParseCartItemAdded(packet Packet) (InventoryItem, bool, error) {
 	switch packet.ID {
+	case PacketZCAddItemToCart2025:
+		return parseAddItemToStoreOrCart2025(packet, "ZC_ADD_ITEM_TO_CART 0x0B45")
 	case 0x0124:
 		if len(packet.Data) < 21 {
 			return InventoryItem{}, false, fmt.Errorf("ZC_ADD_ITEM_TO_CART too short: %d", len(packet.Data))
@@ -1087,6 +1102,29 @@ func ParseCartItemAdded(packet Packet) (InventoryItem, bool, error) {
 	default:
 		return InventoryItem{}, false, nil
 	}
+}
+
+// parseAddItemToStoreOrCart2025 decodes ZC_ADD_ITEM_TO_STORE 0x0B44 and
+// ZC_ADD_ITEM_TO_CART 0x0B45. Layout from Hercules at PACKETVER 20250716 (main):
+// packetType.W index.W amount.L itemId.L itemType.B identified.B damaged.B
+// card[4].L option_data[5] forge_data[3] refine.B grade.B (73 bytes).
+func parseAddItemToStoreOrCart2025(packet Packet, name string) (InventoryItem, bool, error) {
+	if len(packet.Data) < addItemToStore2025Size {
+		return InventoryItem{}, false, fmt.Errorf("%s too short: %d", name, len(packet.Data))
+	}
+	return InventoryItem{
+		Index:        binary.LittleEndian.Uint16(packet.Data[2:4]),
+		Amount:       uint16(minIntNetwork(int(binary.LittleEndian.Uint32(packet.Data[4:8])), int(^uint16(0)))),
+		ItemID:       binary.LittleEndian.Uint32(packet.Data[8:12]),
+		Type:         packet.Data[12],
+		Identified:   packet.Data[13] != 0,
+		Damaged:      packet.Data[14] != 0,
+		Cards:        readItemCards32(packet.Data, 15),
+		Options:      readFiveItemOptions(packet.Data, 31),
+		ForgeOptions: readThreeItemOptions(packet.Data, 56),
+		Refine:       packet.Data[71],
+		Grade:        packet.Data[72],
+	}, true, nil
 }
 
 func ParseStorageItemRemoved(packet Packet) (StorageItemRemoved, bool, error) {

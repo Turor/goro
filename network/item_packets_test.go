@@ -1006,6 +1006,54 @@ func TestParseStorageItemDeltaPackets(t *testing.T) {
 	}
 }
 
+func TestParseStorageItemAdded2025(t *testing.T) {
+	// Byte fixture of Hercules PACKET_ZC_ADD_ITEM_TO_STORE at PACKETVER 20250716 (main), 73 bytes.
+	data := make([]byte, addItemToStore2025Size)
+	put16(data, 0, PacketZCAddItemToStore2025)
+	put16(data, 2, 5)     // index (server index + 1)
+	put32(data, 4, 12)    // amount added
+	put32(data, 8, 13413) // itemId
+	data[12] = 4          // weapon
+	data[13] = 1          // identified
+	data[14] = 0          // damaged
+	put32(data, 15, 4001) // card 0
+	put32(data, 19, 4002)
+	put16(data, 31, 8)  // option index
+	put16(data, 33, 15) // option value
+	data[35] = 1        // option param
+	put16(data, 56, 3)  // forge index
+	put16(data, 58, 7)  // forge value
+	data[71] = 7        // refine (after options)
+	data[72] = 3        // grade
+
+	if got := packetLengths20250716Hercules[PacketZCAddItemToStore2025]; got != addItemToStore2025Size {
+		t.Fatalf("20250716 length table 0x0B44 = %d, want %d", got, addItemToStore2025Size)
+	}
+
+	item, ok, err := ParseStorageItemAdded(Packet{ID: PacketZCAddItemToStore2025, Data: data})
+	if !ok || err != nil {
+		t.Fatalf("ParseStorageItemAdded 0x0B44 ok=%t err=%v", ok, err)
+	}
+	if item.Index != 5 || item.Amount != 12 || item.ItemID != 13413 || item.Type != 4 || !item.Identified || item.Damaged {
+		t.Fatalf("ParseStorageItemAdded 0x0B44 basic = %+v", item)
+	}
+	if item.Cards[0] != 4001 || item.Cards[1] != 4002 || item.Cards[2] != 0 {
+		t.Fatalf("ParseStorageItemAdded 0x0B44 cards = %v", item.Cards)
+	}
+	if item.Options[0] != (ItemOption{Index: 8, Value: 15, Param: 1}) || item.Options[1].Index != 0 {
+		t.Fatalf("ParseStorageItemAdded 0x0B44 options = %v", item.Options)
+	}
+	if item.ForgeOptions[0] != (ItemOption{Index: 3, Value: 7}) || item.ForgeOptions[1].Index != 0 {
+		t.Fatalf("ParseStorageItemAdded 0x0B44 forge = %v", item.ForgeOptions)
+	}
+	if item.Refine != 7 || item.Grade != 3 {
+		t.Fatalf("ParseStorageItemAdded 0x0B44 refine/grade = %+v", item)
+	}
+	if _, _, err := ParseStorageItemAdded(Packet{ID: PacketZCAddItemToStore2025, Data: data[:72]}); err == nil {
+		t.Fatal("ParseStorageItemAdded 0x0B44 accepted a short packet")
+	}
+}
+
 func TestBuildStoragePacketsFor2008ClientDate(t *testing.T) {
 	toStorage := BuildMoveToStoragePacketForClientDate(7, 42, 20080910)
 	if len(toStorage) != 14 || ID(toStorage) != 0x0094 || binary.LittleEndian.Uint16(toStorage[7:9]) != 7 || binary.LittleEndian.Uint32(toStorage[10:14]) != 42 {
@@ -1101,6 +1149,34 @@ func TestParseCartItemDeltaPackets(t *testing.T) {
 	}
 	if !ok || removed.Index != 5 || removed.Amount != 7 {
 		t.Fatalf("cart remove ok=%v value=%+v", ok, removed)
+	}
+}
+
+func TestParseCartItemAdded2025(t *testing.T) {
+	// Byte fixture of Hercules PACKET_ZC_ADD_ITEM_TO_CART at PACKETVER 20250716 (main), 73 bytes.
+	data := make([]byte, addItemToStore2025Size)
+	put16(data, 0, PacketZCAddItemToCart2025)
+	put16(data, 2, 7)   // index (server index + 2)
+	put32(data, 4, 3)   // amount added
+	put32(data, 8, 512) // Apple
+	data[12] = 0        // healing
+	data[13] = 1        // identified
+	data[71] = 0
+	data[72] = 0
+
+	if got := packetLengths20250716Hercules[PacketZCAddItemToCart2025]; got != addItemToStore2025Size {
+		t.Fatalf("20250716 length table 0x0B45 = %d, want %d", got, addItemToStore2025Size)
+	}
+
+	item, ok, err := ParseCartItemAdded(Packet{ID: PacketZCAddItemToCart2025, Data: data})
+	if !ok || err != nil {
+		t.Fatalf("ParseCartItemAdded 0x0B45 ok=%t err=%v", ok, err)
+	}
+	if item.Index != 7 || item.Amount != 3 || item.ItemID != 512 || item.Type != 0 || !item.Identified || item.Refine != 0 || item.Grade != 0 {
+		t.Fatalf("ParseCartItemAdded 0x0B45 = %+v", item)
+	}
+	if _, _, err := ParseCartItemAdded(Packet{ID: PacketZCAddItemToCart2025, Data: data[:72]}); err == nil {
+		t.Fatal("ParseCartItemAdded 0x0B45 accepted a short packet")
 	}
 }
 
