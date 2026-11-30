@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gogpu/gg"
 	"github.com/gogpu/gpucontext"
@@ -42,6 +43,11 @@ type inventoryHoverFixture struct {
 	// drew is whether the last frame painted anything. A skipped frame keeps
 	// the previous dirty union, so the area metric only counts painted frames.
 	drew bool
+	// items, when set, turns on the hover description; each frame advances
+	// the clock by tick.
+	items *ItemWindows
+	now   time.Time
+	tick  time.Duration
 }
 
 func inventoryHoverData(tb testing.TB) string {
@@ -161,7 +167,12 @@ func (fx *inventoryHoverFixture) move(p geometry.Point) {
 }
 
 func (fx *inventoryHoverFixture) frame() {
-	fx.window.Update(fx.ctx, nil, nil, nil, nil, nil, nil)
+	fx.window.Update(fx.ctx, nil, nil, nil, nil, nil, fx.items)
+	if fx.items != nil {
+		fx.now = fx.now.Add(fx.tick)
+		fx.window.UpdateHoverPreview(fx.ctx, fx.now)
+		fx.items.Update(fx.ctx, nil)
+	}
 	fx.app.Frame()
 	fx.drew = fx.app.Window().DrawTo(uirender.NewCanvas(fx.dc, inventoryBenchW, inventoryBenchH))
 }

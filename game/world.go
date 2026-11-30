@@ -569,6 +569,8 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if !ctx.Config.Headless {
 		m.ui.inventoryBag.UpdatePresentation(ctx, &m.ui.itemWindows)
 		m.ui.inventoryBag.UpdateCardSplash(ctx, m)
+		m.ui.inventoryBag.UpdateHoverPreview(ctx, now)
+		m.ui.cartWindow.UpdateHoverPreview(ctx, &m.ui.itemWindows, now)
 		m.ui.statsWindow.UpdatePresentation(ctx)
 		m.ui.battle.StatusIcons.Update(ctx, now)
 		m.ui.pvpCounter.Update(ctx)
