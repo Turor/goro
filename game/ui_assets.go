@@ -154,7 +154,7 @@ func (m *WorldMode) CardIllustrationTexture(manager *res.Manager, itemID uint32,
 	if _, miss := m.mapScene.TextureMiss[sourceKey]; miss {
 		return nil, true
 	}
-	source := m.loadSceneTextureWithin(sourceKey, manager, res.CardIllustrationTextureCandidates(resource))
+	source := m.loadSceneTextureWithin(sourceKey, manager, res.CardIllustrationTextureCandidates(resource), false)
 	if source == nil {
 		return nil, false
 	}
