@@ -5,6 +5,7 @@ import (
 
 	"github.com/gogpu/ui/geometry"
 	"github.com/gogpu/ui/widget"
+	"github.com/kivutar/goro/network"
 )
 
 func TestTradePanelsSplitAvailableWidth(t *testing.T) {
@@ -42,5 +43,32 @@ func TestTradeItemRowUsesFullPaneWidth(t *testing.T) {
 	quantity := children[2].(interface{ Bounds() geometry.Rect }).Bounds()
 	if quantity.Max.X != float32(tradePanelW) {
 		t.Fatalf("trade quantity right edge = %.1f, want pane edge %d", quantity.Max.X, tradePanelW)
+	}
+}
+
+func TestTradeSessionItemCopiesFullInfo(t *testing.T) {
+	item := tradeSessionItem(network.TradeItem{
+		Amount:       1,
+		ItemID:       13413,
+		Type:         4,
+		Identified:   true,
+		Refine:       7,
+		Grade:        3,
+		Cards:        [4]uint32{4001, 0, 0, 0},
+		Location:     0x02,
+		Options:      [5]network.ItemOption{{Index: 8, Value: 15, Param: 1}},
+		ForgeOptions: [3]network.ItemOption{{Index: 3, Value: 7}},
+	})
+	if item.ItemID != 13413 || item.Type != 4 || item.Amount != 1 || !item.Identified {
+		t.Fatalf("trade session item basic = %+v", item)
+	}
+	if item.Refine != 7 || item.Grade != 3 || item.Cards[0] != 4001 || item.Location != 0x02 {
+		t.Fatalf("trade session item refine/grade/cards = %+v", item)
+	}
+	if item.Options[0].Index != 8 || item.Options[0].Value != 15 || item.Options[0].Param != 1 {
+		t.Fatalf("trade session item options = %v", item.Options)
+	}
+	if item.ForgeOptions[0].Index != 3 || item.ForgeOptions[0].Value != 7 {
+		t.Fatalf("trade session item forge = %v", item.ForgeOptions)
 	}
 }

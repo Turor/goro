@@ -129,13 +129,7 @@ func (w *TradeWindow) AddReceivedItem(ctx Context, item network.TradeItem) {
 		w.refresh(ctx)
 		return
 	}
-	w.recvItems = append(w.recvItems, w.itemRow(ctx, session.InventoryItem{
-		ItemID:     item.ItemID,
-		Amount:     minInt(int(item.Amount), int(^uint16(0))),
-		Identified: item.Identified,
-		Damaged:    item.Damaged,
-		Refine:     item.Refine,
-	}))
+	w.recvItems = append(w.recvItems, w.itemRow(ctx, tradeSessionItem(item)))
 	w.refresh(ctx)
 }
 
@@ -366,4 +360,34 @@ func tradeItemIconImage(manager *res.Manager, item session.InventoryItem) image.
 		return nil
 	}
 	return ApplyIconUpscaling(manager, img)
+}
+
+func tradeSessionItem(item network.TradeItem) session.InventoryItem {
+	return session.InventoryItem{
+		ItemID:       item.ItemID,
+		Type:         item.Type,
+		Amount:       minInt(int(item.Amount), int(^uint16(0))),
+		Identified:   item.Identified,
+		Damaged:      item.Damaged,
+		Refine:       item.Refine,
+		Grade:        item.Grade,
+		Cards:        item.Cards,
+		Location:     item.Location,
+		Options:      tradeSessionOptions(item.Options),
+		ForgeOptions: tradeSessionForgeOptions(item.ForgeOptions),
+	}
+}
+
+func tradeSessionOptions(in [5]network.ItemOption) (out [5]session.ItemOption) {
+	for i, opt := range in {
+		out[i] = session.ItemOption{Index: opt.Index, Value: opt.Value, Param: opt.Param}
+	}
+	return out
+}
+
+func tradeSessionForgeOptions(in [3]network.ItemOption) (out [3]session.ItemOption) {
+	for i, opt := range in {
+		out[i] = session.ItemOption{Index: opt.Index, Value: opt.Value, Param: opt.Param}
+	}
+	return out
 }

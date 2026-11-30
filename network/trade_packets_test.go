@@ -79,3 +79,61 @@ func TestParseTradePackets(t *testing.T) {
 		t.Fatalf("ParseTradeExec = %+v ok=%t err=%v", exec, ok, err)
 	}
 }
+
+func TestParseTradeItem2025(t *testing.T) {
+	// Byte fixture of Hercules PACKET_ZC_ADD_EXCHANGE_ITEM at PACKETVER 20250716 (main), 77 bytes.
+	data := make([]byte, tradeAddExchangeItem2025Size)
+	put16(data, 0, PacketZCAddExchangeItem2025)
+	put32(data, 2, 13413) // itemId, e.g. a slotted dagger
+	data[6] = 4           // weapon
+	put32(data, 7, 1)     // amount
+	data[11] = 1          // identified
+	data[12] = 0          // damaged
+	put32(data, 13, 4001) // card 0
+	put32(data, 17, 4002)
+	put16(data, 29, 8)    // option index
+	put16(data, 31, 15)   // option value
+	data[33] = 1          // option param
+	put16(data, 54, 3)    // forge index
+	put16(data, 56, 7)    // forge value
+	put32(data, 69, 0x02) // location
+	put16(data, 73, 123)  // look
+	data[75] = 7          // refine
+	data[76] = 3          // grade
+
+	if got := packetLengths20250716Hercules[PacketZCAddExchangeItem2025]; got != tradeAddExchangeItem2025Size {
+		t.Fatalf("20250716 length table 0x0B42 = %d, want %d", got, tradeAddExchangeItem2025Size)
+	}
+
+	item, ok, err := ParseTradeItem(Packet{ID: PacketZCAddExchangeItem2025, Data: data})
+	if !ok || err != nil {
+		t.Fatalf("ParseTradeItem 0x0B42 ok=%t err=%v", ok, err)
+	}
+	if item.ItemID != 13413 || item.Type != 4 || item.Amount != 1 || !item.Identified || item.Damaged {
+		t.Fatalf("ParseTradeItem 0x0B42 basic = %+v", item)
+	}
+	if item.Cards[0] != 4001 || item.Cards[1] != 4002 || item.Cards[2] != 0 {
+		t.Fatalf("ParseTradeItem 0x0B42 cards = %v", item.Cards)
+	}
+	if item.Options[0] != (ItemOption{Index: 8, Value: 15, Param: 1}) || item.Options[1].Index != 0 {
+		t.Fatalf("ParseTradeItem 0x0B42 options = %v", item.Options)
+	}
+	if item.ForgeOptions[0] != (ItemOption{Index: 3, Value: 7}) || item.ForgeOptions[1].Index != 0 {
+		t.Fatalf("ParseTradeItem 0x0B42 forge = %v", item.ForgeOptions)
+	}
+	if item.Location != 0x02 || item.Look != 123 || item.Refine != 7 || item.Grade != 3 {
+		t.Fatalf("ParseTradeItem 0x0B42 loc/look/refine/grade = %+v", item)
+	}
+
+	if _, _, err := ParseTradeItem(Packet{ID: PacketZCAddExchangeItem2025, Data: data[:76]}); err == nil {
+		t.Fatal("ParseTradeItem 0x0B42 accepted a short packet")
+	}
+
+	zeny := make([]byte, tradeAddExchangeItem2025Size)
+	put16(zeny, 0, PacketZCAddExchangeItem2025)
+	put32(zeny, 7, 25000)
+	parsed, ok, err := ParseTradeItem(Packet{ID: PacketZCAddExchangeItem2025, Data: zeny})
+	if !ok || err != nil || parsed.ItemID != 0 || parsed.Amount != 25000 {
+		t.Fatalf("ParseTradeItem 0x0B42 zeny = %+v ok=%t err=%v", parsed, ok, err)
+	}
+}
