@@ -93,7 +93,8 @@ func localGuildIDFromSession(s *session.Session) uint32 {
 }
 
 func (m *System) HandleGuildMemberDeparture(ctx client.Context, departure network.GuildMemberDeparture) {
-	member, local := removeLocalGuildMemberByName(ctx, departure.CharName)
+	departure.CharName = guildDepartureName(ctx, departure.CharName, departure.CharID)
+	member, local := removeLocalGuildMember(ctx, departure.CharName, departure.CharID)
 	m.bindings.Console.AddGuildMessage("%s has withdrawn from the guild.", guildDisplayName(departure.CharName))
 	if reason := strings.TrimSpace(departure.Reason); reason != "" {
 		m.bindings.Console.AddGuildMessage("Secession reason: %s", reason)
@@ -110,7 +111,8 @@ func (m *System) HandleGuildMemberDeparture(ctx client.Context, departure networ
 }
 
 func (m *System) HandleGuildMemberExpulsion(ctx client.Context, expulsion network.GuildMemberExpulsion) {
-	member, local := removeLocalGuildMemberByName(ctx, expulsion.CharName)
+	expulsion.CharName = guildDepartureName(ctx, expulsion.CharName, expulsion.CharID)
+	member, local := removeLocalGuildMember(ctx, expulsion.CharName, expulsion.CharID)
 	m.bindings.Console.AddGuildMessage("%s has been expelled from the guild.", guildDisplayName(expulsion.CharName))
 	if reason := strings.TrimSpace(expulsion.Reason); reason != "" {
 		m.bindings.Console.AddGuildMessage("Expulsion reason: %s", reason)
@@ -138,6 +140,54 @@ func (m *System) HandleGuildDisbandResult(ctx client.Context, result network.Gui
 	default:
 		m.bindings.Console.AddErrorMessage("Guild disband failed.")
 	}
+}
+
+// guildDepartureName resolves the member name for 20250716 leave and expel
+// packets, which carry only the char id.
+func guildDepartureName(ctx client.Context, name string, charID uint32) string {
+	if name = strings.TrimSpace(name); name != "" || charID == 0 {
+		return name
+	}
+	return guildMemberNameByCharID(ctx, charID)
+}
+
+// guildMemberNameByCharID looks a char id up in the cached member list, then
+// the local character.
+func guildMemberNameByCharID(ctx client.Context, charID uint32) string {
+	if ctx.Session == nil || charID == 0 {
+		return ""
+	}
+	for _, member := range ctx.Session.Guild.Members {
+		if member.CharID == charID {
+			return strings.TrimSpace(member.CharName)
+		}
+	}
+	if charID == ctx.Session.CharID {
+		return strings.TrimSpace(ctx.Session.SelectedCharacter().Name)
+	}
+	return ""
+}
+
+// removeLocalGuildMember removes a member by char id when the packet has one,
+// otherwise by name. It reports whether the member is the local character.
+func removeLocalGuildMember(ctx client.Context, name string, charID uint32) (session.GuildMember, bool) {
+	if ctx.Session == nil || charID == 0 {
+		return removeLocalGuildMemberByName(ctx, name)
+	}
+	members := ctx.Session.Guild.Members
+	for i, member := range members {
+		if member.CharID != charID {
+			continue
+		}
+		copy(members[i:], members[i+1:])
+		ctx.Session.Guild.Members = members[:len(members)-1]
+		recountGuildOnlineMembers(&ctx.Session.Guild)
+		return member, charID == ctx.Session.CharID
+	}
+	if charID == ctx.Session.CharID {
+		return session.GuildMember{AccountID: ctx.Session.AccountID, CharID: charID}, true
+	}
+	return removeLocalGuildMemberByName(ctx, name)
 }
 
 func removeLocalGuildMemberByName(ctx client.Context, name string) (session.GuildMember, bool) {

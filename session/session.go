@@ -296,6 +296,7 @@ type GuildMember struct {
 	MemberExp    uint32
 	CurrentState uint32
 	PositionID   uint32
+	LastLogin    uint32
 	Memo         string
 	CharName     string
 }
@@ -332,6 +333,7 @@ func (s *Session) GuildRights() uint32 {
 }
 
 type GuildExpelHistory struct {
+	CharID   uint32
 	CharName string
 	Account  string
 	Reason   string
