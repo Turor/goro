@@ -58,6 +58,10 @@ type InventoryBagWindow struct {
 	amountPrompt  amountPrompt
 	pendingCard   uint16
 	tooltip       tooltipState
+	tooltipItem   session.InventoryItem
+	tooltipText   string
+	splash        cardHoverSplash
+	fitted        fittedImageCache
 	icons         map[inventoryBagIconKey]image.Image
 	iconMiss      map[inventoryBagIconKey]struct{}
 }
@@ -214,9 +218,10 @@ func (w *InventoryBagWindow) KeyboardShortcutsBlocked() bool {
 }
 
 func (w *InventoryBagWindow) DrawTooltip(ctx Context, screen *render.Frame) {
-	if w.dragActive {
+	if w.dragActive || !w.tooltip.Open() {
 		return
 	}
+	w.splash.draw(ctx, screen)
 	w.tooltip.Draw(ctx, screen)
 }
 
@@ -263,6 +268,7 @@ func (w *InventoryBagWindow) widgetTree(ctx Context, itemInfo *ItemWindows) widg
 		icons:     w.itemIcons(ctx, items),
 		amounts:   inventoryGridAmountLabels(items),
 		viewWidth: inventoryBagViewW,
+		fitted:    &w.fitted,
 		onPress:   func(item session.InventoryItem) { w.startItemDragOrActivate(ctx, item) },
 		onHover:   func(item session.InventoryItem) { w.showTooltip(ctx, item) },
 		onLeave:   func() { w.hideTooltip() },
@@ -369,12 +375,39 @@ func (w *InventoryBagWindow) showTooltip(ctx Context, item session.InventoryItem
 		w.hideTooltip()
 		return
 	}
-	text := inventoryItemDisplayName(ctx.Resources, item)
-	w.tooltip.Show(ctx, text, ctx.Input.MouseX, ctx.Input.MouseY+inventoryBagTooltipBelow, ctx.Input.MouseY-inventoryBagTooltipAbove)
+	// The name and the card splash only change with the cell. A move inside
+	// the same cell just follows the pointer.
+	if item != w.tooltipItem || w.tooltipText == "" {
+		w.tooltipItem = item
+		w.tooltipText = inventoryItemDisplayName(ctx.Resources, item)
+		w.splash.arm(ctx, item)
+	}
+	w.tooltip.Show(ctx, w.tooltipText, ctx.Input.MouseX, ctx.Input.MouseY+inventoryBagTooltipBelow, ctx.Input.MouseY-inventoryBagTooltipAbove)
+	w.splash.follow(ctx.Input.MouseX, ctx.Input.MouseY)
 }
 
 func (w *InventoryBagWindow) hideTooltip() {
 	w.tooltip.Hide()
+	w.tooltipItem = session.InventoryItem{}
+	w.tooltipText = ""
+	w.splash.clear()
+}
+
+// UpdateCardSplash loads the illustration of the card under the pointer. It
+// runs on the update after the hover, never inside the pointer handler.
+func (w *InventoryBagWindow) UpdateCardSplash(ctx Context, assets any) {
+	if !w.IsOpen() || !w.tooltip.Open() {
+		return
+	}
+	w.splash.update(ctx, assets)
+}
+
+// CardSplashItem is the card whose illustration is showing, or 0.
+func (w *InventoryBagWindow) CardSplashItem() uint32 {
+	if !w.splash.visible() {
+		return 0
+	}
+	return w.splash.itemID
 }
 
 func (w *InventoryBagWindow) pointInside(x, y int) bool {
@@ -577,6 +610,9 @@ type inventoryGridConfig struct {
 	onHover      func(session.InventoryItem)
 	onLeave      func()
 	onRightClick func(session.InventoryItem, int, int)
+	// fitted keeps scaled icons across repaints and rebuilds; nil scales on
+	// every draw.
+	fitted *fittedImageCache
 }
 
 type inventoryGridWidget struct {
@@ -584,13 +620,70 @@ type inventoryGridWidget struct {
 	cfg      inventoryGridConfig
 	hovered  int
 	laidCell float32
+	// damage carries the cell the hover left and the cell it entered. The
+	// grid draws nothing for a hover change itself: those two cells are the
+	// whole dirty region, so a sweep repaints two cells and not the bag.
+	damage [2]*inventoryCellDamage
 }
 
 func newInventoryGridWidget(cfg inventoryGridConfig) *inventoryGridWidget {
 	w := &inventoryGridWidget{cfg: cfg, hovered: -1}
 	w.SetVisible(true)
 	w.SetEnabled(true)
+	for i := range w.damage {
+		d := &inventoryCellDamage{}
+		d.SetVisible(true)
+		d.SetEnabled(false)
+		d.SetParent(w)
+		w.AddChild(d)
+		w.damage[i] = d
+	}
 	return w
+}
+
+// setHovered moves the highlight and marks the old and new cell dirty.
+func (w *inventoryGridWidget) setHovered(index int) {
+	if index == w.hovered {
+		return
+	}
+	old := w.hovered
+	w.hovered = index
+	offset := w.ScreenBounds().Min.Sub(w.Bounds().Min)
+	if old >= 0 {
+		w.damage[0].add(w.cellBounds(old), offset)
+	}
+	if index >= 0 {
+		w.damage[1].add(w.cellBounds(index), offset)
+	}
+}
+
+// inventoryCellDamage paints nothing. The dirty-region pass repaints the
+// screen rectangle a dirty widget reports, so this carries one cell's rect
+// and the grid underneath replays only that cell.
+type inventoryCellDamage struct {
+	widget.WidgetBase
+}
+
+func (d *inventoryCellDamage) Layout(widget.Context, geometry.Constraints) geometry.Size {
+	return d.Bounds().Size()
+}
+
+func (d *inventoryCellDamage) Draw(widget.Context, widget.Canvas) {}
+
+func (d *inventoryCellDamage) Event(widget.Context, event.Event) bool { return false }
+
+// add grows the pending damage by rect. Damage already painted is replaced, so
+// a later move does not repaint an old union.
+func (d *inventoryCellDamage) add(rect geometry.Rect, offset geometry.Point) {
+	if d == nil || rect.IsEmpty() {
+		return
+	}
+	if d.NeedsRedraw() && !d.Bounds().IsEmpty() {
+		rect = rect.Union(d.Bounds())
+	}
+	d.SetBounds(rect)
+	d.SetScreenOrigin(offset.Add(rect.Min))
+	d.SetNeedsRedraw(true)
 }
 
 func (w *inventoryGridWidget) Layout(ctx widget.Context, constraints geometry.Constraints) geometry.Size {
@@ -614,11 +707,20 @@ func (w *inventoryGridWidget) Layout(ctx widget.Context, constraints geometry.Co
 
 func (w *inventoryGridWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	bounds := w.Bounds()
-	canvas.DrawRect(bounds, rotheme.Default.Colors.WindowBody)
+	// Fill only the part being repainted. A hover dirties one or two cells, and
+	// rasterising the whole grid background for that was most of the frame.
+	clip := canvas.ClipBounds()
+	if !clip.IsEmpty() {
+		local := geometry.FromPointSize(clip.Min.Sub(canvas.TransformOffset()), clip.Size())
+		if visible := bounds.Intersection(local); !visible.IsEmpty() {
+			canvas.DrawRect(visible, rotheme.Default.Colors.WindowBody)
+		}
+	}
 	startRow, endRow := w.visibleRows(canvas)
+	startCol, endCol := w.visibleCols(canvas)
 	cols := w.cols()
 	for row := startRow; row < endRow; row++ {
-		for col := 0; col < cols; col++ {
+		for col := startCol; col < endCol; col++ {
 			index := row*cols + col
 			cell := w.cellBounds(index)
 			drawInventoryGridCellShadow(canvas, cell, index == w.hovered)
@@ -627,11 +729,18 @@ func (w *inventoryGridWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	startIndex := startRow * cols
 	endIndex := minInt(len(w.cfg.items), endRow*cols)
 	for i := startIndex; i < endIndex; i++ {
+		if col := i % cols; col < startCol || col >= endCol {
+			continue
+		}
 		item := w.cfg.items[i]
 		cell := w.cellBounds(i)
 		if i < len(w.cfg.icons) && w.cfg.icons[i] != nil {
-			pad := cell.Width() * inventoryBagIconPad / float32(inventoryBagCell)
-			drawFittedImage(canvas, w.cfg.icons[i], geometry.NewRect(cell.Min.X+pad, cell.Min.Y+pad, cell.Width()-pad*2, cell.Height()-pad*2))
+			// Inset from the cell pitch, not the drawn cell: that one is a
+			// pixel short for the grid line, which shrank every 24px icon to
+			// 23px and resampled it on every repaint.
+			pitch := w.cellPitch()
+			pad := pitch * inventoryBagIconPad / float32(inventoryBagCell)
+			drawFittedImageCached(canvas, w.cfg.icons[i], geometry.NewRect(cell.Min.X+pad, cell.Min.Y+pad, pitch-pad*2, pitch-pad*2), w.cfg.fitted)
 		}
 		if item.Amount > 1 {
 			amount := ""
@@ -702,13 +811,39 @@ func (w *inventoryGridWidget) visibleRows(canvas widget.Canvas) (int, int) {
 	return start, end
 }
 
+// visibleCols is visibleRows across: a dirty region of one or two cells
+// replays only the columns it covers, not every icon in the row.
+func (w *inventoryGridWidget) visibleCols(canvas widget.Canvas) (int, int) {
+	cols := w.cols()
+	clip := canvas.ClipBounds()
+	if cols <= 0 || clip.IsEmpty() {
+		return 0, 0
+	}
+	cell := w.laidCell
+	if cell <= 0 {
+		cell = float32(w.cellSize())
+	}
+	offset := canvas.TransformOffset()
+	left := clip.Min.X - offset.X - w.Bounds().Min.X
+	right := clip.Max.X - offset.X - w.Bounds().Min.X
+	if right <= 0 || left >= float32(cols)*cell {
+		return 0, 0
+	}
+	start := maxInt(0, int(left/cell))
+	end := minInt(cols, int(right/cell)+1)
+	if end < start {
+		end = start
+	}
+	return start, end
+}
+
 func (w *inventoryGridWidget) Event(ctx widget.Context, e event.Event) bool {
 	switch ev := e.(type) {
 	case *event.MouseEvent:
 		index := w.indexAt(ev.Position)
 		switch ev.MouseType {
 		case event.MouseEnter, event.MouseMove:
-			w.hovered = index
+			w.setHovered(index)
 			if index >= 0 && index < len(w.cfg.items) {
 				if w.cfg.onHover != nil {
 					w.cfg.onHover(w.cfg.items[index])
@@ -722,7 +857,7 @@ func (w *inventoryGridWidget) Event(ctx widget.Context, e event.Event) bool {
 			}
 			return true
 		case event.MouseLeave:
-			w.hovered = -1
+			w.setHovered(-1)
 			if w.cfg.onLeave != nil {
 				w.cfg.onLeave()
 			}
@@ -748,6 +883,14 @@ func (w *inventoryGridWidget) Event(ctx widget.Context, e event.Event) bool {
 		return true
 	}
 	return false
+}
+
+// cellPitch is the laid-out distance between cell origins.
+func (w *inventoryGridWidget) cellPitch() float32 {
+	if w.laidCell > 0 {
+		return w.laidCell
+	}
+	return float32(w.cellSize())
 }
 
 func (w *inventoryGridWidget) cellBounds(index int) geometry.Rect {
