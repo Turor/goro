@@ -778,7 +778,7 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 		if skill.Level > 0 && shortcutShowsSkillLevel(shortcutSkillMaxLevel(w.bar.ctx.Resources, skill)) {
 			labelX := bounds.Width() * float32(shortcutSkillLabelX) / float32(shortcutSlot)
 			labelInset := bounds.Width() * float32(shortcutSkillLabelInset) / float32(shortcutSlot)
-			drawShortcutOutlinedText(canvas, fmt.Sprintf("Lv%d", skill.Level),
+			drawShortcutOutlinedText(canvas, shortcutLevelLabel(skill.Level),
 				geometry.NewRect(bounds.Min.X+labelX, bounds.Min.Y, bounds.Width()-labelInset, labelH), widget.TextAlignLeft)
 		}
 	}
@@ -1156,3 +1156,7 @@ func shortcutSkillByID(s *session.Session, skillID uint16) (session.Skill, bool)
 	}
 	return session.Skill{}, false
 }
+
+// shortcutLevelLabel is the bare level number drawn in the slot's top-left
+// corner; the item stack count uses the bottom-right corner.
+func shortcutLevelLabel(level int) string { return fmt.Sprintf("%d", level) }
