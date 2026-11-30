@@ -480,6 +480,10 @@ func ApplyLocalGuildMenuAccess(ctx client.Context, access network.GuildMenuAcces
 }
 
 func ApplyLocalGuildDetails(ctx client.Context, info network.GuildInfo) {
+	previousGuildID := uint32(0)
+	if ctx.Session != nil {
+		previousGuildID = ctx.Session.Guild.ID
+	}
 	applyLocalGuildInfo(ctx, info.GuildID, info.EmblemVersion, info.GuildName)
 	if ctx.Session != nil {
 		isMaster := ctx.Session.Guild.IsMaster
@@ -502,6 +506,10 @@ func ApplyLocalGuildDetails(ctx client.Context, info network.GuildInfo) {
 		noticeSubject := ctx.Session.Guild.NoticeSubject
 		notice := ctx.Session.Guild.Notice
 		relations := ctx.Session.Guild.Relations
+		castles := ctx.Session.Guild.Castles
+		if previousGuildID != 0 && previousGuildID != info.GuildID {
+			castles = nil
+		}
 		ctx.Session.Guild = session.Guild{
 			ID:               info.GuildID,
 			IsMaster:         isMaster,
@@ -529,6 +537,7 @@ func ApplyLocalGuildDetails(ctx client.Context, info network.GuildInfo) {
 			NoticeSubject:    noticeSubject,
 			Notice:           notice,
 			Relations:        relations,
+			Castles:          castles,
 		}
 	}
 }
@@ -915,6 +924,10 @@ func (m *System) UpdateGuildWindow(ctx client.Context, shortcuts *gameui.Shortcu
 			m.updateGuildNotice(ctx, action.NoticeSubject, action.Notice)
 		} else if action.DeleteRelation != nil {
 			m.openDeleteGuildRelationConfirm(ctx, action.DeleteRelation.Relation)
+		} else if action.RequestCastleID != 0 {
+			m.RequestGuildCastleInvestment(ctx, action.RequestCastleID)
+		} else if action.TeleportCastleID != 0 {
+			m.openGuildCastleTeleportConfirm(ctx, action.TeleportCastleID)
 		} else if action.MemberAction != nil {
 			if action.MemberAction.Kind == gameui.GuildMemberActionWhisper {
 				m.bindings.Windows.WhisperWindows.Open(ctx, action.MemberAction.Member.CharName)

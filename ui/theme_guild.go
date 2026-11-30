@@ -8,7 +8,7 @@ import (
 // [guild] defaults: guild info, members, positions, skills, history and notice.
 var (
 	guildWindowWidth     = 400
-	guildWindowHeight    = 325
+	guildWindowHeight    = 400
 	guildWindowTabHeight = 23
 	guildWindowTabWidth  = 68
 	guildTabStripGap     = -1
@@ -57,6 +57,15 @@ var (
 	guildRelationRowH    = 13
 	guildRelationTextX   = 2
 	guildRelationTextW   = 4
+	guildCastleRows      = 4
+	guildCastleW         = 176
+	guildCastleH         = 60
+	guildCastlePadX      = 3
+	guildCastlePadY      = 1
+	guildCastleRowW      = 168
+	guildCastleRowH      = 14
+	guildCastleTextX     = 2
+	guildCastleTextW     = 4
 	guildFramePad        = 4
 	guildPlaceholderPad  = 10
 	guildTooltipW        = 292
@@ -142,6 +151,15 @@ func init() {
 	s.Int("relation_row_height", &guildRelationRowH, 8, 40, "alliance row height")
 	s.Int("relation_text_x", &guildRelationTextX, 0, 16, "alliance name left inset")
 	s.Int("relation_text_inset", &guildRelationTextW, 0, 24, "alliance name width inset")
+	s.Int("castle_rows", &guildCastleRows, 1, 16, "owned castle names shown")
+	s.Int("castle_width", &guildCastleW, 60, 400, "castle list width")
+	s.Int("castle_height", &guildCastleH, 16, 200, "castle list height")
+	s.Int("castle_padding_x", &guildCastlePadX, 0, 16, "castle list horizontal padding")
+	s.Int("castle_padding_y", &guildCastlePadY, 0, 16, "castle list vertical padding")
+	s.Int("castle_row_width", &guildCastleRowW, 40, 400, "castle row width")
+	s.Int("castle_row_height", &guildCastleRowH, 8, 40, "castle row height")
+	s.Int("castle_text_x", &guildCastleTextX, 0, 16, "castle name left inset")
+	s.Int("castle_text_inset", &guildCastleTextW, 0, 24, "castle name width inset")
 	s.Int("frame_padding", &guildFramePad, 0, 16, "framed box padding")
 	s.Int("placeholder_padding", &guildPlaceholderPad, 0, 32, "empty tab padding")
 	s.Int("tooltip_width", &guildTooltipW, 80, 800, "skill tooltip width")

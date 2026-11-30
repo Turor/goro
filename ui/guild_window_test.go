@@ -908,3 +908,55 @@ func TestGuildMemberContextWhisperNeedsNoManagementRights(t *testing.T) {
 		t.Fatal("guild master menu must offer both Whisper and Expel")
 	}
 }
+
+func TestGuildCastleRowSelectsAndRequestsTeleport(t *testing.T) {
+	castle := session.GuildCastle{ID: 1, Economy: 10, Defense: 8, HasInvestment: true}
+	window := &GuildWindow{}
+	row := &guildCastleRowWidget{
+		castle: castle,
+		onSelect: func() {
+			window.selectedCastle = castle.ID
+			window.action.RequestCastleID = castle.ID
+		},
+		onTeleport: func() {
+			window.action.TeleportCastleID = castle.ID
+		},
+	}
+	row.Event(widget.NewContext(), event.NewMouseEvent(event.MousePress, event.ButtonLeft, 0, geometry.Point{}, geometry.Point{}, 0))
+	action := window.PopAction()
+	if action.RequestCastleID != 1 || window.selectedCastle != 1 {
+		t.Fatalf("select action = %+v selected=%d", action, window.selectedCastle)
+	}
+	row.Event(widget.NewContext(), event.NewMouseEvent(event.MousePress, event.ButtonRight, 0, geometry.Point{}, geometry.Point{}, 0))
+	action = window.PopAction()
+	if action.TeleportCastleID != 1 {
+		t.Fatalf("teleport action = %+v", action)
+	}
+	if session.GuildCastleLabel(castle) != "Kriemhild  E10 D8" {
+		t.Fatalf("label = %q", session.GuildCastleLabel(castle))
+	}
+}
+
+func TestGuildSessionSnapshotIncludesAlliancesAndCastles(t *testing.T) {
+	s := &session.Session{
+		GuildID: 4,
+		Guild: session.Guild{
+			ID: 4,
+			Relations: []session.GuildRelation{
+				{Relation: session.GuildRelationAlliance, GuildID: 11, Name: "AlliedGuild"},
+				{Relation: session.GuildRelationOpposition, GuildID: 22, Name: "EnemyGuild"},
+			},
+			Castles: []session.GuildCastle{{ID: 1, Economy: 32, Defense: 18, HasInvestment: true}},
+		},
+	}
+	first := guildWindowSnapshot(s)
+	s.Guild.Castles[0].Economy = 40
+	if guildWindowSnapshot(s) == first {
+		t.Fatal("castle investment change did not bust the snapshot")
+	}
+	s.Guild.Castles[0].Economy = 32
+	s.Guild.Relations[0].Name = "Renamed"
+	if guildWindowSnapshot(s) == first {
+		t.Fatal("alliance rename did not bust the snapshot")
+	}
+}

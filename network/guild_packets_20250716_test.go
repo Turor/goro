@@ -3,6 +3,7 @@ package network
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"testing"
 )
 
@@ -229,5 +230,186 @@ func TestParseGuildPositionTitle0AFD(t *testing.T) {
 	none := (&guildFixture{}).u16(0).u16(0).u32(2000001).varPacket(PacketZCGuildPositionTitle)
 	if got, ok, err := ParseGuildPositionTitle(none); err != nil || !ok || got.Title != "" {
 		t.Fatalf("no title = %+v ok=%v err=%v", got, ok, err)
+	}
+}
+
+func (f *guildFixture) i32(v int32) *guildFixture {
+	_ = binary.Write(&f.Buffer, binary.LittleEndian, v)
+	return f
+}
+
+func (f *guildFixture) i16(v int16) *guildFixture {
+	_ = binary.Write(&f.Buffer, binary.LittleEndian, v)
+	return f
+}
+
+// struct PACKET_ZC_MYGUILD_BASIC_INFO 0x014C, RELATED_GUILD_INFO is 32 bytes each.
+func TestParseGuildRelations014C(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u16(0).
+		u32(0).u32(11).str("AlliedGuild", 24).
+		u32(1).u32(22).str("EnemyGuild", 24)
+	p := f.varPacket(PacketZCGuildRelations)
+	if len(p.Data) != 4+32+32 {
+		t.Fatalf("fixture len %d", len(p.Data))
+	}
+	checkPacketLen20250716(t, p)
+	relations, ok, err := ParseGuildRelations(p)
+	if err != nil || !ok || len(relations) != 2 {
+		t.Fatalf("parse: ok=%v err=%v relations=%+v", ok, err, relations)
+	}
+	if relations[0] != (GuildRelation{Relation: 0, GuildID: 11, Name: "AlliedGuild"}) {
+		t.Fatalf("ally = %+v", relations[0])
+	}
+	if relations[1] != (GuildRelation{Relation: 1, GuildID: 22, Name: "EnemyGuild"}) {
+		t.Fatalf("enemy = %+v", relations[1])
+	}
+}
+
+func TestParseGuildRelations014CRejectsOddLength(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u16(0).u32(0).u32(11).str("AlliedGuild", 23)
+	p := f.varPacket(PacketZCGuildRelations)
+	if _, ok, err := ParseGuildRelations(p); !ok || err == nil {
+		t.Fatal("expected odd-length rejection")
+	}
+}
+
+// ZC_REQ_ALLY_GUILD 0x0171: <account>.L <guild name>.24B, 30 bytes.
+func TestParseGuildAllianceRequest0171(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u32(2000100).str("OfferGuild", 24)
+	p := f.packet(PacketZCGuildAllianceRequest)
+	if len(p.Data) != 30 {
+		t.Fatalf("fixture len %d", len(p.Data))
+	}
+	checkPacketLen20250716(t, p)
+	req, ok, err := ParseGuildAllianceRequest(p)
+	if err != nil || !ok || req.AccountID != 2000100 || req.GuildName != "OfferGuild" {
+		t.Fatalf("parse: ok=%v err=%v req=%+v", ok, err, req)
+	}
+}
+
+// ZC_ACK_REQ_ALLY_GUILD 0x0173 <answer>.B, 3 bytes.
+func TestParseGuildAllianceResult0173(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u8(2)
+	p := f.packet(PacketZCGuildAllianceResult)
+	checkPacketLen20250716(t, p)
+	res, ok, err := ParseGuildAllianceResult(p)
+	if err != nil || !ok || res.Result != 2 {
+		t.Fatalf("parse: ok=%v err=%v res=%+v", ok, err, res)
+	}
+}
+
+// ZC_ACK_REQ_HOSTILE_GUILD 0x0181 <result>.B, 3 bytes.
+func TestParseGuildHostilityResult0181(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u8(0)
+	p := f.packet(PacketZCGuildHostilityResult)
+	checkPacketLen20250716(t, p)
+	res, ok, err := ParseGuildHostilityResult(p)
+	if err != nil || !ok || res.Result != 0 {
+		t.Fatalf("parse: ok=%v err=%v res=%+v", ok, err, res)
+	}
+}
+
+// ZC_DELETE_RELATED_GUILD 0x0184 <guild id>.L <relation>.L, 10 bytes.
+func TestParseGuildRelationDeleted0184(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u32(22).u32(1)
+	p := f.packet(PacketZCGuildRelationDeleted)
+	checkPacketLen20250716(t, p)
+	res, ok, err := ParseGuildRelationDeleted(p)
+	if err != nil || !ok || res.GuildID != 22 || res.Relation != 1 {
+		t.Fatalf("parse: ok=%v err=%v res=%+v", ok, err, res)
+	}
+}
+
+// ZC_ADD_RELATED_GUILD 0x0185 <relation>.L <guild id>.L <name>.24B, 34 bytes.
+func TestParseGuildRelationAdded0185(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u32(0).u32(11).str("AlliedGuild", 24)
+	p := f.packet(PacketZCGuildRelationAdded)
+	checkPacketLen20250716(t, p)
+	res, ok, err := ParseGuildRelationAdded(p)
+	if err != nil || !ok || res != (GuildRelation{Relation: 0, GuildID: 11, Name: "AlliedGuild"}) {
+		t.Fatalf("parse: ok=%v err=%v res=%+v", ok, err, res)
+	}
+}
+
+// struct PACKET_ZC_GUILD_AGIT_INFO 0x0B27: packetType, packetLength, castle_list[] int8.
+func TestParseGuildAgitInfo0B27(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u16(0).u8(1).u8(16).u8(21)
+	p := f.varPacket(PacketZCGuildAgitInfo)
+	if len(p.Data) != 7 {
+		t.Fatalf("fixture len %d", len(p.Data))
+	}
+	checkPacketLen20250716(t, p)
+	info, ok, err := ParseGuildAgitInfo(p)
+	if err != nil || !ok {
+		t.Fatalf("parse: ok=%v err=%v", ok, err)
+	}
+	if got := fmt.Sprintf("%v", info.CastleIDs); got != "[1 16 21]" {
+		t.Fatalf("castle ids = %v", info.CastleIDs)
+	}
+}
+
+func TestParseGuildAgitInfo0B27SkipsZeroAndEmpty(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u16(0)
+	p := f.varPacket(PacketZCGuildAgitInfo)
+	info, ok, err := ParseGuildAgitInfo(p)
+	if err != nil || !ok || len(info.CastleIDs) != 0 {
+		t.Fatalf("empty: ok=%v err=%v info=%+v", ok, err, info)
+	}
+	f = &guildFixture{}
+	f.u16(0).u16(0).u8(0).u8(5).u8(0)
+	p = f.varPacket(PacketZCGuildAgitInfo)
+	info, ok, err = ParseGuildAgitInfo(p)
+	if err != nil || !ok || len(info.CastleIDs) != 1 || info.CastleIDs[0] != 5 {
+		t.Fatalf("skip zero: ok=%v err=%v info=%+v", ok, err, info)
+	}
+}
+
+// struct PACKET_ZC_REQ_ACK_AGIT_INVESTMENT 0x0B2D, 11 bytes.
+func TestParseAgitInvestment0B2D(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).u8(1).i32(32).i32(18)
+	p := f.packet(PacketZCAgitInvestmentAck)
+	if len(p.Data) != 11 {
+		t.Fatalf("fixture len %d", len(p.Data))
+	}
+	checkPacketLen20250716(t, p)
+	inv, ok, err := ParseAgitInvestment(p)
+	if err != nil || !ok || inv != (AgitInvestment{CastleID: 1, Economy: 32, Defense: 18}) {
+		t.Fatalf("parse: ok=%v err=%v inv=%+v", ok, err, inv)
+	}
+}
+
+// struct PACKET_ZC_REQ_ACK_MOVE_GUILD_AGIT 0x0B2E, 4 bytes.
+func TestParseMoveGuildAgitResult0B2E(t *testing.T) {
+	f := &guildFixture{}
+	f.u16(0).i16(MoveGuildAgitNotEnoughZeny)
+	p := f.packet(PacketZCMoveGuildAgitAck)
+	if len(p.Data) != 4 {
+		t.Fatalf("fixture len %d", len(p.Data))
+	}
+	checkPacketLen20250716(t, p)
+	res, ok, err := ParseMoveGuildAgitResult(p)
+	if err != nil || !ok || res.Result != MoveGuildAgitNotEnoughZeny {
+		t.Fatalf("parse: ok=%v err=%v res=%+v", ok, err, res)
+	}
+}
+
+func TestBuildCastleRequestPackets(t *testing.T) {
+	invest := BuildAgitInvestmentRequestPacket(7)
+	if len(invest) != 3 || binary.LittleEndian.Uint16(invest[0:2]) != PacketCZReqAgitInvestment || invest[2] != 7 {
+		t.Fatalf("investment packet = %x", invest)
+	}
+	move := BuildMoveGuildAgitPacket(21)
+	if len(move) != 3 || binary.LittleEndian.Uint16(move[0:2]) != PacketCZReqMoveGuildAgit || move[2] != 21 {
+		t.Fatalf("move packet = %x", move)
 	}
 }
