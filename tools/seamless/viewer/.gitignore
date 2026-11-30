@@ -2,3 +2,4 @@ data/
 build-web/
 .godot/
 shots/
+build-linux/

@@ -128,3 +128,59 @@ func TestSWMRoundTrip(t *testing.T) {
 		t.Fatalf("height %d", v)
 	}
 }
+
+func pairWarps(a, b string, id int) []Warp {
+	// a | b side by side, a to the west
+	return []Warp{{ID: id, Src: a, X: 98, Y: 50, Dst: b, DX: 5, DY: 50}, {ID: id + 1, Src: b, X: 1, Y: 50, Dst: a, DX: 94, DY: 50}}
+}
+
+func TestHeightOffset(t *testing.T) {
+	maps := map[string]*MapInfo{"a": box("a", 100, 100), "b": box("b", 100, 100), "c": box("c", 100, 100)}
+	for i := range maps["b"].Height {
+		maps["b"].Height[i] = 10
+	}
+	ws := append(pairWarps("a", "b", 0), pairWarps("b", "c", 2)...)
+	w := BuildWorld(maps, ws, 10, "a")
+	r := resolveHeight(w, PlanEntry{ID: "H", Type: "height_offset", Maps: []string{"b*"}})
+	if r.Status != "ok" || r.Height == nil {
+		t.Fatalf("%+v", r)
+	}
+	h := r.Height
+	if h.Uniform < 9.9 || h.Uniform > 10.1 || h.PerMap["b"] < 9.9 || h.PerMap["b"] > 10.1 {
+		t.Fatalf("uniform %v per map %v", h.Uniform, h.PerMap)
+	}
+	for _, s := range h.Seams {
+		if !s.Boundary || s.RawStep < 9.9 || s.UniformStep > 0.1 || s.PerMapStep > 0.1 {
+			t.Fatalf("seam %+v", s)
+		}
+	}
+}
+
+func TestNewMapSpacing(t *testing.T) {
+	maps := map[string]*MapInfo{"s": box("s", 100, 100), "x": box("x", 100, 100), "f": box("f", 100, 100), "y": box("y", 100, 100)}
+	ws := append(pairWarps("s", "x", 0), pairWarps("f", "y", 2)...)
+	w := BuildWorld(maps, ws, 10, "s")
+	if w.Component["s"] == w.Component["f"] {
+		t.Fatal("s and f should start in different groups")
+	}
+	e := PlanEntry{ID: "N", Type: "new_map", Maps: []string{"n", "s", "f"}, Side: "N", Offset: &Pt{0, 80},
+		Search: &OffsetSearch{DX: [2]int{0, 0}, DY: [2]int{0, 200}, Step: 10}}
+	r, nm, links := resolveNewMap(w, e)
+	if r.Status != "ok" || nm == nil || len(links) != 2 {
+		t.Fatalf("%+v", r)
+	}
+	if r.NewMap.Spacing != 50 || nm.W != 100 || nm.H != 50 || r.NewMap.Overlap != 0 {
+		t.Fatalf("%+v", r.NewMap)
+	}
+	all := map[string]*MapInfo{"n": nm}
+	for k, v := range maps {
+		all[k] = v
+	}
+	w2 := BuildWorldOpts(all, ws, 10, "s", Options{Links: links})
+	if len(w2.Components) != 1 {
+		t.Fatalf("groups %d", len(w2.Components))
+	}
+	if d := w2.Pos["f"].Sub(w2.Pos["s"]); d != (Pt{0, 130}) {
+		t.Fatalf("f at %v from s", d)
+	}
+}

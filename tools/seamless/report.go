@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strconv"
@@ -201,7 +202,7 @@ func (w *World) WriteOutputs(dir string) (Summary, error) {
 	return sum, os.WriteFile(dir+"/conflicts.md", []byte(w.markdown(sum)), 0o644)
 }
 
-func round2(f float64) float64 { return float64(int(f*100+0.5)) / 100 }
+func round2(f float64) float64 { return math.Round(f*100) / 100 }
 
 func (w *World) markdown(s Summary) string {
 	var b strings.Builder

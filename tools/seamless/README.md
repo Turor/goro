@@ -67,6 +67,8 @@ the maps (real map names). Types:
 | `extend_plain` | maps[0] gets a plain ring (growing the map when its walkable box reaches the edge); the other maps extend their plains toward it |
 | `portal_move` | maps[0]'s portal toward maps[1] moves to `side`; maps[1] builds a path/bridge toward it |
 | `reclassify` | reports the class and placement of the listed maps |
+| `height_offset` | how far a set of maps (globs allowed, e.g. `"yuno_fild*"`) sits above the outside maps it meets: solved z per map, the *world drop* to the outside maps' median level, the *terrain drop* (edit to the stored heights, no runtime offsets) per map and for the whole set, and every seam's step before and after |
+| `new_map` | a new field `maps[0]` between `maps[1]` and `maps[2]` (on `side` of `maps[1]`), replacing the link entry `replaces` (its `offset`): `search` adds 0..`dy` cells of spacing and +-`dx` sideways, keeping the spacing whose groups claim the fewest walkable cells twice; the field is as wide as the shared span, as deep as the gap plus `seam_overlap` rows into each neighbour, all walkable, with a linear height ramp between the two edges. The report compares the plan with the replaced link against the plan with the new field. |
 
 `plan` writes `plan-report.md`/`.json` (per entry: offset source, anchors,
 gap, regions in local cells, estimate; before/after metrics; loops the links
@@ -83,11 +85,18 @@ A Godot 4.3 project (GL Compatibility, so it also exports to the web).
 placed map (`maps/<name>.swm`: `SWM1`, u16 w, h, step, int16 heights x4,
 walkable bytes). Groups that are not connected are laid side by side.
 
-Open `viewer/project.godot` in Godot 4.3 and run it, or export the `Web`
-preset (`godot --headless --path viewer --export-release Web build-web/index.html`).
+Open `viewer/project.godot` in Godot 4.3 and run it, or export the `Linux`
+preset (`godot --headless --path viewer --export-release Linux build-linux/goro-seamless-viewer.x86_64`,
+one self-contained binary) or the `Web` preset
+(`godot --headless --path viewer --export-release Web build-web/index.html`).
+`index.json` carries height presets (solved offsets, raw terrain, and per
+`height_offset` entry: the first map lowered by its world drop, the set
+flattened to its neighbours, raw terrain with the per-map terrain drops); the
+top drop-down or Z switches between them. New maps from `new_map` are pink.
 Controls: WASD move, Q/E down/up, right mouse drag to look, wheel for speed,
 Shift fast, V toggles 3x height, F toggles full detail. The jump list on the
 left lists numbered seams (plan entries first, then crossings; `[!]` = the
 crossing has issues) and the focus groups from `plan.yaml`.
 `godot --path viewer -- --shots <dir>` renders one PNG per group (needs a
-display; `xvfb-run` works).
+display; `xvfb-run` works), plus every height preset for groups whose name
+ends in `-height`.

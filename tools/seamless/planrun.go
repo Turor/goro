@@ -66,15 +66,17 @@ func (w *World) metrics() Metrics {
 
 // PlanReport is plan-report.json.
 type PlanReport struct {
-	Plan          string          `json:"plan"`
-	Entries       []PlanResult    `json:"entries"`
-	Before        Metrics         `json:"before"` // scan without the plan
-	After         Metrics         `json:"after"`  // keep_portal + links applied
-	ClosedLoops   []LinkClosure   `json:"closed_loops"`
-	ProblemCorner []LocalConflict `json:"problem_corners"`
-	NewOverlaps   []Overlap       `json:"new_non_neighbour_overlaps"`
-	EstCellsTotal int             `json:"est_cells_total"`
-	Alternatives  []Alternative   `json:"alternatives,omitempty"`
+	Plan    string       `json:"plan"`
+	Entries []PlanResult `json:"entries"`
+	Before  Metrics      `json:"before"` // scan without the plan
+	After   Metrics      `json:"after"`  // keep_portal + links applied
+	// WithoutNewMaps is the plan with the replaced links and no new maps
+	WithoutNewMaps *Metrics        `json:"after_without_new_maps,omitempty"`
+	ClosedLoops    []LinkClosure   `json:"closed_loops"`
+	ProblemCorner  []LocalConflict `json:"problem_corners"`
+	NewOverlaps    []Overlap       `json:"new_non_neighbour_overlaps"`
+	EstCellsTotal  int             `json:"est_cells_total"`
+	Alternatives   []Alternative   `json:"alternatives,omitempty"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -116,9 +118,27 @@ func runPlan(args []string) error {
 	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep})
 	var res []PlanResult
 	var links []Link
+	var newMaps []*MapInfo
+	var newLinks []Link
+	newSide := map[string]PlanEntry{}
+	replaced := map[string]bool{}
 	for _, e := range p.Entries {
 		var r PlanResult
-		if linkTypes[e.Type] {
+		if e.Type == "height_offset" {
+			r = resolveHeight(base, e)
+		} else if e.Type == "new_map" {
+			var nm *MapInfo
+			var nl []Link
+			r, nm, nl = resolveNewMap(base, e)
+			if nm != nil {
+				newMaps = append(newMaps, nm)
+				newLinks = append(newLinks, nl...)
+				newSide[nm.Name] = e
+				if e.Replaces != "" {
+					replaced[e.Replaces] = true
+				}
+			}
+		} else if linkTypes[e.Type] {
 			wd := e.Width
 			if wd == 0 {
 				wd = p.Width
@@ -132,8 +152,48 @@ func runPlan(args []string) error {
 		}
 		res = append(res, r)
 	}
+	for i := range res {
+		for _, e := range p.Entries {
+			if e.Type == "new_map" && e.Replaces == res[i].ID && replaced[res[i].ID] {
+				res[i].Detail = "replaced by " + e.ID + " (not applied): " + res[i].Detail
+			}
+		}
+	}
+	var withoutNew *Metrics
+	if len(newMaps) > 0 {
+		m := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links}).metrics()
+		withoutNew = &m
+		all := map[string]*MapInfo{}
+		for k, v := range maps {
+			all[k] = v
+		}
+		for _, nm := range newMaps {
+			all[nm.Name] = nm
+		}
+		maps = all
+		var kept []Link
+		for _, l := range links {
+			if !replaced[l.ID] {
+				kept = append(kept, l)
+			}
+		}
+		links = append(kept, newLinks...)
+	}
 	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
-	rep := PlanReport{Plan: *planPath, Entries: res, Before: before.metrics(), After: after.metrics()}
+	for _, nm := range newMaps {
+		// ramp between the two edges in the final world's heights
+		e := newSide[nm.Name]
+		side := Side(strings.ToUpper(e.Side))
+		from := edgeHeight(maps[e.Maps[1]], side, after.Z[e.Maps[1]])
+		to := edgeHeight(maps[e.Maps[2]], opposite(side), after.Z[e.Maps[2]])
+		fillRamp(nm, side, from, to)
+		for i := range res {
+			if res[i].NewMap != nil && res[i].NewMap.Name == nm.Name {
+				res[i].NewMap.RampFrom, res[i].NewMap.RampTo = round2(from), round2(to)
+			}
+		}
+	}
+	rep := PlanReport{Plan: *planPath, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -182,7 +242,7 @@ func runPlan(args []string) error {
 		}
 	}
 	for _, r := range res {
-		if r.BestOffset == nil || !r.NewLink {
+		if r.BestOffset == nil || !r.NewLink || replaced[r.ID] {
 			continue
 		}
 		alt := append([]Link(nil), links...)
@@ -271,6 +331,32 @@ func (r PlanReport) markdown() string {
 	row("global non-neighbour overlaps (cells)", fmt.Sprintf("%d (%d)", r.Before.NonNbrOverlaps, r.Before.NonNbrCells), fmt.Sprintf("%d (%d)", r.After.NonNbrOverlaps, r.After.NonNbrCells))
 	for _, a := range r.Alternatives {
 		fmt.Fprintf(&b, "| with %s at searched offset %d,%d: global non-neighbour overlaps (cells) | | %d (%d) |\n", a.ID, a.Offset.X, a.Offset.Y, a.Metrics.NonNbrOverlaps, a.Metrics.NonNbrCells)
+	}
+	if w := r.WithoutNewMaps; w != nil {
+		b.WriteString("\n## New maps: replaced link vs new field\n\n| metric | plan with the replaced link | plan with the new field |\n|---|---|---|\n")
+		row("placed maps", w.Placed, r.After.Placed)
+		row("groups (largest)", fmt.Sprintf("%d (%d)", w.Groups, w.LargestGroup), fmt.Sprintf("%d (%d)", r.After.Groups, r.After.LargestGroup))
+		row("crossings lateral error >3", w.LateralBad, r.After.LateralBad)
+		row("local corner loops (worst cells)", fmt.Sprintf("%d (%.1f)", w.CornerLoops, w.WorstCornerLoop), fmt.Sprintf("%d (%.1f)", r.After.CornerLoops, r.After.WorstCornerLoop))
+		row("global non-neighbour overlaps (cells)", fmt.Sprintf("%d (%d)", w.NonNbrOverlaps, w.NonNbrCells), fmt.Sprintf("%d (%d)", r.After.NonNbrOverlaps, r.After.NonNbrCells))
+	}
+	for _, e := range r.Entries {
+		h := e.Height
+		if h == nil {
+			continue
+		}
+		fmt.Fprintf(&b, "\n## %s: height offset for %d maps\n\nHeights are GAT heights / 5 (cell units, up positive). *Solved z* is the runtime per-map offset (Prontera = 0); the outside maps the set meets sit at a median **%.1f**. *World drop* lowers a map to that level. *Terrain drop* is the edit to the stored heights (no runtime offsets) that makes the seams meet, outside maps unchanged; the whole set together would move by %.1f (median boundary seam).\n\n| map | solved z | world drop | terrain drop |\n|---|---|---|---|\n", e.ID, len(h.Maps), h.RingZ, h.Uniform)
+		for _, n := range h.Maps {
+			fmt.Fprintf(&b, "| %s | %.1f | %.1f | %.1f |\n", n, h.SolvedZ[n], h.WorldDrop[n], h.PerMap[n])
+		}
+		b.WriteString("\nSeams (step = height difference left on the cut; *terrain dz* > 0 means the set map's stored terrain is higher by that much; *world step after flattening* is the step a terrain ramp must absorb when the set is lowered by its world drops):\n\n| set map | other map | boundary | terrain dz | terrain step | after uniform terrain drop | after per-map terrain drops | world step today | world step after flattening |\n|---|---|---|---|---|---|---|---|---|\n")
+		for _, s := range h.Seams {
+			bd := ""
+			if s.Boundary {
+				bd = "yes"
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f |\n", s.In, s.Out, bd, s.TerrainDZ, s.RawStep, s.UniformStep, s.PerMapStep, s.WorldStep, s.FlatStep)
+		}
 	}
 	b.WriteString("\n## Plan links in the solve\n\n| id | maps | global sheet vs link offset | residual after solve |\n|---|---|---|---|\n")
 	for _, l := range r.ClosedLoops {
