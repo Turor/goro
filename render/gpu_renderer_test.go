@@ -27,6 +27,8 @@ func TestRendererShadersParse(t *testing.T) {
 		"billboard-array": worldBillboardArrayShaderWGSL,
 		"shadow":          shadowShaderWGSL,
 		"shadow-sprite":   shadowSpriteShaderWGSL,
+		"world-wboit":     worldShaderWGSL + wboitShaderWGSL,
+		"wboit-resolve":   wboitResolveShaderWGSL,
 	} {
 		ast, err := naga.Parse(source)
 		if err != nil {
@@ -52,6 +54,8 @@ func TestRendererShadersGenerateSPIRV(t *testing.T) {
 		"billboard-array": worldBillboardArrayShaderWGSL,
 		"shadow":          shadowShaderWGSL,
 		"shadow-sprite":   shadowSpriteShaderWGSL,
+		"world-wboit":     worldShaderWGSL + wboitShaderWGSL,
+		"wboit-resolve":   wboitResolveShaderWGSL,
 	} {
 		ast, err := naga.Parse(source)
 		if err != nil {

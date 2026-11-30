@@ -76,7 +76,7 @@ func (r *gpuRenderer) drawWorldAlpha(pass *wgpu.RenderPassEncoder, world worldFr
 		state.setVertexBuffer(pass, vertices)
 		state.setIndexBuffer(pass, indices)
 		for _, batch := range world.batches {
-			if batch.indexCount == 0 || batch.key.options.DepthWrite {
+			if batch.indexCount == 0 || batch.key.options.DepthWrite || r.wboitSkip(batch.key.options) {
 				continue
 			}
 			lateGeometry = lateGeometry || batch.key.options.AfterBillboards
@@ -90,7 +90,7 @@ func (r *gpuRenderer) drawWorldAlpha(pass *wgpu.RenderPassEncoder, world worldFr
 	}
 	for _, command := range meshes {
 		mesh := command.Mesh
-		if mesh == nil || mesh.options.DepthWrite {
+		if mesh == nil || mesh.options.DepthWrite || r.wboitSkip(mesh.options) {
 			continue
 		}
 		lateGeometry = lateGeometry || mesh.options.AfterBillboards
