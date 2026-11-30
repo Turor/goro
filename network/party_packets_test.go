@@ -156,3 +156,112 @@ func TestParsePartyPackets(t *testing.T) {
 		t.Fatalf("ParsePartyInviteConfig ok=%t err=%v config=%+v", ok, err, parsedConfig)
 	}
 }
+
+func TestParsePartyPackets20250716(t *testing.T) {
+	// PACKET_ZC_GROUP_LIST 0x0AE5: header 28, member 54 (AID, GID, name24, map16, leader, offline, job, level)
+	list := make([]byte, 28+54)
+	binary.LittleEndian.PutUint16(list[0:2], PacketZCGroupList2017)
+	binary.LittleEndian.PutUint16(list[2:4], uint16(len(list)))
+	copy(list[4:28], []byte("Alpha Party"))
+	binary.LittleEndian.PutUint32(list[28:32], 0x11223344)
+	binary.LittleEndian.PutUint32(list[32:36], 0x55667788)
+	copy(list[36:60], []byte("Alice"))
+	copy(list[60:76], []byte("prontera.gat"))
+	list[76] = 0 // leader
+	list[77] = 0 // online
+	binary.LittleEndian.PutUint16(list[78:80], 4002)
+	binary.LittleEndian.PutUint16(list[80:82], 99)
+	parsedList, ok, err := ParsePartyList(Packet{ID: PacketZCGroupList2017, Data: list})
+	if !ok || err != nil {
+		t.Fatalf("ParsePartyList 0x0AE5 ok=%t err=%v", ok, err)
+	}
+	if parsedList.Name != "Alpha Party" || len(parsedList.Members) != 1 {
+		t.Fatalf("list name/members = %+v", parsedList)
+	}
+	m := parsedList.Members[0]
+	if m.AccountID != 0x11223344 || m.CharID != 0x55667788 || m.Name != "Alice" || m.MapName != "prontera.gat" || m.Role != 0 || m.State != 0 || m.Job != 4002 || m.Level != 99 {
+		t.Fatalf("0x0AE5 member = %+v", m)
+	}
+
+	// PACKET_ZC_ADD_MEMBER_TO_GROUP 0x0AE4 is 89 bytes.
+	join := make([]byte, partyAddMemberLen2017)
+	binary.LittleEndian.PutUint16(join[0:2], PacketZCAddMemberToGroup2017)
+	binary.LittleEndian.PutUint32(join[2:6], 0x22334455)
+	binary.LittleEndian.PutUint32(join[6:10], 0x66778899)
+	binary.LittleEndian.PutUint32(join[10:14], 1) // not leader
+	binary.LittleEndian.PutUint16(join[14:16], 8) // job
+	binary.LittleEndian.PutUint16(join[16:18], 50)
+	binary.LittleEndian.PutUint16(join[18:20], 12)
+	binary.LittleEndian.PutUint16(join[20:22], 34)
+	join[22] = 0
+	copy(join[23:47], []byte("Beta Party"))
+	copy(join[47:71], []byte("Bob"))
+	copy(join[71:87], []byte("payon.gat"))
+	join[87] = 1
+	join[88] = 1
+	parsedJoin, ok, err := ParsePartyMemberJoin(Packet{ID: PacketZCAddMemberToGroup2017, Data: join})
+	if !ok || err != nil || parsedJoin.Name != "Bob" || parsedJoin.MapName != "payon.gat" || parsedJoin.CharID != 0x66778899 || parsedJoin.Job != 8 || parsedJoin.Level != 50 || parsedJoin.X != 12 || parsedJoin.Y != 34 || parsedJoin.Role != 1 || !parsedJoin.HasShareRules || parsedJoin.SharePickup != 1 || parsedJoin.ShareLoot != 1 {
+		t.Fatalf("ParsePartyMemberJoin 0x0AE4 ok=%t err=%v member=%+v", ok, err, parsedJoin)
+	}
+
+	job := make([]byte, 10)
+	binary.LittleEndian.PutUint16(job[0:2], PacketZCNotifyMemberInfo)
+	binary.LittleEndian.PutUint32(job[2:6], 0x22334455)
+	binary.LittleEndian.PutUint16(job[6:8], 8)
+	binary.LittleEndian.PutUint16(job[8:10], 51)
+	parsedJob, ok, err := ParsePartyMemberJobLevel(Packet{ID: PacketZCNotifyMemberInfo, Data: job})
+	if !ok || err != nil || parsedJob.AccountID != 0x22334455 || parsedJob.Job != 8 || parsedJob.Level != 51 {
+		t.Fatalf("ParsePartyMemberJobLevel ok=%t err=%v %+v", ok, err, parsedJob)
+	}
+
+	alive := make([]byte, 7)
+	binary.LittleEndian.PutUint16(alive[0:2], PacketZCGroupIsAlive)
+	binary.LittleEndian.PutUint32(alive[2:6], 0x22334455)
+	alive[6] = 1
+	parsedAlive, ok, err := ParsePartyMemberAlive(Packet{ID: PacketZCGroupIsAlive, Data: alive})
+	if !ok || err != nil || !parsedAlive.Dead || parsedAlive.AccountID != 0x22334455 {
+		t.Fatalf("ParsePartyMemberAlive ok=%t err=%v %+v", ok, err, parsedAlive)
+	}
+
+	leader := make([]byte, 10)
+	binary.LittleEndian.PutUint16(leader[0:2], PacketZCPartyLeaderChanged)
+	binary.LittleEndian.PutUint32(leader[2:6], 0x11223344)
+	binary.LittleEndian.PutUint32(leader[6:10], 0x22334455)
+	parsedLeader, ok, err := ParsePartyLeaderChanged(Packet{ID: PacketZCPartyLeaderChanged, Data: leader})
+	if !ok || err != nil || parsedLeader.PrevAccountID != 0x11223344 || parsedLeader.NewAccountID != 0x22334455 {
+		t.Fatalf("ParsePartyLeaderChanged ok=%t err=%v %+v", ok, err, parsedLeader)
+	}
+
+	opt := make([]byte, 8)
+	binary.LittleEndian.PutUint16(opt[0:2], PacketZCGroupInfoChange2)
+	binary.LittleEndian.PutUint32(opt[2:6], 1)
+	opt[6] = 1
+	opt[7] = 0
+	parsedOpt, ok, err := ParsePartyOption(Packet{ID: PacketZCGroupInfoChange2, Data: opt})
+	if !ok || err != nil || parsedOpt.ExpOption != 1 || parsedOpt.ItemPickup != 1 || parsedOpt.ItemDivision != 0 || !parsedOpt.HasItemRules {
+		t.Fatalf("ParsePartyOption 0x07D8 ok=%t err=%v %+v", ok, err, parsedOpt)
+	}
+
+	pickup := make([]byte, partyItemPickupLen2017)
+	binary.LittleEndian.PutUint16(pickup[0:2], PacketZCItemPickupParty2017)
+	binary.LittleEndian.PutUint32(pickup[2:6], 0x22334455)
+	binary.LittleEndian.PutUint32(pickup[6:10], 501)
+	pickup[10] = 1
+	pickup[11] = 0
+	binary.LittleEndian.PutUint32(pickup[12:16], 4001)
+	binary.LittleEndian.PutUint16(pickup[28:30], 2)
+	pickup[30] = 4
+	pickup[31] = 7
+	pickup[32] = 1
+	parsedPickup, ok, err := ParsePartyItemPickup(Packet{ID: PacketZCItemPickupParty2017, Data: pickup})
+	if !ok || err != nil || parsedPickup.AccountID != 0x22334455 || parsedPickup.ItemID != 501 || !parsedPickup.Identified || parsedPickup.Cards[0] != 4001 || parsedPickup.Location != 2 || parsedPickup.Type != 4 || parsedPickup.Refine != 7 || parsedPickup.Grade != 1 {
+		t.Fatalf("ParsePartyItemPickup 0x0B67 ok=%t err=%v %+v", ok, err, parsedPickup)
+	}
+
+	if pkt := BuildPartyChangeOptionPacket(1, 1, 0); len(pkt) != 8 || binary.LittleEndian.Uint16(pkt[0:2]) != PacketCZPartyChangeOption || binary.LittleEndian.Uint32(pkt[2:6]) != 1 || pkt[6] != 1 || pkt[7] != 0 {
+		t.Fatalf("BuildPartyChangeOptionPacket = %x", pkt)
+	}
+	if pkt := BuildPartyChangeLeaderPacket(0x22334455); len(pkt) != 6 || binary.LittleEndian.Uint16(pkt[0:2]) != PacketCZPartyChangeLeader || binary.LittleEndian.Uint32(pkt[2:6]) != 0x22334455 {
+		t.Fatalf("BuildPartyChangeLeaderPacket = %x", pkt)
+	}
+}

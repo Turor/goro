@@ -561,6 +561,8 @@ type Party struct {
 	Name          string
 	Members       []PartyMember
 	ExpShare      uint32
+	ItemPickup    uint8
+	ItemDivision  uint8
 	RefuseInvites bool
 }
 
@@ -570,6 +572,7 @@ func (p Party) Active() bool {
 
 type PartyMember struct {
 	AccountID uint32
+	CharID    uint32
 	Name      string
 	MapName   string
 	Role      uint32
@@ -578,6 +581,8 @@ type PartyMember struct {
 	Y         int
 	HP        int
 	MaxHP     int
+	Job       int16
+	Level     int16
 	Dead      bool
 }
 

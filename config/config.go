@@ -647,6 +647,7 @@ func parseCLI(cfg *Config, args []string) error {
 	fs.StringVar(&cfg.Script.Path, "script", cfg.Script.Path, "Lua script to run while in game")
 	fs.StringVar(&cfg.Log.Level, "log-level", cfg.Log.Level, "minimum log level: debug, info, warn, error, fatal")
 	fs.StringVar(&cfg.Log.File, "log-file", cfg.Log.File, "append logs to this file")
+	fs.BoolVar(&cfg.Log.UnhandledPackets, "log-unhandled-packets", cfg.Log.UnhandledPackets, "log each unhandled server packet id once per session")
 	fs.StringVar(&cfg.UILayout.Path, "ui-layout", cfg.UILayout.Path, "UI layout and theme override file (default ui-layout.ini next to goro.ini)")
 	fs.BoolVar(&cfg.UILayout.Watch, "ui-dev", cfg.UILayout.Watch, "apply UI layout file edits while running; F10 reloads")
 	fs.StringVar(&cfg.UILayout.DumpPath, "dump-ui-layout", cfg.UILayout.DumpPath, "write every UI layout key with its default to this path (- for stdout) and exit")
@@ -855,6 +856,8 @@ func applyConfigValue(cfg *Config, section, key, value string) error {
 		cfg.Log.Level = strings.ToLower(value)
 	case "log.file":
 		cfg.Log.File = value
+	case "log.unhandledpackets", "log.unhandled_packets":
+		return setBool(value, &cfg.Log.UnhandledPackets)
 	case "uilayout.file":
 		cfg.UILayout.Path = value
 	case "uilayout.watch":

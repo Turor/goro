@@ -124,6 +124,7 @@ func NewWithResources(cfg config.Config, resource *res.Manager) *Game {
 		g.network.SetObserver(g.capture)
 		glog.Infof("packet capture %s", path)
 	}
+	network.SetLogUnhandledPackets(cfg.Log.UnhandledPackets || strings.EqualFold(cfg.Log.Level, "debug"), cfg.Log.UnhandledPackets)
 	g.session.KeepLoginID = cfg.Login.KeepID
 	g.session.SavedUsername = cfg.Login.SavedUsername
 	g.session.RememberPassword = cfg.Login.KeepPassword
