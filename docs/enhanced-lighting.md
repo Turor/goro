@@ -58,6 +58,12 @@ so caves and dungeons rely on their RSW lights.
 - Sprites cast the sun shadow, as Korangar entities do. The Classic drop
   shadow (the ellipse under the feet) is drawn as well, in both modes.
 - Point lights use Korangar's falloff, `(1 - (d/r)^2)^2`, at intensity 10.
+  Maps that use their RSW lights as dense decorative fill get a per-map
+  scale (`game/map/lamp_scale.go`): Comodo's 393 lights run at 0.1, which
+  brings its day back to Classic brightness and keeps its nights from running
+  hot. No general rule singled those maps out: the baked lightmap glow is
+  about 0.17 of the intensity-10 sum on every lit map, and light-density
+  measures rank the sewers, which are darker than Classic, above Comodo.
 
 The old `korangar_lighting` setting and `--korangar-lighting` flag are
 accepted and ignored.
