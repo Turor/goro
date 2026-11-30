@@ -92,6 +92,23 @@ func (m *Screen) cancelCharacterCreate(now time.Time) {
 	m.startPhaseFade(loginPhaseCharacter, now)
 }
 
+func makeCharacterRequest(name string, create charCreateState, sex byte) network.MakeCharacter {
+	return network.MakeCharacter{
+		Name:      name,
+		Str:       create.stats[createStatStr],
+		Agi:       create.stats[createStatAgi],
+		Vit:       create.stats[createStatVit],
+		Int:       create.stats[createStatInt],
+		Dex:       create.stats[createStatDex],
+		Luk:       create.stats[createStatLuk],
+		Slot:      uint8(create.slot),
+		HairColor: uint16(create.hairColor),
+		HairStyle: uint16(create.hairStyle),
+		Job:       network.MakeCharJobNovice,
+		Sex:       sex,
+	}
+}
+
 func (m *Screen) submitCharacterCreate(ctx client.Context) {
 	name := strings.TrimSpace(m.create.name)
 	if name == "" {
@@ -102,18 +119,7 @@ func (m *Screen) submitCharacterCreate(ctx client.Context) {
 		m.status = "name must be at least 4 characters"
 		return
 	}
-	packet := network.MakeCharacter{
-		Name:      name,
-		Str:       m.create.stats[createStatStr],
-		Agi:       m.create.stats[createStatAgi],
-		Vit:       m.create.stats[createStatVit],
-		Int:       m.create.stats[createStatInt],
-		Dex:       m.create.stats[createStatDex],
-		Luk:       m.create.stats[createStatLuk],
-		Slot:      uint8(m.create.slot),
-		HairColor: uint16(m.create.hairColor),
-		HairStyle: uint16(m.create.hairStyle),
-	}
+	packet := makeCharacterRequest(name, m.create, ctx.Session.Sex)
 	if err := ctx.Network.SendMakeCharacter(packet); err != nil {
 		m.status = "create character failed: " + err.Error()
 		return

@@ -431,6 +431,27 @@ func TestLoginModeKeepsLoginServerAliveDuringServiceSelection(t *testing.T) {
 	}
 }
 
+func TestMakeCharacterRequestUsesAccountSexAndNoviceJob(t *testing.T) {
+	state := defaultCharCreateState(3)
+	state.name = "Alice"
+	state.hairColor = 8
+	state.hairStyle = 9
+	got := makeCharacterRequest("Alice", state, 1)
+	if got.Slot != 3 || got.HairColor != 8 || got.HairStyle != 9 {
+		t.Fatalf("request = %+v", got)
+	}
+	if got.Job != network.MakeCharJobNovice {
+		t.Fatalf("job = %d, want novice", got.Job)
+	}
+	if got.Sex != 1 {
+		t.Fatalf("sex = %d, want account sex 1", got.Sex)
+	}
+	packet := network.BuildMakeCharacterPacketForClientDate(got, network.ClientDate20250716)
+	if len(packet) != 36 || packet[0] != 0x39 || packet[1] != 0x0A || packet[35] != 1 {
+		t.Fatalf("20250716 create packet = % x", packet)
+	}
+}
+
 func TestCharacterCreateDefaultStatsAreServerValid(t *testing.T) {
 	state := defaultCharCreateState(3)
 	if state.slot != 3 {

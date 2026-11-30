@@ -1,6 +1,7 @@
 package network
 
 import (
+	"bytes"
 	"encoding/binary"
 	"testing"
 )
@@ -66,7 +67,7 @@ func TestBuildSelectCharacterPacket(t *testing.T) {
 }
 
 func TestBuildMakeCharacterPacket(t *testing.T) {
-	packet := BuildMakeCharacterPacket(MakeCharacter{
+	character := MakeCharacter{
 		Name:      "Alice",
 		Str:       5,
 		Agi:       6,
@@ -77,7 +78,8 @@ func TestBuildMakeCharacterPacket(t *testing.T) {
 		Slot:      2,
 		HairColor: 8,
 		HairStyle: 9,
-	})
+	}
+	packet := BuildMakeCharacterPacket(character)
 	if len(packet) != 37 {
 		t.Fatalf("len = %d", len(packet))
 	}
@@ -92,6 +94,92 @@ func TestBuildMakeCharacterPacket(t *testing.T) {
 	}
 	if binary.LittleEndian.Uint16(packet[33:35]) != 8 || binary.LittleEndian.Uint16(packet[35:37]) != 9 {
 		t.Fatalf("hair bytes = % x", packet[33:37])
+	}
+	legacy := BuildMakeCharacterPacketForClientDate(character, 20080910)
+	if !bytes.Equal(legacy, packet) {
+		t.Fatalf("20080910 packet differs from legacy 0x0067 builder")
+	}
+}
+
+func TestBuildMakeCharacterPacketForClientDate20120307(t *testing.T) {
+	character := MakeCharacter{Name: "Alice", Slot: 2, HairColor: 8, HairStyle: 9, Job: MakeCharJobSummoner, Sex: 1}
+	packet := BuildMakeCharacterPacketForClientDate(character, 20120307)
+	if len(packet) != 31 {
+		t.Fatalf("len = %d", len(packet))
+	}
+	if binary.LittleEndian.Uint16(packet[0:2]) != PacketCHMakeChar2012 {
+		t.Fatalf("opcode = 0x%04X, want 0x0970", binary.LittleEndian.Uint16(packet[0:2]))
+	}
+	if got := string(packet[2:7]); got != "Alice" {
+		t.Fatalf("name bytes = %q", packet[2:26])
+	}
+	if packet[26] != 2 {
+		t.Fatalf("slot = %d", packet[26])
+	}
+	if binary.LittleEndian.Uint16(packet[27:29]) != 8 || binary.LittleEndian.Uint16(packet[29:31]) != 9 {
+		t.Fatalf("hair bytes = % x", packet[27:31])
+	}
+	before := BuildMakeCharacterPacketForClientDate(character, 20120306)
+	if binary.LittleEndian.Uint16(before[0:2]) != PacketCHMakeChar || len(before) != 37 {
+		t.Fatalf("20120306 should still use 0x0067, got opcode=0x%04X len=%d", binary.LittleEndian.Uint16(before[0:2]), len(before))
+	}
+}
+
+func TestBuildMakeCharacterPacketForClientDate20250716(t *testing.T) {
+	// Layout must match Hercules chr->parse_char_create_new_char for
+	// PACKETVER >= 20151001: name@2, slot@26, hair color@27, hair style@29,
+	// starting job as RFIFOL@31 (job word + zero pad), sex@35.
+	character := MakeCharacter{
+		Name:      "Alice",
+		Slot:      2,
+		HairColor: 8,
+		HairStyle: 9,
+		Job:       MakeCharJobNovice,
+		Sex:       1,
+	}
+	packet := BuildMakeCharacterPacketForClientDate(character, ClientDate20250716)
+	if len(packet) != 36 {
+		t.Fatalf("len = %d, want 36", len(packet))
+	}
+	if binary.LittleEndian.Uint16(packet[0:2]) != PacketCHMakeChar2015 {
+		t.Fatalf("opcode = 0x%04X, want 0x0A39 (20250716 must not send 0x0067)", binary.LittleEndian.Uint16(packet[0:2]))
+	}
+	if got := string(packet[2:7]); got != "Alice" {
+		t.Fatalf("name bytes = %q", packet[2:26])
+	}
+	if packet[26] != 2 {
+		t.Fatalf("slot = %d", packet[26])
+	}
+	if binary.LittleEndian.Uint16(packet[27:29]) != 8 {
+		t.Fatalf("hair color = %d", binary.LittleEndian.Uint16(packet[27:29]))
+	}
+	if binary.LittleEndian.Uint16(packet[29:31]) != 9 {
+		t.Fatalf("hair style = %d", binary.LittleEndian.Uint16(packet[29:31]))
+	}
+	if job := binary.LittleEndian.Uint32(packet[31:35]); job != uint32(MakeCharJobNovice) {
+		t.Fatalf("RFIFOL starting job = %d, want %d", job, MakeCharJobNovice)
+	}
+	if packet[35] != 1 {
+		t.Fatalf("sex = %d, want 1", packet[35])
+	}
+
+	doram := character
+	doram.Job = MakeCharJobSummoner
+	doram.Sex = 0
+	packet = BuildMakeCharacterPacketForClientDate(doram, makeCharPacketDate2015)
+	if binary.LittleEndian.Uint16(packet[0:2]) != PacketCHMakeChar2015 || len(packet) != 36 {
+		t.Fatalf("20151001 doram opcode=0x%04X len=%d", binary.LittleEndian.Uint16(packet[0:2]), len(packet))
+	}
+	if job := binary.LittleEndian.Uint32(packet[31:35]); job != uint32(MakeCharJobSummoner) {
+		t.Fatalf("RFIFOL starting job = %d, want %d", job, MakeCharJobSummoner)
+	}
+	if packet[35] != 0 {
+		t.Fatalf("sex = %d, want 0", packet[35])
+	}
+
+	before := BuildMakeCharacterPacketForClientDate(character, 20150930)
+	if binary.LittleEndian.Uint16(before[0:2]) != PacketCHMakeChar2012 || len(before) != 31 {
+		t.Fatalf("20150930 should use 0x0970, got opcode=0x%04X len=%d", binary.LittleEndian.Uint16(before[0:2]), len(before))
 	}
 }
 

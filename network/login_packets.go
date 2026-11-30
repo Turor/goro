@@ -11,6 +11,8 @@ const (
 	PacketCAEnter          uint16 = 0x0065
 	PacketCZSelectChar     uint16 = 0x0066
 	PacketCHMakeChar       uint16 = 0x0067
+	PacketCHMakeChar2012   uint16 = 0x0970
+	PacketCHMakeChar2015   uint16 = 0x0A39
 	PacketCHDeleteCharOld  uint16 = 0x0068
 	PacketCHDeleteChar     uint16 = 0x01FB
 	PacketCZLoadEndAck     uint16 = 0x007D
@@ -134,6 +136,17 @@ func BuildSelectCharacterPacket(slot uint8) []byte {
 	return w.Bytes()
 }
 
+// Starting jobs accepted by CH_MAKE_CHAR 0x0A39 (PACKETVER >= 20151001).
+const (
+	MakeCharJobNovice   uint16 = 0
+	MakeCharJobSummoner uint16 = 4218
+)
+
+const (
+	makeCharPacketDate2012 = 20120307
+	makeCharPacketDate2015 = 20151001
+)
+
 type MakeCharacter struct {
 	Name      string
 	Str       uint8
@@ -145,21 +158,58 @@ type MakeCharacter struct {
 	Slot      uint8
 	HairColor uint16
 	HairStyle uint16
+	// Job is the starting class for 0x0A39 (novice or Doram/summoner).
+	Job uint16
+	// Sex is 0 female / 1 male for 0x0A39. Invalid values are refused.
+	Sex uint8
 }
 
+// BuildMakeCharacterPacket emits the pre-20120307 0x0067 layout. Prefer
+// BuildMakeCharacterPacketForClientDate so 20120307+ and 20151001+ servers
+// receive 0x0970 or 0x0A39 instead; sending 0x0067 to those packetvers
+// disconnects the client.
 func BuildMakeCharacterPacket(character MakeCharacter) []byte {
+	return BuildMakeCharacterPacketForClientDate(character, 0)
+}
+
+func BuildMakeCharacterPacketForClientDate(character MakeCharacter, clientDate int) []byte {
 	var w Writer
-	w.Uint16(PacketCHMakeChar)
-	w.CString(character.Name, 24)
-	w.Uint8(character.Str)
-	w.Uint8(character.Agi)
-	w.Uint8(character.Vit)
-	w.Uint8(character.Int)
-	w.Uint8(character.Dex)
-	w.Uint8(character.Luk)
-	w.Uint8(character.Slot)
-	w.Uint16(character.HairColor)
-	w.Uint16(character.HairStyle)
+	switch {
+	case clientDate >= makeCharPacketDate2015:
+		// S 0a39 <name>.24B <slot>.B <hair color>.W <hair style>.W
+		//    <starting job>.W <unknown>.W <sex>.B
+		// The server reads starting job with RFIFOL at the job field, so the
+		// unknown word must stay 0 or the class id is corrupted.
+		w.Uint16(PacketCHMakeChar2015)
+		w.CString(character.Name, 24)
+		w.Uint8(character.Slot)
+		w.Uint16(character.HairColor)
+		w.Uint16(character.HairStyle)
+		w.Uint16(character.Job)
+		w.Uint16(0)
+		w.Uint8(character.Sex)
+	case clientDate >= makeCharPacketDate2012:
+		// S 0970 <name>.24B <slot>.B <hair color>.W <hair style>.W
+		w.Uint16(PacketCHMakeChar2012)
+		w.CString(character.Name, 24)
+		w.Uint8(character.Slot)
+		w.Uint16(character.HairColor)
+		w.Uint16(character.HairStyle)
+	default:
+		// S 0067 <name>.24B <str>.B <agi>.B <vit>.B <int>.B <dex>.B <luk>.B
+		//    <slot>.B <hair color>.W <hair style>.W
+		w.Uint16(PacketCHMakeChar)
+		w.CString(character.Name, 24)
+		w.Uint8(character.Str)
+		w.Uint8(character.Agi)
+		w.Uint8(character.Vit)
+		w.Uint8(character.Int)
+		w.Uint8(character.Dex)
+		w.Uint8(character.Luk)
+		w.Uint8(character.Slot)
+		w.Uint16(character.HairColor)
+		w.Uint16(character.HairStyle)
+	}
 	return w.Bytes()
 }
 
