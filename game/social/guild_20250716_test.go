@@ -90,3 +90,13 @@ func TestGuildEmblemChunksAssemble(t *testing.T) {
 		t.Fatal("second complete with no data reported done")
 	}
 }
+
+func TestGuildLeaveUnknownCharIDKeepsNamelessMembers(t *testing.T) {
+	s := &session.Session{AccountID: 1, CharID: 2, GuildID: 9, Guild: session.Guild{ID: 9, Members: []session.GuildMember{
+		{AccountID: 1, CharID: 2}, {AccountID: 3, CharID: 4},
+	}}}
+	newTestSystem().HandleGuildMemberDeparture(client.Context{Session: s}, network.GuildMemberDeparture{CharID: 99})
+	if s.Guild.ID != 9 || len(s.Guild.Members) != 2 {
+		t.Fatalf("unknown char id removed a member: %+v", s.Guild.Members)
+	}
+}
