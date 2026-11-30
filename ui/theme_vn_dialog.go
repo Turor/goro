@@ -29,20 +29,25 @@ var (
 	vnTextPad                    = 12
 	vnTextLineH                  = 16
 	vnTextLineGap                = 2
-	vnFacingRight                = 7
-	vnFacingLeft                 = 1
-	vnBandColor                  = color.RGBA{R: 236, G: 244, B: 252, A: 255}
-	vnFrameFill                  = color.RGBA{R: 214, G: 226, B: 238, A: 255}
-	vnFrameBorderColor           = WindowBorderColor
-	vnFrameAccent                = color.RGBA{R: 118, G: 160, B: 206, A: 255}
-	vnChoiceFill                 = color.RGBA{R: 255, G: 255, B: 255, A: 255}
-	vnChoiceFocusFill            = color.RGBA{R: 214, G: 230, B: 246, A: 255}
-	vnHighlightColor             = color.RGBA{R: 198, G: 150, B: 32, A: 255}
-	vnNamePlateColor             = TitleTextColor
-	vnInputBg                    = widget.RGBA8(255, 255, 255, 255)
-	vnInputBorder                = widget.RGBA8(193, 198, 194, 255)
-	vnInputRadius        float32 = 5
-	vnInputBorderW       float32 = 1
+	// World directions passed into HumanoidBillboard / BillboardForState.
+	// Those helpers run DirectionForCamera with yaw 0 (render = 4-world), so
+	// 5 and 3 produce ACT slots 7 (SE) and 1 (SW): camera-facing three-quarter
+	// views toward the opposite portrait. Passing 7 and 1 here showed the
+	// characters' backs (slots 5 and 3).
+	vnFacingRight              = 5
+	vnFacingLeft               = 3
+	vnBandColor                = color.RGBA{R: 236, G: 244, B: 252, A: 255}
+	vnFrameFill                = color.RGBA{R: 214, G: 226, B: 238, A: 255}
+	vnFrameBorderColor         = WindowBorderColor
+	vnFrameAccent              = color.RGBA{R: 118, G: 160, B: 206, A: 255}
+	vnChoiceFill               = color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	vnChoiceFocusFill          = color.RGBA{R: 214, G: 230, B: 246, A: 255}
+	vnHighlightColor           = color.RGBA{R: 198, G: 150, B: 32, A: 255}
+	vnNamePlateColor           = TitleTextColor
+	vnInputBg                  = widget.RGBA8(255, 255, 255, 255)
+	vnInputBorder              = widget.RGBA8(193, 198, 194, 255)
+	vnInputRadius      float32 = 5
+	vnInputBorderW     float32 = 1
 )
 
 func init() {
@@ -67,8 +72,8 @@ func init() {
 	s.Int("text_padding", &vnTextPad, 0, 32, "text area padding")
 	s.Int("text_line_height", &vnTextLineH, 10, 40, "dialog text line height")
 	s.Int("text_line_gap", &vnTextLineGap, 0, 16, "gap between dialog text lines")
-	s.Int("facing_right", &vnFacingRight, 0, 7, "player portrait ACT direction (screen-right)")
-	s.Int("facing_left", &vnFacingLeft, 0, 7, "NPC portrait ACT direction (screen-left)")
+	s.Int("facing_right", &vnFacingRight, 0, 7, "player world direction; camera-yaw 0 maps to ACT 7 (SE, face camera and slightly right)")
+	s.Int("facing_left", &vnFacingLeft, 0, 7, "NPC world direction; camera-yaw 0 maps to ACT 1 (SW, face camera and slightly left)")
 	s.RGBA("band_color", &vnBandColor, "dialog band background")
 	s.RGBA("frame_fill", &vnFrameFill, "portrait frame fill")
 	s.RGBA("frame_border_color", &vnFrameBorderColor, "portrait frame border")
@@ -81,4 +86,11 @@ func init() {
 	s.Color("input_border", &vnInputBorder, "inline input border")
 	s.Float("input_radius", &vnInputRadius, 0, 24, "inline input corner radius")
 	s.Float("input_border_width", &vnInputBorderW, 0, 8, "inline input border width")
+}
+
+// VNPortraitFacing returns the world directions the visual-novel band passes
+// into HumanoidBillboard and BillboardForState (camera yaw 0). Those helpers
+// remap 5 and 3 to ACT slots 7 (SE) and 1 (SW).
+func VNPortraitFacing() (playerWorldDir, npcWorldDir int) {
+	return vnFacingRight, vnFacingLeft
 }
