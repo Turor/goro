@@ -10,10 +10,21 @@ import (
 )
 
 // InventoryShotWidget is the bag's window tree with the pointer resting on
-// cell hovered (-1 for none). grid is returned so the harness can find the
-// cell on the rendered image after the draw stamps screen positions.
+// cell hovered (-1 for none). The returned func finds a cell's centre on the
+// rendered image after the draw stamps screen positions.
 func (w *InventoryBagWindow) InventoryShotWidget(ctx Context, hovered int) (widget.Widget, func(index int) (int, int)) {
-	tree := w.widgetTree(ctx, nil)
+	return gridShotWidget(w.widgetTree(ctx, nil), hovered)
+}
+
+// CartShotWidget is the cart's window tree with the pointer on cell hovered.
+func (w *CartWindow) CartShotWidget(ctx Context, hovered int) (widget.Widget, func(index int) (int, int)) {
+	return gridShotWidget(w.widgetTree(ctx, nil), hovered)
+}
+
+// CartShotSize is the cart's design size; the shot draws it at 0,0.
+func CartShotSize() (int, int) { return cartWindowWidth, cartWindowHeight }
+
+func gridShotWidget(tree widget.Widget, hovered int) (widget.Widget, func(index int) (int, int)) {
 	var grid *inventoryGridWidget
 	var walk func(widget.Widget)
 	walk = func(n widget.Widget) {
@@ -61,7 +72,7 @@ func (w *InventoryBagWindow) ShowEtcTabForShot() { w.tab = inventoryBagTabEtc }
 func InventoryBagShotSize() (int, int) { return inventoryBagWidth, inventoryBagHeight }
 
 // ItemHoverPreviewShotRect is where the hover description opens beside a
-// window owner, clear of the card splash, for a pointer at (x, y).
-func ItemHoverPreviewShotRect(screenW, screenH, w, h int, owner, splash image.Rectangle, x, y int) image.Rectangle {
-	return itemHoverPreviewRect(screenW, screenH, w, h, owner, hoverAvoidRect(splash), x, y)
+// window owner for a pointer at (x, y).
+func ItemHoverPreviewShotRect(screenW, screenH, w, h int, owner image.Rectangle, x, y int) image.Rectangle {
+	return itemHoverPreviewRect(screenW, screenH, w, h, owner, x, y)
 }

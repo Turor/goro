@@ -28,7 +28,6 @@ type CartWindow struct {
 	dragItem      session.InventoryItem
 	dragActive    bool
 	dragFrom      time.Time
-	tooltip       tooltipState
 	hoverItem     session.InventoryItem
 	icons         map[storageItemIconKey]image.Image
 	iconMiss      map[storageItemIconKey]struct{}
@@ -49,7 +48,7 @@ func (w *CartWindow) Toggle(ctx Context) {
 func (w *CartWindow) SetOpen(open bool) {
 	w.EnsureWindow(cartWindowWidth, cartWindowHeight)
 	if !open {
-		w.hideTooltip()
+		w.clearHover()
 		w.Window.Close()
 	}
 }
@@ -79,7 +78,7 @@ func (w *CartWindow) OpenWindow(ctx Context) {
 func (w *CartWindow) Update(ctx Context, inventory *InventoryBagWindow, storage *StorageWindow, itemInfo *ItemWindows) bool {
 	w.EnsureWindow(cartWindowWidth, cartWindowHeight)
 	if !w.IsOpen() || ctx.Input == nil {
-		w.hideTooltip()
+		w.clearHover()
 		return false
 	}
 	if !inventoryBagHasCart(ctx) {
@@ -99,7 +98,7 @@ func (w *CartWindow) Update(ctx Context, inventory *InventoryBagWindow, storage 
 	}
 	consumed := w.Window.Update(ctx)
 	if !w.IsOpen() {
-		w.hideTooltip()
+		w.clearHover()
 		w.Publish(ctx)
 		return consumed
 	}
@@ -125,13 +124,6 @@ func (w *CartWindow) UpdateDrag(ctx Context, inventory *InventoryBagWindow, stor
 		return true
 	}
 	return true
-}
-
-func (w *CartWindow) DrawTooltip(ctx Context, screen *render.Frame) {
-	if w.dragActive {
-		return
-	}
-	w.tooltip.Draw(ctx, screen)
 }
 
 func (w *CartWindow) DrawDragGhost(screen *render.Frame, ctx Context, assets AssetProvider) {
@@ -198,13 +190,13 @@ func (w *CartWindow) widgetTree(ctx Context, itemInfo *ItemWindows) widget.Widge
 			w.startItemDragOrWithdraw(ctx, item)
 		},
 		onHover: func(item session.InventoryItem) {
-			w.showTooltip(ctx, item)
+			w.setHover(item)
 		},
 		onLeave: func() {
-			w.hideTooltip()
+			w.clearHover()
 		},
 		onRightClick: func(item session.InventoryItem, mx, my int) {
-			w.hideTooltip()
+			w.clearHover()
 			w.dragActive = false
 			w.dragItem = session.InventoryItem{}
 			if itemInfo != nil {
@@ -249,7 +241,7 @@ func (w *CartWindow) widgetTree(ctx Context, itemInfo *ItemWindows) widget.Widge
 }
 
 func (w *CartWindow) startItemDragOrWithdraw(ctx Context, item session.InventoryItem) {
-	w.hideTooltip()
+	w.clearHover()
 	now := time.Now()
 	if w.lastClickItem == item.Index && now.Sub(w.lastClickAt) <= 360*time.Millisecond {
 		w.withdraw(ctx, item)
@@ -268,7 +260,7 @@ func (w *CartWindow) startItemDragOrWithdraw(ctx Context, item session.Inventory
 func (w *CartWindow) close(ctx Context) {
 	w.Window.Close()
 	w.dragActive = false
-	w.hideTooltip()
+	w.clearHover()
 	if ctx.Session != nil {
 		ctx.Session.Cart.Open = false
 	}
@@ -409,18 +401,16 @@ func (w *CartWindow) cartWeightText(s *session.Session) string {
 	return fmt.Sprintf("Weight: %.1f/%.1f", float64(s.Cart.Weight)/10, float64(s.Cart.MaxWeight)/10)
 }
 
-func (w *CartWindow) showTooltip(ctx Context, item session.InventoryItem) {
-	if item.ItemID == 0 || w.dragActive || ctx.Input == nil {
-		w.hideTooltip()
+// setHover records the item under the pointer for the description pop-up.
+func (w *CartWindow) setHover(item session.InventoryItem) {
+	if item.ItemID == 0 || w.dragActive {
+		w.clearHover()
 		return
 	}
 	w.hoverItem = item
-	text := fmt.Sprintf("%s: %d ea", inventoryItemDisplayName(ctx.Resources, item), maxInt(1, item.Amount))
-	w.tooltip.Show(ctx, text, ctx.Input.MouseX, ctx.Input.MouseY+cartTooltipBelow, ctx.Input.MouseY-cartTooltipAbove)
 }
 
-func (w *CartWindow) hideTooltip() {
-	w.tooltip.Hide()
+func (w *CartWindow) clearHover() {
 	w.hoverItem = session.InventoryItem{}
 }
 
@@ -431,7 +421,7 @@ func (w *CartWindow) UpdateHoverPreview(ctx Context, itemInfo *ItemWindows, now 
 		return
 	}
 	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen()}
-	if !req.Cancel && w.tooltip.Open() {
+	if !req.Cancel {
 		req.Item = w.hoverItem
 	}
 	if ctx.Input != nil {
@@ -439,7 +429,7 @@ func (w *CartWindow) UpdateHoverPreview(ctx Context, itemInfo *ItemWindows, now 
 	}
 	req.Window = image.Rect(w.x, w.y, w.x+w.width, w.y+w.height)
 	if req.Item.ItemID != 0 && !image.Pt(req.MouseX, req.MouseY).In(req.Window) {
-		w.hideTooltip()
+		w.clearHover()
 		req.Item = session.InventoryItem{}
 	}
 	itemInfo.UpdateHover(ctx, req)

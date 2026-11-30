@@ -20,34 +20,34 @@ func init() {
 	s.Int("show_delay_ms", &itemHoverPreviewShowDelayMS, 0, 2000, "rest time before the description appears")
 	s.Int("switch_delay_ms", &itemHoverPreviewSwitchDelayMS, 0, 2000, "rest time on another item before the description follows it")
 	s.Int("hide_delay_ms", &itemHoverPreviewHideDelayMS, 0, 2000, "time off an item before the description closes")
-	s.Int("gap", &itemHoverPreviewGap, 0, 64, "gap between the description and the window or card splash")
+	s.Int("gap", &itemHoverPreviewGap, 0, 64, "gap between the description and the window")
 }
 
 // itemHoverPreviewRect places the description beside the window that asked
-// for it, clear of the card splash: right of both if it fits, else left of
-// both. When neither side has room it keeps clear of the splash and the
-// pointer beside the window alone, and as a last resort clamps on screen.
-func itemHoverPreviewRect(screenW, screenH, w, h int, owner, avoid image.Rectangle, mouseX, mouseY int) image.Rectangle {
+// for it: right of it if it fits, else left of it, so it never covers the
+// window or the pointer. When neither side has room it is clamped on screen,
+// still kept off the pointer where the screen allows.
+func itemHoverPreviewRect(screenW, screenH, w, h int, owner image.Rectangle, mouseX, mouseY int) image.Rectangle {
 	margin := windowScreenMargin
 	gap := itemHoverPreviewGap
 	y := clampWindowInt(mouseY-itemInfoOpenOffsetY, margin, maxInt(margin, screenH-h-margin))
 	at := func(x int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
-	fits := func(r image.Rectangle) bool { return r.Min.X >= margin && r.Max.X <= screenW-margin }
-	pointer := image.Rect(mouseX, mouseY, mouseX+1, mouseY+1)
-	clear := owner
-	if !avoid.Empty() {
-		clear = clear.Union(avoid)
-	}
-	for _, r := range []image.Rectangle{at(clear.Max.X + gap), at(clear.Min.X - gap - w)} {
-		if fits(r) {
-			return r
-		}
-	}
 	for _, r := range []image.Rectangle{at(owner.Max.X + gap), at(owner.Min.X - gap - w)} {
-		if fits(r) && !r.Overlaps(avoid) && !r.Overlaps(pointer) {
+		if r.Min.X >= margin && r.Max.X <= screenW-margin {
 			return r
 		}
 	}
 	x := clampWindowInt(owner.Max.X+gap, margin, maxInt(margin, screenW-w-margin))
-	return at(x)
+	r := at(x)
+	if image.Pt(mouseX, mouseY).In(r) {
+		// Too narrow for either side: keep the pointer free by moving the
+		// description below or above it.
+		below := clampWindowInt(mouseY+gap, margin, maxInt(margin, screenH-h-margin))
+		r = image.Rect(x, below, x+w, below+h)
+		if image.Pt(mouseX, mouseY).In(r) {
+			above := clampWindowInt(mouseY-gap-h, margin, maxInt(margin, screenH-h-margin))
+			r = image.Rect(x, above, x+w, above+h)
+		}
+	}
+	return r
 }

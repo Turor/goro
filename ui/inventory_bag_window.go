@@ -57,13 +57,12 @@ type InventoryBagWindow struct {
 	dragFrom      time.Time
 	amountPrompt  amountPrompt
 	pendingCard   uint16
-	tooltip       tooltipState
-	tooltipItem   session.InventoryItem
-	tooltipText   string
-	splash        cardHoverSplash
-	fitted        fittedImageCache
-	icons         map[inventoryBagIconKey]image.Image
-	iconMiss      map[inventoryBagIconKey]struct{}
+	// hoverItem is the item under the pointer; the description pop-up reads
+	// it on the update. Nothing else is drawn beside the pointer.
+	hoverItem session.InventoryItem
+	fitted    fittedImageCache
+	icons     map[inventoryBagIconKey]image.Image
+	iconMiss  map[inventoryBagIconKey]struct{}
 }
 
 type inventoryBagIconKey struct {
@@ -74,7 +73,7 @@ type inventoryBagIconKey struct {
 func (w *InventoryBagWindow) Toggle(ctx Context) {
 	w.EnsureWindow(inventoryBagWidth, inventoryBagHeight)
 	if w.IsOpen() {
-		w.hideTooltip()
+		w.clearHover()
 		w.amountPrompt.Close(ctx)
 		w.Window.Close()
 		w.Publish(ctx)
@@ -95,7 +94,7 @@ func (w *InventoryBagWindow) Toggle(ctx Context) {
 func (w *InventoryBagWindow) Update(ctx Context, shortcuts *ShortcutBar, storage *StorageWindow, cart *CartWindow, trade *TradeWindow, equipment *EquipmentWindow, itemInfo *ItemWindows, dropTargets ...InventoryDropTarget) bool {
 	w.UpdatePresentation(ctx, itemInfo)
 	if !w.IsOpen() || ctx.Input == nil {
-		w.hideTooltip()
+		w.clearHover()
 		return false
 	}
 	if w.UpdateDrag(ctx, shortcuts, storage, cart, trade, equipment, dropTargets...) {
@@ -103,7 +102,7 @@ func (w *InventoryBagWindow) Update(ctx Context, shortcuts *ShortcutBar, storage
 	}
 	consumed := w.Window.Update(ctx)
 	if !w.IsOpen() {
-		w.hideTooltip()
+		w.clearHover()
 		w.Publish(ctx)
 		return consumed
 	}
@@ -128,7 +127,7 @@ func (w *InventoryBagWindow) UpdatePresentation(ctx Context, itemInfo *ItemWindo
 		w.snapshot = ""
 	}
 	if snapshot != w.snapshot || itemInfo != w.itemInfo {
-		w.hideTooltip()
+		w.clearHover()
 		w.snapshot = snapshot
 		w.itemInfo = itemInfo
 		w.SetContent(w.widgetTree(ctx, itemInfo))
@@ -217,14 +216,6 @@ func (w *InventoryBagWindow) KeyboardShortcutsBlocked() bool {
 	return w != nil && w.amountPrompt.IsOpen()
 }
 
-func (w *InventoryBagWindow) DrawTooltip(ctx Context, screen *render.Frame) {
-	if w.dragActive || !w.tooltip.Open() {
-		return
-	}
-	w.splash.draw(ctx, screen)
-	w.tooltip.Draw(ctx, screen)
-}
-
 func (w *InventoryBagWindow) DrawDragGhost(screen *render.Frame, ctx Context, assets AssetProvider) {
 	if !w.dragActive || screen == nil || ctx.Input == nil || assets == nil {
 		return
@@ -270,10 +261,10 @@ func (w *InventoryBagWindow) widgetTree(ctx Context, itemInfo *ItemWindows) widg
 		viewWidth: inventoryBagViewW,
 		fitted:    &w.fitted,
 		onPress:   func(item session.InventoryItem) { w.startItemDragOrActivate(ctx, item) },
-		onHover:   func(item session.InventoryItem) { w.showTooltip(ctx, item) },
-		onLeave:   func() { w.hideTooltip() },
+		onHover:   func(item session.InventoryItem) { w.setHover(item) },
+		onLeave:   func() { w.clearHover() },
 		onRightClick: func(item session.InventoryItem, mx, my int) {
-			w.hideTooltip()
+			w.clearHover()
 			w.dragActive = false
 			w.dragItem = session.InventoryItem{}
 			if itemInfo != nil {
@@ -319,7 +310,7 @@ func (w *InventoryBagWindow) tabColumn(ctx Context) widget.Widget {
 			width:         inventoryBagTabW + inventoryBagTabOver*2,
 			height:        inventoryBagTabH,
 			onClick: func() {
-				w.hideTooltip()
+				w.clearHover()
 				w.tab = tab.tab
 				w.ensureScrollSignal().Set(0)
 				w.lastClickItem = 0
@@ -334,7 +325,7 @@ func (w *InventoryBagWindow) tabColumn(ctx Context) widget.Widget {
 }
 
 func (w *InventoryBagWindow) refresh(ctx Context, itemInfo *ItemWindows) {
-	w.hideTooltip()
+	w.clearHover()
 	w.ClampScroll(ctx.Session)
 	w.snapshot = w.inventorySnapshot(ctx.Session)
 	w.itemInfo = itemInfo
@@ -353,7 +344,7 @@ func inventoryBagHasCart(ctx Context) bool {
 }
 
 func (w *InventoryBagWindow) startItemDragOrActivate(ctx Context, item session.InventoryItem) {
-	w.hideTooltip()
+	w.clearHover()
 	now := time.Now()
 	if w.lastClickItem == item.Index && now.Sub(w.lastClickAt) <= 360*time.Millisecond {
 		w.dragActive = false
@@ -370,48 +361,29 @@ func (w *InventoryBagWindow) startItemDragOrActivate(ctx Context, item session.I
 	w.lastClickAt = now
 }
 
-func (w *InventoryBagWindow) showTooltip(ctx Context, item session.InventoryItem) {
-	if item.ItemID == 0 || w.dragActive || ctx.Input == nil {
-		w.hideTooltip()
+// setHover records the item under the pointer for the description pop-up.
+func (w *InventoryBagWindow) setHover(item session.InventoryItem) {
+	if item.ItemID == 0 || w.dragActive {
+		w.clearHover()
 		return
 	}
-	// The name and the card splash only change with the cell. A move inside
-	// the same cell just follows the pointer.
-	if item != w.tooltipItem || w.tooltipText == "" {
-		w.tooltipItem = item
-		w.tooltipText = inventoryItemDisplayName(ctx.Resources, item)
-		w.splash.arm(ctx, item)
-	}
-	w.tooltip.Show(ctx, w.tooltipText, ctx.Input.MouseX, ctx.Input.MouseY+inventoryBagTooltipBelow, ctx.Input.MouseY-inventoryBagTooltipAbove)
-	w.splash.follow(ctx.Input.MouseX, ctx.Input.MouseY)
+	w.hoverItem = item
 }
 
-func (w *InventoryBagWindow) hideTooltip() {
-	w.tooltip.Hide()
-	w.tooltipItem = session.InventoryItem{}
-	w.tooltipText = ""
-	w.splash.clear()
-}
-
-// UpdateCardSplash loads the illustration of the card under the pointer. It
-// runs on the update after the hover, never inside the pointer handler.
-func (w *InventoryBagWindow) UpdateCardSplash(ctx Context, assets any) {
-	if !w.IsOpen() || !w.tooltip.Open() {
-		return
-	}
-	w.splash.update(ctx, assets)
+func (w *InventoryBagWindow) clearHover() {
+	w.hoverItem = session.InventoryItem{}
 }
 
 // UpdateHoverPreview reports the hovered item to the shared description
-// pop-up. Like the card splash it runs on the update, not in the pointer
-// handler; the description is rebuilt only when the hovered item changes.
+// pop-up. It runs on the update, not in the pointer handler; the description
+// is rebuilt only when the hovered item changes.
 func (w *InventoryBagWindow) UpdateHoverPreview(ctx Context, now time.Time) {
 	if w.itemInfo == nil {
 		return
 	}
 	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen()}
-	if !req.Cancel && w.tooltip.Open() {
-		req.Item = w.tooltipItem
+	if !req.Cancel {
+		req.Item = w.hoverItem
 	}
 	if ctx.Input != nil {
 		req.MouseX, req.MouseY = ctx.Input.MouseX, ctx.Input.MouseY
@@ -421,22 +393,10 @@ func (w *InventoryBagWindow) UpdateHoverPreview(ctx Context, now time.Time) {
 	if req.Item.ItemID != 0 && !image.Pt(req.MouseX, req.MouseY).In(req.Window) {
 		// The grid was rebuilt under the pointer (an inventory update) and
 		// the old one never saw the leave: drop the stale hover.
-		w.hideTooltip()
+		w.clearHover()
 		req.Item = session.InventoryItem{}
 	}
-	if w.splash.armed || w.splash.visible() {
-		screenW, screenH := ctx.ScreenSize()
-		req.Avoid, _ = cardHoverSplashRects(screenW, screenH, w.splash.mouseX, w.splash.mouseY)
-	}
 	w.itemInfo.UpdateHover(ctx, req)
-}
-
-// CardSplashItem is the card whose illustration is showing, or 0.
-func (w *InventoryBagWindow) CardSplashItem() uint32 {
-	if !w.splash.visible() {
-		return 0
-	}
-	return w.splash.itemID
 }
 
 func (w *InventoryBagWindow) pointInside(x, y int) bool {

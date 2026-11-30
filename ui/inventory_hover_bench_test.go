@@ -275,15 +275,15 @@ func BenchmarkInventoryOpenLayout(b *testing.B) {
 	}
 }
 
-// BenchmarkInventoryTooltipMove is the per-mouse-move tooltip work while the
+// BenchmarkInventoryHoverMove is the per-mouse-move hover work while the
 // pointer stays inside one cell.
-func BenchmarkInventoryTooltipMove(b *testing.B) {
+func BenchmarkInventoryHoverMove(b *testing.B) {
 	fx := newInventoryHoverFixture(b)
 	item := fx.ctx.Session.Inventory.Items[3]
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		fx.ctx.Input.MouseX = 100 + i&7
-		fx.window.showTooltip(fx.ctx, item)
+		fx.window.setHover(item)
 	}
 }

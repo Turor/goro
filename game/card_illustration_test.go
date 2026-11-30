@@ -10,11 +10,7 @@ import (
 
 	"github.com/kivutar/goro/res"
 	"github.com/kivutar/goro/session"
-	gameui "github.com/kivutar/goro/ui"
 )
-
-// The bag finds the card splash through this interface on the assets it gets.
-var _ gameui.CardIllustrationSource = (*WorldMode)(nil)
 
 // cardArtRoot is a resource tree with one card (4001) whose collection picture
 // is the shared generic card and whose cardbmp is its own art, plus a potion
