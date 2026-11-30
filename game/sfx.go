@@ -28,6 +28,7 @@ type scheduledSound struct {
 	hasPosition   bool
 	x             float64
 	y             float64
+	ambient       bool
 }
 
 type actorSoundFrame struct {
@@ -63,6 +64,10 @@ func (m *WorldMode) scheduleSoundVolumeAtActor(at time.Time, volume float64, act
 
 func (m *WorldMode) scheduleSoundVolumeAtPosition(at time.Time, volume float64, x, y float64, paths ...string) {
 	m.scheduleSoundOptions(scheduledSound{at: at, volume: volume, positioned: true, hasPosition: true, x: x, y: y}, paths...)
+}
+
+func (m *WorldMode) scheduleMapSoundVolumeAtPosition(at time.Time, volume float64, x, y float64, paths ...string) {
+	m.scheduleSoundOptions(scheduledSound{at: at, volume: volume, positioned: true, hasPosition: true, x: x, y: y, ambient: true}, paths...)
 }
 
 func (m *WorldMode) scheduleSoundAtWorldEffect(at time.Time, effect effects.Instance, paths ...string) {
@@ -110,14 +115,16 @@ func (m *WorldMode) playDueScheduledSounds(ctx client.Context, now time.Time) {
 
 func (m *WorldMode) playScheduledSound(ctx client.Context, sound scheduledSound, now time.Time) {
 	volume := sound.volume
+	pan := 0.0
 	if sound.positioned {
 		x, y, ok := scheduledSoundPosition(ctx, sound, now)
 		if !ok {
 			return
 		}
 		volume *= spatialSoundGain(ctx, x, y, now)
+		pan = spatialSoundPan(ctx, x, y, now)
 	}
-	m.playSFXFirstVolume(ctx, volume, sound.paths...)
+	m.playSFXFirstVolumePan(ctx, volume, pan, sound.ambient, sound.paths...)
 }
 
 func (m *WorldMode) processActorMotionSounds(ctx client.Context, now time.Time) {
@@ -178,6 +185,10 @@ func actorWithinSoundRange(ctx client.Context, actor worldstate.Actor, now time.
 }
 
 func (m *WorldMode) playSFXFirstVolume(ctx client.Context, volume float64, paths ...string) {
+	m.playSFXFirstVolumePan(ctx, volume, 0, false, paths...)
+}
+
+func (m *WorldMode) playSFXFirstVolumePan(ctx client.Context, volume, pan float64, ambient bool, paths ...string) {
 	if ctx.Audio == nil {
 		return
 	}
@@ -186,10 +197,16 @@ func (m *WorldMode) playSFXFirstVolume(ctx client.Context, volume float64, paths
 		if strings.TrimSpace(path) == "" {
 			continue
 		}
-		source, err := ctx.Audio.PlaySFXVolume(path, volume)
+		var source string
+		var err error
+		if ambient {
+			source, err = ctx.Audio.PlayAmbientSFX(path, volume, pan)
+		} else {
+			source, err = ctx.Audio.PlaySFXVolumePan(path, volume, pan)
+		}
 		if err == nil {
 			if source != "" {
-				glog.Debugf("sfx playing path=%s source=%s volume=%.2f", path, source, volume)
+				glog.Debugf("sfx playing path=%s source=%s volume=%.2f pan=%.2f ambient=%t", path, source, volume, pan, ambient)
 			}
 			return
 		}
@@ -239,6 +256,14 @@ func spatialSoundGain(ctx client.Context, sourceX, sourceY float64, now time.Tim
 	return referenceSpatialSoundGain(listenerX, listenerY, sourceX, sourceY)
 }
 
+func spatialSoundPan(ctx client.Context, sourceX, sourceY float64, now time.Time) float64 {
+	if ctx.World == nil {
+		return 0
+	}
+	listenerX, listenerY := scene.ActorRenderPosition(ctx.World.Player, now)
+	return referenceSpatialSoundPan(listenerX, listenerY, sourceX, sourceY)
+}
+
 func referenceSpatialSoundGain(listenerX, listenerY, sourceX, sourceY float64) float64 {
 	dist := math.Hypot(sourceX-listenerX, sourceY-listenerY)
 	if !scene.IsFinite(dist) {
@@ -246,6 +271,14 @@ func referenceSpatialSoundGain(listenerX, listenerY, sourceX, sourceY float64) f
 	}
 	dist = scene.ClampFloat(dist, referenceSoundMinDistanceCells, referenceSoundMaxDistanceCells)
 	return referenceSoundMinDistanceCells / dist
+}
+
+func referenceSpatialSoundPan(listenerX, listenerY, sourceX, sourceY float64) float64 {
+	dx := sourceX - listenerX
+	if !scene.IsFinite(dx) {
+		return 0
+	}
+	return scene.ClampFloat(dx/referenceSoundMaxDistanceCells, -1, 1)
 }
 
 func actionSoundName(act *res.ACT, action res.ACTAction, motion int) string {

@@ -625,7 +625,17 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		return nil, nil
 	}
 	m.processActorMotionSounds(ctx, now)
-	m.mapScene.ProcessMapSounds(ctx, now, m.scheduleSoundVolumeAtPosition)
+	m.mapScene.ProcessMapSoundsWith(ctx, now, m.scheduleMapSoundVolumeAtPosition, maps.MapSoundPlayback{
+		Playing: func(file string) bool {
+			return ctx.Audio != nil && ctx.Audio.SFXPlaying(file)
+		},
+		Update: func(file string, volume, x, y float64) {
+			if ctx.Audio == nil {
+				return
+			}
+			ctx.Audio.UpdateSFXVoice(file, volume*spatialSoundGain(ctx, x, y, now), spatialSoundPan(ctx, x, y, now))
+		},
+	})
 	m.playDueScheduledSounds(ctx, now)
 
 	m.camera.Update(ctx, now)

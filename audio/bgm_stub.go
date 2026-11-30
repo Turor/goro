@@ -75,6 +75,20 @@ func (b *BGM) PlaySFXVolume(string, float64) (string, error) {
 	return "", nil
 }
 
+func (b *BGM) PlaySFXVolumePan(string, float64, float64) (string, error) {
+	return "", nil
+}
+
+func (b *BGM) PlayAmbientSFX(string, float64, float64) (string, error) {
+	return "", nil
+}
+
+func (b *BGM) SFXPlaying(string) bool {
+	return false
+}
+
+func (b *BGM) UpdateSFXVoice(string, float64, float64) {}
+
 func (b *BGM) PreloadSFX(string) error {
 	return nil
 }
