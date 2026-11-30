@@ -957,6 +957,9 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	if characterWindowConsumed {
 		return nil, nil
 	}
+	if m.ui.identifyWindow.Update(ctx) {
+		return nil, nil
+	}
 	if consumed, err := m.ui.itemWindows.Update(ctx, m); consumed {
 		if err != nil {
 			m.ui.console.AddErrorMessage("Unable to display this item.")
@@ -965,9 +968,6 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		return nil, nil
 	}
 	if m.ui.battle.MonsterInfo.Update(ctx) {
-		return nil, nil
-	}
-	if m.ui.identifyWindow.Update(ctx) {
 		return nil, nil
 	}
 	if m.ui.cardWindow.Update(ctx) {

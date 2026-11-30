@@ -25,6 +25,7 @@ func TestIdentifySendsOneSelectionAndCloses(t *testing.T) {
 			ctx.Network = client
 			var w IdentifyWindow
 			w.OpenList(ctx, network.ItemIdentifyList{Indexes: indexes})
+			endIdentifyOpenFrame(ctx)
 			w.selected = ctx.Session.Inventory.Items[count-1]
 			app.Frame()
 			app.Window().DrawTo(&uitest.MockCanvas{})
@@ -163,6 +164,7 @@ func TestIdentifyCancelClosesWithoutAppraising(t *testing.T) {
 			ctx.Network = client
 			var w IdentifyWindow
 			w.OpenList(ctx, network.ItemIdentifyList{Indexes: indexes})
+			endIdentifyOpenFrame(ctx)
 			w.selected = ctx.Session.Inventory.Items[1]
 			if action == "Escape" {
 				ctx.Input.SetKey(input.KeyEscape, true)
@@ -221,6 +223,79 @@ func TestIdentifyCancelWithoutNetworkClosesLocally(t *testing.T) {
 	}
 }
 
+func TestIdentifyIgnoresLeftoverClickFromItemUse(t *testing.T) {
+	ctx, manager, app := newWindowInstanceTest()
+	inventoryContext, indexes := itemDialogBenchmarkContext(2)
+	ctx.Session = inventoryContext.Session
+	client, server := newIdentifyTestConnection(t)
+	ctx.Network = client
+	var w IdentifyWindow
+
+	ctx.Input.SetMousePosition(512, 384)
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
+	w.OpenList(ctx, network.ItemIdentifyList{Indexes: indexes})
+	if !w.IsOpen() {
+		t.Fatal("identify window did not open")
+	}
+	app.Frame()
+	app.Window().DrawTo(&uitest.MockCanvas{})
+	buttons := collectEscapeMenuButtons(w.content)
+	if len(buttons) != 3 {
+		t.Fatalf("buttons = %d, want Close, Cancel and OK", len(buttons))
+	}
+	cancel := buttons[1].ScreenBounds().Center()
+	// The leftover press/release from using a Magnifier lands on Cancel.
+	app.Window().HandleEvent(uitest.Click(cancel.X, cancel.Y))
+	if w.Update(ctx) && !w.IsOpen() {
+		t.Fatal("opening-frame click closed the picker")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
+	app.Window().HandleEvent(uitest.Release(cancel.X, cancel.Y))
+	w.Update(ctx)
+	if !w.IsOpen() || len(manager.overlays) == 0 {
+		t.Fatal("leftover mouse-up cancelled item appraisal")
+	}
+	assertNoIdentifyTestPackets(t, client, server)
+
+	endIdentifyOpenFrame(ctx)
+	w.ignoreMouseUntilUp = false
+	app.Window().HandleEvent(uitest.Click(cancel.X, cancel.Y))
+	app.Window().HandleEvent(uitest.Release(cancel.X, cancel.Y))
+	readIdentifyTestPacket(t, server, network.BuildItemIdentifyPacket(identifyCancelIndex))
+	if w.IsOpen() {
+		t.Fatal("a later Cancel click did not close the picker")
+	}
+}
+
+func TestIdentifyOpeningFrameEscapeDoesNotCancel(t *testing.T) {
+	ctx, indexes := itemDialogBenchmarkContext(1)
+	client, server := newIdentifyTestConnection(t)
+	ctx.Network = client
+	var w IdentifyWindow
+	w.OpenList(ctx, network.ItemIdentifyList{Indexes: indexes})
+	ctx.Input.SetKey(input.KeyEscape, true)
+	if !w.Update(ctx) || !w.IsOpen() {
+		t.Fatal("opening-frame escape cancelled item appraisal")
+	}
+	assertNoIdentifyTestPackets(t, client, server)
+	endIdentifyOpenFrame(ctx)
+	ctx.Input.SetKey(input.KeyEscape, false)
+	ctx.Input.EndFrame()
+	ctx.Input.SetKey(input.KeyEscape, true)
+	w.Update(ctx)
+	readIdentifyTestPacket(t, server, network.BuildItemIdentifyPacket(identifyCancelIndex))
+	if w.IsOpen() {
+		t.Fatal("escape after the opening frame did not cancel")
+	}
+}
+
+func endIdentifyOpenFrame(ctx Context) {
+	if ctx.Input != nil {
+		ctx.Input.EndFrame()
+	}
+}
+
 func newIdentifyTestConnection(t *testing.T) (*network.Client, net.Conn) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -263,4 +338,21 @@ func assertNoIdentifyTestPackets(t *testing.T, client *network.Client, conn net.
 		t.Fatal(err)
 	}
 	readIdentifyTestPacket(t, conn, marker)
+}
+
+func TestIdentifyWindowOmitsRefineOnUnidentifiedItems(t *testing.T) {
+	ctx, _, _ := newWindowInstanceTest()
+	ctx.Session = &session.Session{Inventory: session.Inventory{Items: []session.InventoryItem{
+		{Index: 5, ItemID: 1201, Type: 5, Equip: true, Identified: false, Refine: 3},
+		{Index: 7, ItemID: 1202, Type: 5, Equip: true, Identified: true, Refine: 4},
+	}}}
+	var w IdentifyWindow
+	w.OpenList(ctx, network.ItemIdentifyList{Indexes: []uint16{5, 7}})
+	rows := w.identifyTableRows(ctx, w.items(ctx.Session))
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want only the unidentified item", len(rows))
+	}
+	if rows[0].name != "item 1201" {
+		t.Fatalf("unidentified name = %q, want item 1201 without a +refine prefix", rows[0].name)
+	}
 }

@@ -1014,7 +1014,7 @@ func (w *InventoryBagWindow) inventorySnapshot(s *session.Session) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "tab=%d;opinionated=%t;search=%s;sort=%d;source=%d;", w.tab, s != nil && s.OpinionatedUI, w.search, w.sort, w.source)
 	for _, item := range sortedInventoryItems(s) {
-		fmt.Fprintf(&b, "%d:%d:%d:%d:%d:%t:%t:%t;", item.Index, item.ItemID, item.Type, item.Amount, item.Location, item.Equip, item.Equipped, item.Favorite)
+		fmt.Fprintf(&b, "%d:%d:%d:%d:%d:%t:%t:%t:%t:%d:%d:%t:%v:%v;", item.Index, item.ItemID, item.Type, item.Amount, item.Location, item.Equip, item.Equipped, item.Favorite, item.Identified, item.Refine, item.Grade, item.Damaged, item.Cards, item.Options)
 	}
 	if s != nil && s.OpinionatedUI {
 		for _, item := range s.Cart.Items {
