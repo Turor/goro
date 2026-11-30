@@ -759,3 +759,169 @@ func TestShortcutTooltipShowsHotkeyForEmptySlot(t *testing.T) {
 		t.Fatalf("published empty tooltip text = %q, want F2", got)
 	}
 }
+
+func TestShortcutBarEmptySlotDragMovesTheBar(t *testing.T) {
+	app := &windowDragTestApp{}
+	ctx := Context{Input: input.NewState(), UIApp: app, UIManager: NewManager(), ScreenW: 1000, ScreenH: 700, Session: &session.Session{}}
+	bar := &ShortcutBar{}
+	actions := &skillWindowTestRenderer{}
+	bar.setVisibleRows(ctx, 2)
+	bar.Publish(ctx, actions, nil)
+	startX, startY := bar.bounds(ctx)
+	sx, sy := bar.slotBounds(ctx, 0)
+	pressSlotWidget(bar, ctx, 0, event.ButtonLeft)
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
+	if !bar.Update(ctx, actions) {
+		t.Fatal("empty slot press was not consumed")
+	}
+	if bar.press.active {
+		t.Fatal("empty slot press started a slot drag")
+	}
+	if bar.window.dragging || app.WindowDragActive() {
+		t.Fatal("a press inside the drag grace started a window drag")
+	}
+	dragPastGrace(ctx.Input)
+	if !bar.Update(ctx, actions) || !app.WindowDragActive() {
+		t.Fatal("empty slot drag did not move the bar")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMousePosition(sx+4-80, sy+4+120)
+	bar.Update(ctx, actions)
+	if bar.window.x != startX-80 || bar.window.y != startY+120 {
+		t.Fatalf("shortcut position = %d,%d, want %d,%d", bar.window.x, bar.window.y, startX-80, startY+120)
+	}
+	if !bar.SavedPosition().Set {
+		t.Fatal("empty slot drag did not persist the position")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
+	bar.Update(ctx, actions)
+	ctx.Input.EndFrame()
+	bar.Update(ctx, actions)
+	if app.WindowDragActive() || bar.window.dragging {
+		t.Fatal("release did not finish the window drag")
+	}
+	want := bar.SavedPosition()
+	bar.ResetOverlay(ctx)
+	bar.Publish(ctx, actions, nil)
+	if got := bar.SavedPosition(); got.X != want.X || got.Y != want.Y || !got.Set {
+		t.Fatalf("overlay reset lost position %+v, want %+v", got, want)
+	}
+
+	// An empty slot on an added row moves the same window.
+	ctx.Input.EndFrame()
+	rowX, rowY := bar.slotBounds(ctx, shortcutCols)
+	pressSlotWidget(bar, ctx, shortcutCols, event.ButtonLeft)
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
+	bar.Update(ctx, actions)
+	dragPastGrace(ctx.Input)
+	if !bar.Update(ctx, actions) || !app.WindowDragActive() {
+		t.Fatal("empty slot on the added row did not move the bar")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMousePosition(rowX+4+40, rowY+4+30)
+	bar.Update(ctx, actions)
+	if bar.window.x != want.X+40 || bar.window.y != want.Y+30 {
+		t.Fatalf("added-row drag position = %d,%d, want %d,%d", bar.window.x, bar.window.y, want.X+40, want.Y+30)
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
+	bar.Update(ctx, actions)
+}
+
+func TestShortcutBarBlankSpaceDragMovesTheBar(t *testing.T) {
+	app := &windowDragTestApp{}
+	ctx := Context{Input: input.NewState(), UIApp: app, UIManager: NewManager(), ScreenW: 1000, ScreenH: 700, Session: &session.Session{}}
+	bar := &ShortcutBar{}
+	actions := &skillWindowTestRenderer{}
+	bar.Publish(ctx, actions, nil)
+	startX, startY := bar.bounds(ctx)
+	// Padding just inside the slot grid, past the grip and above the first row.
+	pressX := startX + shortcutGripWidth + 1
+	pressY := startY + 1
+	ctx.Input.SetMousePosition(pressX, pressY)
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
+	if !bar.Update(ctx, actions) {
+		t.Fatal("blank space press was not consumed")
+	}
+	if bar.window.dragging || app.WindowDragActive() {
+		t.Fatal("a press inside the drag grace started a window drag")
+	}
+	dragPastGrace(ctx.Input)
+	if !bar.Update(ctx, actions) || !app.WindowDragActive() {
+		t.Fatal("blank space drag did not move the bar")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMousePosition(pressX-50, pressY+80)
+	bar.Update(ctx, actions)
+	if bar.window.x != startX-50 || bar.window.y != startY+80 {
+		t.Fatalf("blank space position = %d,%d, want %d,%d", bar.window.x, bar.window.y, startX-50, startY+80)
+	}
+}
+
+func TestShortcutBarEmptySlotClickDoesNotMoveTheBar(t *testing.T) {
+	app := &windowDragTestApp{}
+	ctx := Context{Input: input.NewState(), UIApp: app, UIManager: NewManager(), ScreenW: 1000, ScreenH: 700, Session: &session.Session{}}
+	bar := &ShortcutBar{}
+	actions := &skillWindowTestRenderer{}
+	bar.Publish(ctx, actions, nil)
+	startX, startY := bar.bounds(ctx)
+	pressSlotWidget(bar, ctx, 1, event.ButtonLeft)
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
+	if !bar.Update(ctx, actions) {
+		t.Fatal("empty slot press was not consumed")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
+	bar.Update(ctx, actions)
+	ctx.Input.EndFrame()
+	bar.Update(ctx, actions)
+	if bar.window.x != startX || bar.window.y != startY {
+		t.Fatalf("empty slot click moved the bar to %d,%d", bar.window.x, bar.window.y)
+	}
+	if bar.SavedPosition().Set {
+		t.Fatal("empty slot click was saved as a dragged position")
+	}
+	if bar.window.dragging || app.WindowDragActive() || bar.press.active {
+		t.Fatal("empty slot click left a drag active")
+	}
+	if actions.used.ID != 0 {
+		t.Fatal("empty slot click activated a skill")
+	}
+}
+
+func TestShortcutBarFilledSlotDragStillMovesTheItem(t *testing.T) {
+	app := &windowDragTestApp{}
+	ctx := Context{Input: input.NewState(), UIApp: app, UIManager: NewManager(), ScreenW: 1000, ScreenH: 700, Session: &session.Session{}}
+	bar := &ShortcutBar{}
+	actions := &skillWindowTestRenderer{}
+	bar.slots[0] = shortcutSlotState{kind: shortcutSkill, skillID: 6, skillLevel: 2}
+	bar.slots[1] = shortcutSlotState{kind: shortcutItem, itemID: 501, identified: true}
+	bar.Publish(ctx, actions, nil)
+	startX, startY := bar.bounds(ctx)
+	pressSlotWidget(bar, ctx, 0, event.ButtonLeft)
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, true)
+	bar.Update(ctx, actions)
+	tx, ty := bar.slotBounds(ctx, 1)
+	ctx.Input.EndFrame()
+	ctx.Input.SetMousePosition(tx+5, ty+5)
+	bar.Update(ctx, actions)
+	if !bar.press.dragging {
+		t.Fatal("moving past the slop did not start a slot drag")
+	}
+	if bar.window.dragging || app.WindowDragActive() {
+		t.Fatal("filled slot drag moved the bar")
+	}
+	ctx.Input.EndFrame()
+	ctx.Input.SetMouseButton(input.MouseButtonLeft, false)
+	bar.Update(ctx, actions)
+	if bar.slots[1].skillID != 6 || bar.slots[0].itemID != 501 || actions.used.ID != 0 {
+		t.Fatalf("swap failed: %+v / %+v used=%+v", bar.slots[0], bar.slots[1], actions.used)
+	}
+	if bar.window.x != startX || bar.window.y != startY {
+		t.Fatalf("filled slot drag moved the bar to %d,%d", bar.window.x, bar.window.y)
+	}
+	if bar.SavedPosition().Set {
+		t.Fatal("filled slot drag was saved as a window position")
+	}
+}

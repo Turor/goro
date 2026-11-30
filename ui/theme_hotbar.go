@@ -78,7 +78,24 @@ func init() {
 func shortcutCellHeight() int { return shortcutSlot + shortcutHintH }
 
 func shortcutBarWidth() int {
-	return shortcutGripWidth + shortcutGridWidth() + shortcutControlGap + int(rotheme.IconButtonSize) + shortcutControlPad
+	return shortcutGripWidth + shortcutGridWidth() + shortcutControlGap + shortcutControlColumnWidth()
+}
+
+// shortcutControlColumnWidth is the +/− column plus the trailing padding.
+func shortcutControlColumnWidth() int {
+	return int(rotheme.IconButtonSize) + shortcutControlPad
+}
+
+func shortcutControlColumnWidthAt(scale float32) int {
+	return scaleInt(shortcutControlColumnWidth(), scale)
+}
+
+// shortcutRowControlRect is the +/− button stack in local window coordinates,
+// including the trailing padding beside those buttons.
+func shortcutRowControlRect(width, rows int, scale float32) (x, y, w, h int) {
+	w = shortcutControlColumnWidthAt(scale)
+	return width - w, scaleInt(shortcutControlTop(rows), scale), w,
+		scaleInt(2*int(rotheme.IconButtonSize)+shortcutControlGap, scale)
 }
 
 func shortcutGridWidth() int {
