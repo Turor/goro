@@ -124,5 +124,7 @@ func (r *gpuRenderer) meshOutsideShadow(mesh *WorldMesh) bool {
 type cullStats struct {
 	ShadowDrawn  int
 	ShadowCulled int
-	WorldCulled  int
+	// ShadowBatches counts shadow-pass DrawIndexed calls for world meshes.
+	ShadowBatches int
+	WorldCulled   int
 }

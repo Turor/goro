@@ -122,6 +122,9 @@ type gpuRenderer struct {
 	shadowLayout            *wgpu.PipelineLayout
 	shadowGroup             *wgpu.BindGroup
 	shadowPipeline          *wgpu.RenderPipeline
+	shadowPackedPipeline    *wgpu.RenderPipeline
+	shadowCasters           shadowCasterBatch
+	shadowRuns              []shadowDrawRun
 	shadowSpriteBGL         *wgpu.BindGroupLayout
 	shadowSpriteLayout      *wgpu.PipelineLayout
 	shadowSpritePipeline    *wgpu.RenderPipeline
