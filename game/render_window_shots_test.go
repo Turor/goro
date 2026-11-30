@@ -52,6 +52,14 @@ func TestRenderWindowShots(t *testing.T) {
 	gear.ShowGearStatTab(gameui.GearStatTabTrait())
 	writeShot(t, filepath.Join(out, "gear-4th.png"), gear.ShotWidget(ctx), gw+48, gh+48)
 
+	styling := &gameui.StylingWindow{}
+	styling.Open(ctx, ctx.Session.Selected, ctx.Session.Sex, assets)
+	styling.ShotPick(ctx, gameui.StylingTabHairColor(), 4)
+	styling.ShotPick(ctx, gameui.StylingTabHeadgear(), 4)
+	styling.ShotPick(ctx, gameui.StylingTabHairStyle(), 11)
+	sw, sh := gameui.StylingWindowOuterSize()
+	writeShot(t, filepath.Join(out, "styling-shop.png"), styling.ShotWidget(ctx), sw+48, sh+48)
+
 	writeAchievementShots(t, out, ctx, manager)
 
 	hud := &gameui.CharacterWindow{}
@@ -114,7 +122,7 @@ func (shotAssets) EquipmentPreviewImage(ctx client.Context, width, height int) i
 }
 
 func (shotAssets) EquipmentPreviewImageForCharacter(ctx client.Context, character session.Character, sex byte, width, height int) image.Image {
-	return shotPlayerPreview(ctx, width, height)
+	return shotCharacterPreview(ctx, character, sex, width, height)
 }
 
 func (shotAssets) CharacterPortraitImage(ctx client.Context, width, height int) image.Image {
@@ -134,10 +142,17 @@ func (shotAssets) CharacterPortraitImage(ctx client.Context, width, height int) 
 }
 
 func shotPlayerPreview(ctx client.Context, width, height int) image.Image {
-	if ctx.Resources == nil || ctx.Session == nil || width <= 0 || height <= 0 {
+	if ctx.Session == nil {
 		return nil
 	}
-	view, _ := sprites.LoadPlayer(ctx.Resources, ctx.Session.Selected, ctx.Session.Sex, false)
+	return shotCharacterPreview(ctx, ctx.Session.Selected, ctx.Session.Sex, width, height)
+}
+
+func shotCharacterPreview(ctx client.Context, character session.Character, sex byte, width, height int) image.Image {
+	if ctx.Resources == nil || width <= 0 || height <= 0 {
+		return nil
+	}
+	view, _ := sprites.LoadPlayer(ctx.Resources, character, sex, false)
 	if view == nil {
 		return nil
 	}

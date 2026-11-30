@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"github.com/kivutar/goro/game/actors"
 	"time"
 
 	"github.com/kivutar/goro/client"
@@ -160,6 +161,13 @@ func (m *WorldMode) handleRenewalUIPacket(ctx client.Context, pkt network.Packet
 		m.ui.console.AddMessage("%s", msg)
 		return true
 	}
+	if flag, ok, err := network.ParseStyleChangeRes(pkt); err != nil {
+		glog.Errorf("parse style change result 0x%04X: %v", pkt.ID, err)
+		return true
+	} else if ok {
+		m.ui.styling.SetResult(ctx, flag)
+		return true
+	}
 	if open, ok, err := network.ParseReformOpen(pkt); err != nil {
 		glog.Errorf("parse reform open 0x%04X: %v", pkt.ID, err)
 		return true
@@ -226,7 +234,7 @@ func (m *WorldMode) applyUIOpen(ctx client.Context, ui network.UIOpen) {
 	case network.UITypeGrade:
 		m.ui.gradeUI.Open(ctx)
 	case network.UITypeStyling:
-		m.ui.styling.Open(ctx)
+		m.openStylingShop(ctx)
 	default:
 		glog.Debugf("unhandled UI type %d data=%d", ui.Type, ui.Data)
 	}
@@ -451,4 +459,13 @@ func (m *WorldMode) handleGradePacket(ctx client.Context, pkt network.Packet) bo
 		return true
 	}
 	return false
+}
+
+// openStylingShop opens the Styling Shop on the current player look.
+func (m *WorldMode) openStylingShop(ctx client.Context) {
+	var sex byte
+	if ctx.Session != nil {
+		sex = ctx.Session.Sex
+	}
+	m.ui.styling.Open(ctx, actors.LocalPlayerVisualCharacter(ctx), sex, m)
 }
