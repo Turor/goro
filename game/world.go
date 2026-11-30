@@ -568,6 +568,10 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		m.restoreUISettings(ctx)
 		m.rebuildUIAfterLayoutReload(ctx)
 		m.openPreviewWindows(ctx)
+		// After this frame's hotkeys, menu, and button opens, hide any icon
+		// whose window is now showing. Click handling stays on the early Update
+		// below so the same press cannot fall through to the map.
+		defer m.syncLevelUpNotificationOverlays(ctx)
 	}
 	// Status presentation must follow server updates even when a window or
 	// modal consumes input for the rest of the frame.
@@ -582,6 +586,10 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		m.ui.statsWindow.UpdatePresentation(ctx)
 		m.ui.battle.StatusIcons.Update(ctx, now)
 		m.ui.pvpCounter.Update(ctx)
+		m.ui.levelUpNotifications.DismissForOpenWindows(
+			m.ui.equipmentWindow.IsOpen() || m.ui.statsWindow.IsOpen(),
+			m.ui.skillWindow.IsOpen(),
+		)
 		if !progressBlocksActions && m.handleLevelUpNotificationAction(ctx, m.ui.levelUpNotifications.Update(ctx)) {
 			// The notification click belongs exclusively to the UI. Returning here
 			// prevents the same press from reaching the map after the icon closes.
@@ -1358,6 +1366,21 @@ func (m *WorldMode) handleLevelUpNotificationAction(ctx client.Context, action g
 		m.ui.skillWindow.OpenWindow(ctx)
 	}
 	return action != gameui.LevelUpNotificationNone
+}
+
+// syncLevelUpNotificationOverlays is the shared window-open path: any window
+// that shows stats (the gear window opened by Alt+A or Alt+Q, or the classic
+// stats window) clears the base-level icon, and the skill window clears the
+// job-level icon. Called after opens from hotkeys, menus, and buttons.
+func (m *WorldMode) syncLevelUpNotificationOverlays(ctx client.Context) {
+	if m == nil {
+		return
+	}
+	m.ui.levelUpNotifications.DismissForOpenWindows(
+		m.ui.equipmentWindow.IsOpen() || m.ui.statsWindow.IsOpen(),
+		m.ui.skillWindow.IsOpen(),
+	)
+	m.ui.levelUpNotifications.Update(ctx)
 }
 
 func (m *WorldMode) nextWorldMode() *WorldMode {

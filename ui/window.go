@@ -1135,12 +1135,23 @@ func markNeedsRedraw(root widget.Widget) {
 }
 
 func positionedWidget(content widget.Widget, x, y, width, height int) widget.Widget {
+	return newPositionedOverlay(content, x, y, width, height, false)
+}
+
+// positionedFixedWidget places a non-window overlay without a resize grip.
+// Use it for icon-only elements that must not look or act resizable.
+func positionedFixedWidget(content widget.Widget, x, y, width, height int) widget.Widget {
+	return newPositionedOverlay(content, x, y, width, height, true)
+}
+
+func newPositionedOverlay(content widget.Widget, x, y, width, height int, hideResizeGrip bool) widget.Widget {
 	w := &positionedOverlay{
-		child:  content,
-		x:      x,
-		y:      y,
-		width:  width,
-		height: height,
+		child:          content,
+		x:              x,
+		y:              y,
+		width:          width,
+		height:         height,
+		hideResizeGrip: hideResizeGrip,
 	}
 	w.SetVisible(true)
 	w.SetEnabled(true)
@@ -1149,6 +1160,11 @@ func positionedWidget(content widget.Widget, x, y, width, height int) widget.Wid
 		setter.SetParent(w)
 	}
 	return w
+}
+
+func overlayHidesResizeGrip(root widget.Widget) bool {
+	overlay, ok := root.(*positionedOverlay)
+	return ok && overlay.hideResizeGrip
 }
 
 func clearPositionedOverlayDamage(root widget.Widget) {
@@ -1162,15 +1178,16 @@ func clearPositionedOverlayDamage(root widget.Widget) {
 
 type positionedOverlay struct {
 	widget.WidgetBase
-	child         widget.Widget
-	x, y          int
-	width, height int
-	damage        geometry.Rect
-	hasDamage     bool
-	hidden        bool
-	raiseOnPress  bool
-	closeOnEsc    bool
-	contentScale  float32
+	child          widget.Widget
+	x, y           int
+	width, height  int
+	damage         geometry.Rect
+	hasDamage      bool
+	hidden         bool
+	raiseOnPress   bool
+	closeOnEsc     bool
+	contentScale   float32
+	hideResizeGrip bool
 }
 
 func (w *positionedOverlay) setFrame(x, y, width, height int) geometry.Rect {
@@ -1344,7 +1361,9 @@ func (w *positionedOverlay) Draw(ctx widget.Context, canvas widget.Canvas) {
 	withContentScale(w.contentScale, func() {
 		widget.DrawChild(w.child, ctx, canvas)
 	})
-	drawWindowResizeGrip(canvas, w.width, w.height)
+	if !w.hideResizeGrip {
+		drawWindowResizeGrip(canvas, w.width, w.height)
+	}
 	canvas.PopTransform()
 }
 
