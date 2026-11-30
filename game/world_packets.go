@@ -1256,6 +1256,9 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.ui.cartWindow.Refresh(ctx, &m.ui.itemWindows)
 		return nil, false
 	}
+	if handled := m.handleBuyingStorePacket(ctx, pkt); handled {
+		return nil, false
+	}
 	if vendOpen, ok, err := network.ParseVendingOpenRequest(pkt); err != nil {
 		glog.Errorf("parse vending open request 0x%04X: %v", pkt.ID, err)
 	} else if ok {

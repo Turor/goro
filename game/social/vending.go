@@ -20,6 +20,7 @@ func ApplyVendingBoardToWorld(ctx client.Context, board network.VendingBoard) {
 	if scene.IsLocalActor(ctx, board.OwnerAID) {
 		ctx.World.Player.Vending = true
 		ctx.World.Player.VendingName = board.Name
+		ctx.World.Player.BuyingStore = false
 		return
 	}
 	actor, ok := ctx.World.Actors[board.OwnerAID]
@@ -28,6 +29,7 @@ func ApplyVendingBoardToWorld(ctx client.Context, board network.VendingBoard) {
 	}
 	actor.Vending = true
 	actor.VendingName = board.Name
+	actor.BuyingStore = false
 	ctx.World.Actors[board.OwnerAID] = actor
 }
 
