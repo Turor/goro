@@ -48,17 +48,35 @@ const (
 	PacketZCMsgValue            uint16 = 0x07E2
 	PacketZCMsgSkill            uint16 = 0x07E6
 	PacketZCMsgColor            uint16 = 0x09CD
+	// Hercules 20250716 (PACKETVER_MAIN): formatted msgstringtable and popups.
+	PacketZCFormatStringMsg      uint16 = 0x02C2 // ZC_FORMATSTRING_MSG, clif_msgtable_str
+	PacketZCFormatStringMsgColor uint16 = 0x0A6F // ZC_FORMATSTRING_MSG_COLOR, clif_msgtable_str_color
+	PacketZCServiceMessage       uint16 = 0x0ADB // ZC_DEBUGMSG, clif_serviceMessageColor
+	PacketZCPackageItemAnnounce  uint16 = 0x0BBA // ZC_BROADCASTING_SPECIAL_ITEM_OBTAIN_item
+	PacketZCSpecialPopup         uint16 = 0x0BBE // ZC_SPECIALPOPUP
+)
+
+// NAME_LENGTH in Hercules mmo.h (23 + 1).
+const packageItemAnnounceNameLength = 24
+
+// ITEM_OBTAIN_TYPE from clif.h, used by clif_package_item_announce.
+const (
+	ItemObtainTypeBoxItem     uint8 = 0
+	ItemObtainTypeMonsterItem uint8 = 1
+	ItemObtainTypeNPCItem     uint8 = 2
 )
 
 type ChatMessage struct {
 	GID          uint32
 	Text         string
 	MessageID    int
+	FormatArg    string
 	Value        int32
 	SkillID      uint16
 	Color        uint32
 	HasColor     bool
 	Announcement bool
+	OverlayOnly  bool
 	FontType     int16
 	FontSize     int16
 	FontAlign    int16
@@ -367,6 +385,36 @@ func ParseChatMessage(packet Packet) (ChatMessage, bool, error) {
 		messageID := binary.LittleEndian.Uint16(packet.Data[2:4])
 		color := binary.LittleEndian.Uint32(packet.Data[4:8])
 		return ChatMessage{MessageID: int(messageID), Color: color, HasColor: true}, true, nil
+	case PacketZCFormatStringMsg:
+		if len(packet.Data) < 6 {
+			return ChatMessage{}, false, fmt.Errorf("ZC_FORMATSTRING_MSG too short: %d", len(packet.Data))
+		}
+		messageID := binary.LittleEndian.Uint16(packet.Data[4:6])
+		return ChatMessage{MessageID: int(messageID), FormatArg: packetCString(packet.Data[6:])}, true, nil
+	case PacketZCFormatStringMsgColor:
+		if len(packet.Data) < 10 {
+			return ChatMessage{}, false, fmt.Errorf("ZC_FORMATSTRING_MSG_COLOR too short: %d", len(packet.Data))
+		}
+		messageID := binary.LittleEndian.Uint16(packet.Data[4:6])
+		// clif_msgtable_str_color stores color without RGB2BGR.
+		color := rgbToROClientColor(binary.LittleEndian.Uint32(packet.Data[6:10]))
+		return ChatMessage{
+			MessageID: int(messageID),
+			FormatArg: packetCString(packet.Data[10:]),
+			Color:     color,
+			HasColor:  true,
+		}, true, nil
+	case PacketZCServiceMessage:
+		if len(packet.Data) < 8 {
+			return ChatMessage{}, false, fmt.Errorf("ZC_DEBUGMSG too short: %d", len(packet.Data))
+		}
+		// clif_serviceMessageColor already stores RGB2BGR(color).
+		return ChatMessage{
+			Text:        packetCString(packet.Data[8:]),
+			Color:       binary.LittleEndian.Uint32(packet.Data[4:8]),
+			HasColor:    true,
+			OverlayOnly: true,
+		}, true, nil
 	default:
 		return ChatMessage{}, false, nil
 	}
@@ -604,6 +652,50 @@ func ParseChatRoomRoleChange(packet Packet) (ChatRoomRoleChange, bool, error) {
 		Owner: binary.LittleEndian.Uint32(packet.Data[2:6]) == 0,
 		Name:  packetCString(packet.Data[6:30]),
 	}, true, nil
+}
+
+// PackageItemAnnounce is PACKET_ZC_BROADCASTING_SPECIAL_ITEM_OBTAIN_item
+// (0x0bba) at PACKETVER_MAIN 20250716: 32-bit item IDs and refineLevel.
+type PackageItemAnnounce struct {
+	Type        uint8
+	ItemID      uint32
+	Name        string
+	BoxItemID   uint32
+	RefineLevel uint32
+}
+
+func ParsePackageItemAnnounce(packet Packet) (PackageItemAnnounce, bool, error) {
+	if packet.ID != PacketZCPackageItemAnnounce {
+		return PackageItemAnnounce{}, false, nil
+	}
+	// Packed Hercules layout at 20250716 MAIN:
+	// PacketType.W PacketLength.W type.B ItemID.L len.B Name[24] boxItemID_len.B BoxItemID.L refineLevel_len.B refineLevel.L
+	const size = 2 + 2 + 1 + 4 + 1 + packageItemAnnounceNameLength + 1 + 4 + 1 + 4
+	if len(packet.Data) < size {
+		return PackageItemAnnounce{}, false, fmt.Errorf("ZC_BROADCASTING_SPECIAL_ITEM_OBTAIN_item too short: %d", len(packet.Data))
+	}
+	nameOff := 10
+	return PackageItemAnnounce{
+		Type:        packet.Data[4],
+		ItemID:      binary.LittleEndian.Uint32(packet.Data[5:9]),
+		Name:        fixedPacketString(packet.Data[nameOff : nameOff+packageItemAnnounceNameLength]),
+		BoxItemID:   binary.LittleEndian.Uint32(packet.Data[nameOff+packageItemAnnounceNameLength+1 : nameOff+packageItemAnnounceNameLength+5]),
+		RefineLevel: binary.LittleEndian.Uint32(packet.Data[nameOff+packageItemAnnounceNameLength+6 : nameOff+packageItemAnnounceNameLength+10]),
+	}, true, nil
+}
+
+type SpecialPopup struct {
+	ID int32
+}
+
+func ParseSpecialPopup(packet Packet) (SpecialPopup, bool, error) {
+	if packet.ID != PacketZCSpecialPopup {
+		return SpecialPopup{}, false, nil
+	}
+	if len(packet.Data) < 6 {
+		return SpecialPopup{}, false, fmt.Errorf("ZC_SPECIALPOPUP too short: %d", len(packet.Data))
+	}
+	return SpecialPopup{ID: int32(binary.LittleEndian.Uint32(packet.Data[2:6]))}, true, nil
 }
 
 func packetCString(data []byte) string {

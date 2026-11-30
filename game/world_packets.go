@@ -160,6 +160,18 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.handleChatMessage(ctx, chat, now)
 		return nil, false
 	}
+	if announce, ok, err := network.ParsePackageItemAnnounce(pkt); err != nil {
+		glog.Errorf("parse package item announce 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		m.handleChatMessage(ctx, social.PackageItemAnnounceChat(ctx.Resources, announce), now)
+		return nil, false
+	}
+	if popup, ok, err := network.ParseSpecialPopup(pkt); err != nil {
+		glog.Errorf("parse special popup 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		m.applySpecialPopup(ctx, popup, now)
+		return nil, false
+	}
 	if notify, ok, err := network.ParseExpNotify(pkt); err != nil {
 		glog.Errorf("parse exp notify 0x%04X: %v", pkt.ID, err)
 	} else if ok {
@@ -441,6 +453,23 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 			glog.Debugf("local jump position id=%d x=%d y=%d", position.ID, position.X, position.Y)
 		}
 		actors.ApplyActorJumpPosition(ctx, position)
+		if scene.IsLocalActor(ctx, position.ID) {
+			m.continuePendingPickup(ctx, "jump position")
+			m.skills().ContinuePendingTarget(ctx, "jump position")
+		}
+		return nil, false
+	}
+	if position, ok, err := network.ParseActorSlidePosition(pkt); err != nil {
+		glog.Errorf("parse actor slide position 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		if scene.IsLocalActor(ctx, position.ID) {
+			glog.Debugf("local slide position id=%d x=%d y=%d", position.ID, position.X, position.Y)
+		}
+		actors.ApplyActorSlidePosition(ctx, position)
+		if scene.IsLocalActor(ctx, position.ID) {
+			m.continuePendingPickup(ctx, "slide position")
+			m.skills().ContinuePendingTarget(ctx, "slide position")
+		}
 		return nil, false
 	}
 	if item, ok, err := network.ParseFloorItemEntry(pkt); err != nil {

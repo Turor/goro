@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	_ "image/jpeg"
 	"image/png"
+	"strconv"
 	"strings"
 	"time"
 
@@ -405,6 +406,46 @@ func NPCCutinTextureCandidates(resource string) []string {
 		add(prefix + filenameOnly)
 	}
 	add(filenameOnly)
+	return out
+}
+
+func SpecialPopupTextureCandidates(id int32) []string {
+	if id <= 0 {
+		return nil
+	}
+	stems := []string{
+		strconv.Itoa(int(id)),
+		"special_popup_" + strconv.Itoa(int(id)),
+		"specialpopup_" + strconv.Itoa(int(id)),
+	}
+	folders := []string{
+		"data\\texture\\유저인터페이스\\specialpopup\\",
+		"data/texture/유저인터페이스/specialpopup/",
+		"data\\texture\\유저인터페이스\\special_popup\\",
+		"data/texture/유저인터페이스/special_popup/",
+		"data\\texture\\interface\\specialpopup\\",
+		"data/texture/interface/specialpopup/",
+		"texture\\유저인터페이스\\specialpopup\\",
+		"texture/유저인터페이스/specialpopup/",
+	}
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(folders)*len(stems)*2)
+	add := func(candidate string) {
+		if candidate == "" {
+			return
+		}
+		if _, ok := seen[candidate]; ok {
+			return
+		}
+		seen[candidate] = struct{}{}
+		out = append(out, candidate)
+	}
+	for _, folder := range folders {
+		for _, stem := range stems {
+			add(folder + stem + ".bmp")
+			add(folder + stem + ".png")
+		}
+	}
 	return out
 }
 

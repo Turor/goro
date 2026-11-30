@@ -12,6 +12,13 @@ import (
 // theme:ok announcement lifetime
 const announcementLife = 20 * time.Second
 
+// theme:ok service message (ZC_DEBUGMSG) overlay lifetime
+const serviceMessageLife = 6 * time.Second
+
+func ServiceMessageLife() time.Duration {
+	return serviceMessageLife
+}
+
 type AnnouncementStyle struct {
 	Y        int
 	FontSize int
