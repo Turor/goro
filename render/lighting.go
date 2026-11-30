@@ -39,6 +39,10 @@ type SunLight struct {
 	// Starlight grades the lit colour for the stylised night (cool,
 	// lifted shadows, gently desaturated).
 	Starlight bool
+	// LightmapGlow adds the GND lightmap colour (Classic's baked lamp glow,
+	// colour only; the baked shadow alpha stays unused) to Enhanced ground
+	// at this strength. 0 leaves the Korangar model as is.
+	LightmapGlow float32
 }
 
 // SelectPointLights keeps at most cap of the strongest lights.

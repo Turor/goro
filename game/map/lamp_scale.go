@@ -22,7 +22,7 @@ var mapLampScales = map[string]float32{
 	"comodo": comodoLampScale,
 }
 
-const comodoLampScale = 0.1
+const comodoLampScale = 0.2
 
 // mapLampScale returns the point-light scale for the map the RSW belongs to.
 func mapLampScale(rsw *res.RSW) float32 {

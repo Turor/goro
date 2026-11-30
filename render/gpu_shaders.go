@@ -129,7 +129,7 @@ fn light_debug_tint(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 	let count = f32(tile_count_at(framebuffer_tile(pixel)));
 	var tint = color * 0.55;
 	if (count > 0.0) {
-		let heat = clamp((count - 1.0) / max(lighting.debug.y - 1.0, 1.0), 0.0, 1.0);
+		let heat = clamp((count - 1.0) / max(f32(MAX_LIGHTS_PER_TILE) - 1.0, 1.0), 0.0, 1.0);
 		let hue = mix(vec3<f32>(0.1, 0.4, 1.0), vec3<f32>(1.0, 0.15, 0.05), heat);
 		tint = mix(color, hue, 0.5);
 	}
@@ -483,6 +483,13 @@ fn world_color(input: VertexOutput) -> vec4<f32> {
 	if (lighting.sun_dir.w != 0.0) {
 		let n = cross(dpdx(input.world_pos), dpdy(input.world_pos));
 		lit = enhanced_light(color.rgb, n, input.world_pos, input.clip.xy, true);
+		// Classic's baked lamp glow, colour only: the GND lightmap colour
+		// scaled by debug.y. Its shadow alpha is not used. Models sample the
+		// neutral lightmap (no colour) and get nothing.
+		if (lighting.debug.y > 0.0) {
+			let baked = textureSample(light_tex, light_sampler, input.light_uv);
+			lit = lit + lighting.debug.y * clamp(baked.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+		}
 	} else {
 		let lightmap = textureSample(light_tex, light_sampler, input.light_uv);
 		lit = color.rgb * lightmap.a + clamp(lightmap.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
