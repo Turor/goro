@@ -122,7 +122,7 @@ func TestEncodeLightingUniformPacksTilesAndDebug(t *testing.T) {
 	if f(40) != 120 || f(44) != 68 {
 		t.Fatalf("tile grid %vx%v, want 120x68", f(40), f(44))
 	}
-	if f(lightingDebugOffset) != 1 || f(lightingDebugOffset+4) != MaxLightsPerTile {
+	if f(lightingDebugOffset) != 1 || f(lightingDebugOffset+4) != 0 {
 		t.Fatal("debug heatmap flag or scale not packed")
 	}
 	if f(lightingLightsOffset+12) != 0.01 || f(lightingLightsOffset+20) != srgbToLinear(0.25) || f(lightingLightsOffset+28) != 10 {

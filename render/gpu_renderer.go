@@ -107,6 +107,7 @@ type gpuRenderer struct {
 	billboardSlot          int
 	triangleSlot           int
 	activeBillboard        *dynamicGPUBuffer
+	billboardGlow          *Image
 	billboardStride        uint64
 	modelBGL               *wgpu.BindGroupLayout
 	modelBuf               *wgpu.Buffer
@@ -1025,6 +1026,24 @@ func (r *gpuRenderer) uploadImage(tex *gpuImageTexture, img *Image) error {
 	return nil
 }
 
+// billboardGlowTexture is the billboard light_tex: the frame's per-cell
+// lightmap glow map when Enhanced asks for sprite glow, else the black
+// neutral texture (sprite_lightmap_glow then adds nothing).
+func (r *gpuRenderer) billboardGlowTexture() (*gpuImageTexture, error) {
+	if img := r.billboardGlow; img != nil && img.pix != nil {
+		return r.ensureTexture(img)
+	}
+	return r.ensureTexture(r.neutralLightmapImage())
+}
+
+// billboardGlowMap picks the sprite glow map for this frame.
+func billboardGlowMap(screen *Frame) *Image {
+	if screen == nil || !screen.hasMapLight || !screen.enhancedLight || screen.sunLight.LightmapGlow <= 0 {
+		return nil
+	}
+	return screen.sunLight.GlowMap
+}
+
 func (r *gpuRenderer) ensureBatchLightTexture(key drawBatchKey) (*gpuImageTexture, error) {
 	if key.lightTexture != nil && key.lightTexture.pix != nil {
 		return r.ensureTexture(key.lightTexture)
@@ -1405,7 +1424,11 @@ func (r *gpuRenderer) drawWorldBillboards(pass *wgpu.RenderPassEncoder, stage bi
 			if err != nil {
 				return err
 			}
-			bg, err := r.bindWorldGroup(r.worldUniform, 96, tex, tex, sampler)
+			glow, err := r.billboardGlowTexture()
+			if err != nil {
+				return err
+			}
+			bg, err := r.bindWorldGroup(r.worldUniform, 96, tex, glow, sampler)
 			if err != nil {
 				return err
 			}

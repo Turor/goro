@@ -677,7 +677,7 @@ func (r *gpuRenderer) prepareArrayBillboards(commands []WorldBillboardCommand) e
 	if _, err := r.dynamicBuffer(slot, "goro-world-billboard-instances", len(r.worldBillboardFloats)*4, wgpu.BufferUsageVertex|wgpu.BufferUsageCopyDst, floatBytes(r.worldBillboardFloats)); err != nil {
 		return err
 	}
-	light, err := r.ensureTexture(r.neutralLightmapImage())
+	light, err := r.billboardGlowTexture()
 	if err != nil {
 		return err
 	}

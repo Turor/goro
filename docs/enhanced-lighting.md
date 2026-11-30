@@ -46,9 +46,9 @@ that draws in about 7 ms in Classic takes about 17–27 ms in Enhanced.
 Enhanced uses Korangar's lighting model. No light is baked into vertex colours on the
 CPU: the ground, models and sprites keep their texture and map colours, and
 the GPU applies `saturate(ambient + sun * N.L * shadow + point lights)` once,
-in linear light. The sun direction follows Korangar (`lighting.rs`). As in
-Korangar, the GND lightmaps (the hand-painted shade and glows) are not used,
-so caves and dungeons rely on their RSW lights.
+in linear light. The sun direction follows Korangar (`lighting.rs`). The GND
+lightmaps' baked shade is not used (Korangar uses none of the lightmap); only
+their lamp colour comes back, as the lightmap glow below.
 
 - Sprites are lit as upright cylinders facing the camera. The sun wraps
   around them (half Lambert) and they never drop below 72% of white, so a
@@ -59,11 +59,22 @@ so caves and dungeons rely on their RSW lights.
   shadow (the ellipse under the feet) is drawn as well, in both modes.
 - Point lights use Korangar's falloff, `(1 - (d/r)^2)^2`, at intensity 10.
   Maps that use their RSW lights as dense decorative fill get a per-map
-  scale (`game/map/lamp_scale.go`): Comodo's 393 lights run at 0.1, which
-  brings its day back to Classic brightness and keeps its nights from running
-  hot. No general rule singled those maps out: the baked lightmap glow is
+  scale (`game/map/lamp_scale.go`): Comodo's 393 lights run at 0.2. With
+  the lightmap glow its day reads brighter than Classic (mean grey 141
+  against 108 at 188,160; 106 at the old 0.1) and its night 189 (148 at 0.1);
+  0.2 was picked by eye over that. No general rule singled those maps out: the baked lightmap glow is
   about 0.17 of the intensity-10 sum on every lit map, and light-density
   measures rank the sewers, which are darker than Classic, above Comodo.
+- Lightmap glow: Enhanced adds 0.3 of the GND lightmap colour, the lamp
+  glow Classic bakes into the ground, on top of its own lighting. Colour
+  only; the baked shadows stay out. Korangar adds none. It shows where maps
+  have RSW lights (dungeons, lit towns); maps without lights bake no colour
+  and are unchanged. Sprites get the same glow: each GND cell's mean
+  lightmap colour goes into a small per-map texture, sampled with a bilinear
+  blend at the sprite's feet, so an actor walking past a torch warms up
+  smoothly. It only adds colour: the 72% floor and the drop shadow stay.
+  `GORO_DEV_LIGHTMAP_GLOW` overrides the strength for development (0 turns
+  it off, ground and sprites).
 
 The old `korangar_lighting` setting and `--korangar-lighting` flag are
 accepted and ignored.
