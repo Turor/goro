@@ -122,6 +122,7 @@ type gpuRenderer struct {
 	shadowLayout            *wgpu.PipelineLayout
 	shadowGroup             *wgpu.BindGroup
 	shadowPipeline          *wgpu.RenderPipeline
+	lightTiles              gpuLightTiles
 	shadowPackedPipeline    *wgpu.RenderPipeline
 	shadowCasters           shadowCasterBatch
 	shadowRuns              []shadowDrawRun
@@ -270,6 +271,7 @@ type bindGroupKey struct {
 	layout       *wgpu.BindGroupLayout
 	shadow       *wgpu.TextureView
 	arrayView    *wgpu.TextureView
+	lightTiles   *wgpu.TextureView
 }
 
 func newGPURenderer(ctx *gogpu.Context, app *gogpu.App, cfg config.RenderConfig) (*gpuRenderer, error) {
@@ -380,6 +382,7 @@ func (r *gpuRenderer) init(_ *gogpu.Context) error {
 			{Binding: 4, Visibility: wgpu.ShaderStageFragment, Sampler: &gputypes.SamplerBindingLayout{Type: gputypes.SamplerBindingTypeFiltering}},
 			{Binding: 5, Visibility: wgpu.ShaderStageVertex | wgpu.ShaderStageFragment, Buffer: &gputypes.BufferBindingLayout{Type: gputypes.BufferBindingTypeUniform, MinBindingSize: LightingUniformBytes}},
 			{Binding: 6, Visibility: wgpu.ShaderStageFragment, Texture: &gputypes.TextureBindingLayout{SampleType: gputypes.TextureSampleTypeDepth, ViewDimension: gputypes.TextureViewDimension2D}},
+			lightTilesLayoutEntry(),
 		},
 	})
 	if err != nil {
@@ -1131,7 +1134,7 @@ func (r *gpuRenderer) bindGroup(layout *wgpu.BindGroupLayout, uniform *wgpu.Buff
 }
 
 func (r *gpuRenderer) bindWorldGroup(uniform *wgpu.Buffer, uniformSize uint64, tex, lightTex *gpuImageTexture, sampler *wgpu.Sampler) (*wgpu.BindGroup, error) {
-	key := bindGroupKey{texture: tex, lightTexture: lightTex, sampler: sampler, layout: r.worldBGL, shadow: r.shadowView}
+	key := bindGroupKey{texture: tex, lightTexture: lightTex, sampler: sampler, layout: r.worldBGL, shadow: r.shadowView, lightTiles: r.lightTiles.view}
 	if bg := r.bindGroups[key]; bg != nil {
 		return bg, nil
 	}
@@ -1146,6 +1149,7 @@ func (r *gpuRenderer) bindWorldGroup(uniform *wgpu.Buffer, uniformSize uint64, t
 			{Binding: 4, Sampler: r.lightmapSampler},
 			{Binding: 5, Buffer: r.lightingBuf, Size: LightingUniformBytes},
 			{Binding: 6, TextureView: r.shadowView},
+			{Binding: 7, TextureView: r.lightTiles.view},
 		},
 	})
 	if err != nil {

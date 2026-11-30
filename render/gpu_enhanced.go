@@ -67,6 +67,9 @@ func (r *gpuRenderer) initEnhancedResources() error {
 	if err != nil {
 		return err
 	}
+	if err := r.initLightTiles(); err != nil {
+		return err
+	}
 	r.shadowUniform, err = r.dev.CreateBuffer(&wgpu.BufferDescriptor{
 		Label: "goro-shadow-uniform",
 		Size:  shadowUniformBytes,
@@ -376,6 +379,7 @@ func (r *gpuRenderer) releaseEnhanced() {
 		r.shadowSpriteBGL.Release()
 	}
 	r.releaseShadowCasters()
+	r.releaseLightTiles()
 	if r.shadowPipeline != nil {
 		r.shadowPipeline.Release()
 	}
@@ -551,10 +555,15 @@ func (r *gpuRenderer) uploadFrameLighting(screen *Frame, width, height int) erro
 			vp = screen.camera.ViewProjection
 		}
 	}
-	lightRaw, stats := encodeLightingUniform(sun, points, vp, shadow, width, height, enhanced, debug)
-	if err := r.queue.WriteBuffer(r.lightingBuf, 0, lightRaw); err != nil {
+	lighting := encodeLightingUniform(sun, points, vp, shadow, width, height, enhanced, debug, !r.lightTiles.gpuCull())
+	stats := lighting.stats
+	if err := r.queue.WriteBuffer(r.lightingBuf, 0, lighting.uniform); err != nil {
 		return err
 	}
+	if err := r.updateLightTiles(lighting.selected, vp, width, height, lighting.tiles); err != nil {
+		return err
+	}
+	stats.GPULightCull = r.lightTiles.dispatch
 	stats.UploadTime = time.Since(start)
 	updateLightingStats(func(s *LightingStats) {
 		seq := s.FrameSequence + 1
@@ -637,6 +646,9 @@ func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Fr
 }
 
 func (r *gpuRenderer) drawWorldScene(enc *wgpu.CommandEncoder, screen *Frame, worldTarget *wgpu.TextureView, clear gputypes.Color, meshBatches []worldMeshBatch, world worldFrame, worldVertexBuf, worldIndexBuf *wgpu.Buffer, ssaoActive bool) error {
+	if err := r.dispatchLightCull(enc); err != nil {
+		return err
+	}
 	shadowStart := time.Now()
 	_, shadowPass := PassByName(r.framePasses, "directional-shadow")
 	if shadowPass {
