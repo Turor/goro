@@ -36,8 +36,33 @@ const (
 	EdenActAbandon  uint16 = 3
 	EdenActBuy      uint16 = 4
 
+	EdenStateAvailable uint8 = 0
+	EdenStateActive    uint8 = 1
+	EdenStateTurnin    uint8 = 2
+	EdenStateCooldown  uint8 = 3
+
+	EdenCatSupply  uint8 = 0
+	EdenCatGear    uint8 = 1
+	EdenCatUpgrade uint8 = 2
+
+	EdenOK           int16 = 0
+	EdenErr          int16 = 1
+	EdenErrLevel     int16 = 2
+	EdenErrBusy      int16 = 3
+	EdenErrNotActive int16 = 4
+	EdenErrNotDone   int16 = 5
+	EdenErrItems     int16 = 6
+	EdenErrCooldown  int16 = 7
+	EdenErrWeight    int16 = 8
+	EdenErrMerit     int16 = 9
+
 	edenQuestSize = 203
-	edenShopSize  = 20
+	edenShopSize  = 18
+	edenNameLen   = 48
+	edenHintLen   = 96
+	edenMapLen    = 16
+	edenListHead  = 12
+	edenShopHead  = 10
 )
 
 type ReformOpen struct {
@@ -55,11 +80,25 @@ type LaphineOpen struct {
 }
 
 type EdenQuest struct {
-	QuestID uint32
-	State   uint8
-	Name    string
-	Map     string
-	Merit   int16
+	QuestID          uint32
+	State            uint8
+	MinLv            uint16
+	MaxLv            uint16
+	MobID            uint32
+	HuntCount        uint16
+	HuntMax          uint16
+	ItemID           uint32
+	ItemHave         uint16
+	ItemNeed         uint16
+	BaseExp          int32
+	JobExp           int32
+	RewardItem       uint32
+	RewardItemAmount uint16
+	Merit            int16
+	Map              string
+	SpawnCount       uint16
+	Name             string
+	Hint             string
 }
 
 type EdenList struct {
@@ -70,6 +109,8 @@ type EdenList struct {
 
 type EdenShopItem struct {
 	Slot       uint16
+	Cat        uint8
+	MinLv      uint8
 	ItemID     uint32
 	Amount     uint16
 	PriceMerit int32
@@ -134,7 +175,7 @@ func ParseEdenList(p Packet) (EdenList, bool, error) {
 	if p.ID != PacketZCEdenList {
 		return EdenList{}, false, nil
 	}
-	if len(p.Data) < 12 {
+	if len(p.Data) < edenListHead {
 		return EdenList{}, false, fmt.Errorf("ZC_TURORAN_EDEN_LIST: invalid length %d", len(p.Data))
 	}
 	list := EdenList{
@@ -142,15 +183,29 @@ func ParseEdenList(p Packet) (EdenList, bool, error) {
 		Merit: int32(binary.LittleEndian.Uint32(p.Data[8:12])),
 	}
 	count := int(p.Data[6])
-	body := p.Data[12:]
+	body := p.Data[edenListHead:]
 	for i := 0; i < count && (i+1)*edenQuestSize <= len(body); i++ {
 		e := body[i*edenQuestSize : (i+1)*edenQuestSize]
 		list.Quests = append(list.Quests, EdenQuest{
-			QuestID: binary.LittleEndian.Uint32(e[0:4]),
-			State:   e[4],
-			Merit:   int16(binary.LittleEndian.Uint16(e[39:41])),
-			Map:     decodeROFixedString(e[41:57]),
-			Name:    decodeROFixedString(e[59:107]),
+			QuestID:          binary.LittleEndian.Uint32(e[0:4]),
+			State:            e[4],
+			MinLv:            binary.LittleEndian.Uint16(e[5:7]),
+			MaxLv:            binary.LittleEndian.Uint16(e[7:9]),
+			MobID:            binary.LittleEndian.Uint32(e[9:13]),
+			HuntCount:        binary.LittleEndian.Uint16(e[13:15]),
+			HuntMax:          binary.LittleEndian.Uint16(e[15:17]),
+			ItemID:           binary.LittleEndian.Uint32(e[17:21]),
+			ItemHave:         binary.LittleEndian.Uint16(e[21:23]),
+			ItemNeed:         binary.LittleEndian.Uint16(e[23:25]),
+			BaseExp:          int32(binary.LittleEndian.Uint32(e[25:29])),
+			JobExp:           int32(binary.LittleEndian.Uint32(e[29:33])),
+			RewardItem:       binary.LittleEndian.Uint32(e[33:37]),
+			RewardItemAmount: binary.LittleEndian.Uint16(e[37:39]),
+			Merit:            int16(binary.LittleEndian.Uint16(e[39:41])),
+			Map:              decodeROFixedString(e[41:57]),
+			SpawnCount:       binary.LittleEndian.Uint16(e[57:59]),
+			Name:             decodeROFixedString(e[59:107]),
+			Hint:             decodeROFixedString(e[107:203]),
 		})
 	}
 	return list, true, nil
@@ -164,15 +219,17 @@ func ParseEdenShop(p Packet) (EdenShop, bool, error) {
 		return EdenShop{}, false, fmt.Errorf("ZC_TURORAN_EDEN_SHOP: invalid length %d", len(p.Data))
 	}
 	shop := EdenShop{Merit: int32(binary.LittleEndian.Uint32(p.Data[4:8]))}
-	if len(p.Data) < 10 {
+	if len(p.Data) < edenShopHead {
 		return shop, true, nil
 	}
 	count := int(binary.LittleEndian.Uint16(p.Data[8:10]))
-	body := p.Data[10:]
+	body := p.Data[edenShopHead:]
 	for i := 0; i < count && (i+1)*edenShopSize <= len(body); i++ {
 		e := body[i*edenShopSize : (i+1)*edenShopSize]
 		shop.Items = append(shop.Items, EdenShopItem{
 			Slot:       binary.LittleEndian.Uint16(e[0:2]),
+			Cat:        e[2],
+			MinLv:      e[3],
 			ItemID:     binary.LittleEndian.Uint32(e[4:8]),
 			Amount:     binary.LittleEndian.Uint16(e[8:10]),
 			PriceMerit: int32(binary.LittleEndian.Uint32(e[10:14])),
@@ -193,6 +250,94 @@ func ParseEdenResult(p Packet) (EdenResult, bool, error) {
 		Result:  int16(binary.LittleEndian.Uint16(p.Data[2:4])),
 		QuestID: binary.LittleEndian.Uint32(p.Data[4:8]),
 	}, true, nil
+}
+
+func putROFixedString(dst []byte, s string) {
+	copy(dst, s)
+}
+
+func BuildEdenListPacket(list EdenList) []byte {
+	data := make([]byte, edenListHead+len(list.Quests)*edenQuestSize)
+	binary.LittleEndian.PutUint16(data[0:2], PacketZCEdenList)
+	binary.LittleEndian.PutUint16(data[2:4], uint16(len(data)))
+	binary.LittleEndian.PutUint16(data[4:6], uint16(list.Level))
+	data[6] = byte(len(list.Quests))
+	binary.LittleEndian.PutUint32(data[8:12], uint32(list.Merit))
+	for i, q := range list.Quests {
+		e := data[edenListHead+i*edenQuestSize : edenListHead+(i+1)*edenQuestSize]
+		binary.LittleEndian.PutUint32(e[0:4], q.QuestID)
+		e[4] = q.State
+		binary.LittleEndian.PutUint16(e[5:7], q.MinLv)
+		binary.LittleEndian.PutUint16(e[7:9], q.MaxLv)
+		binary.LittleEndian.PutUint32(e[9:13], q.MobID)
+		binary.LittleEndian.PutUint16(e[13:15], q.HuntCount)
+		binary.LittleEndian.PutUint16(e[15:17], q.HuntMax)
+		binary.LittleEndian.PutUint32(e[17:21], q.ItemID)
+		binary.LittleEndian.PutUint16(e[21:23], q.ItemHave)
+		binary.LittleEndian.PutUint16(e[23:25], q.ItemNeed)
+		binary.LittleEndian.PutUint32(e[25:29], uint32(q.BaseExp))
+		binary.LittleEndian.PutUint32(e[29:33], uint32(q.JobExp))
+		binary.LittleEndian.PutUint32(e[33:37], q.RewardItem)
+		binary.LittleEndian.PutUint16(e[37:39], q.RewardItemAmount)
+		binary.LittleEndian.PutUint16(e[39:41], uint16(q.Merit))
+		putROFixedString(e[41:57], q.Map)
+		binary.LittleEndian.PutUint16(e[57:59], q.SpawnCount)
+		putROFixedString(e[59:107], q.Name)
+		putROFixedString(e[107:203], q.Hint)
+	}
+	return data
+}
+
+func BuildEdenShopPacket(shop EdenShop) []byte {
+	data := make([]byte, edenShopHead+len(shop.Items)*edenShopSize)
+	binary.LittleEndian.PutUint16(data[0:2], PacketZCEdenShop)
+	binary.LittleEndian.PutUint16(data[2:4], uint16(len(data)))
+	binary.LittleEndian.PutUint32(data[4:8], uint32(shop.Merit))
+	binary.LittleEndian.PutUint16(data[8:10], uint16(len(shop.Items)))
+	for i, it := range shop.Items {
+		e := data[edenShopHead+i*edenShopSize : edenShopHead+(i+1)*edenShopSize]
+		binary.LittleEndian.PutUint16(e[0:2], it.Slot)
+		e[2] = it.Cat
+		e[3] = it.MinLv
+		binary.LittleEndian.PutUint32(e[4:8], it.ItemID)
+		binary.LittleEndian.PutUint16(e[8:10], it.Amount)
+		binary.LittleEndian.PutUint32(e[10:14], uint32(it.PriceMerit))
+		binary.LittleEndian.PutUint32(e[14:18], uint32(it.PriceZeny))
+	}
+	return data
+}
+
+func BuildEdenResultPacket(res EdenResult) []byte {
+	data := make([]byte, 8)
+	binary.LittleEndian.PutUint16(data[0:2], PacketZCEdenResult)
+	binary.LittleEndian.PutUint16(data[2:4], uint16(res.Result))
+	binary.LittleEndian.PutUint32(data[4:8], res.QuestID)
+	return data
+}
+
+func EdenResultMessage(code int16) string {
+	switch code {
+	case EdenOK:
+		return ""
+	case EdenErrLevel:
+		return "That is not available at your base level."
+	case EdenErrBusy:
+		return "Finish or abandon your current Eden mission first."
+	case EdenErrNotActive:
+		return "You are not on that mission."
+	case EdenErrNotDone:
+		return "The hunt is not finished yet."
+	case EdenErrItems:
+		return "You are missing the required items."
+	case EdenErrCooldown:
+		return "That mission is still on cooldown."
+	case EdenErrWeight:
+		return "Not enough inventory space for the reward."
+	case EdenErrMerit:
+		return "Not enough Eden Merit Badges."
+	default:
+		return "Eden Group could not process that request."
+	}
 }
 
 func BuildReformItemPacket(itemID int32, index uint16) []byte {

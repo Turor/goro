@@ -28,6 +28,7 @@ type BasicMenuCallbacks struct {
 	OnMail        func()
 	OnAttendance  func()
 	OnAchievement func()
+	OnEden        func()
 	OnSearch      func()
 	OnSwitch      func()
 }
@@ -53,6 +54,7 @@ var basicMenuButtons = []basicMenuButton{
 	{key: "achieve", label: "Achieve"},
 	{key: "search", label: "Search"},
 	{key: "switch", label: "Switch"},
+	{key: "eden", label: "Eden"},
 }
 
 func (m *BasicMenu) Update(ctx client.Context, callbacks BasicMenuCallbacks) bool {
@@ -317,6 +319,8 @@ func (m *BasicMenu) invoke(key string) {
 		callback = m.callbacks.OnAttendance
 	case "achieve":
 		callback = m.callbacks.OnAchievement
+	case "eden":
+		callback = m.callbacks.OnEden
 	case "search":
 		callback = m.callbacks.OnSearch
 	case "switch":

@@ -1216,6 +1216,7 @@ func (m *WorldMode) basicMenuCallbacks(ctx client.Context) gameui.BasicMenuCallb
 			}
 		},
 		OnAchievement: func() { m.ui.achievements.Open(ctx) },
+		OnEden:        func() { m.ui.eden.Toggle(ctx) },
 		OnSearch:      func() { m.ui.searchStore.Toggle(ctx) },
 		OnSwitch:      func() { m.ui.equipSwitch.Toggle(ctx) },
 	}
