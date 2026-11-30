@@ -49,6 +49,9 @@ type gpuLightTiles struct {
 	tilesX, tilesY int
 	// dispatch is set when this frame's tiles still need the compute pass.
 	dispatch bool
+	// empty is set while the whole tile texture holds empty lists, so frames
+	// without point lights skip both the upload and the compute pass.
+	empty bool
 }
 
 // gpuCull reports whether the compute pass produces the tile lists.
@@ -285,6 +288,18 @@ func (r *gpuRenderer) updateLightTiles(lights []PointLight, viewProj [16]float32
 		return err
 	}
 	t.tilesX, t.tilesY = tilesX, tilesY
+	if len(lights) == 0 {
+		t.dispatch = false
+		if t.empty {
+			return nil
+		}
+		if err := r.zeroLightTiles(); err != nil {
+			return err
+		}
+		t.empty = true
+		return nil
+	}
+	t.empty = false
 	if t.gpuCull() {
 		if err := r.ensureLightCullOutput(tilesX*lightTileTexels, tilesY); err != nil {
 			t.disableLightCull()
@@ -309,6 +324,18 @@ func (r *gpuRenderer) updateLightTiles(lights []PointLight, viewProj [16]float32
 		u32Bytes(cpuTiles),
 		&wgpu.ImageDataLayout{BytesPerRow: uint32(tilesX * lightTileTexels * 4), RowsPerImage: uint32(tilesY)},
 		&wgpu.Extent3D{Width: uint32(tilesX * lightTileTexels), Height: uint32(tilesY), DepthOrArrayLayers: 1},
+	)
+}
+
+// zeroLightTiles clears every tile list in the texture.
+func (r *gpuRenderer) zeroLightTiles() error {
+	t := &r.lightTiles
+	zero := make([]byte, t.width*t.height*4)
+	return r.queue.WriteTexture(
+		&wgpu.ImageCopyTexture{Texture: t.tex, Aspect: gputypes.TextureAspectAll},
+		zero,
+		&wgpu.ImageDataLayout{BytesPerRow: uint32(t.width * 4), RowsPerImage: uint32(t.height)},
+		&wgpu.Extent3D{Width: uint32(t.width), Height: uint32(t.height), DepthOrArrayLayers: 1},
 	)
 }
 

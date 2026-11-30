@@ -141,25 +141,19 @@ fn light_debug_tint(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 	return tint;
 }
 
-fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+// point_term takes a unit (or zero) normal. The squared distance rejects
+// out-of-range pixels before any square root.
+fn point_term(light: PointLightGPU, world_pos: vec3<f32>, unit_normal: vec3<f32>) -> vec3<f32> {
 	let range = light.pos_range.w;
 	let intensity = light.color_intensity.w;
-	if (range <= 0.0 || intensity <= 0.0) {
-		return vec3<f32>(0.0);
-	}
 	let to_light = light.pos_range.xyz - world_pos;
-	let dist = length(to_light);
-	if (dist >= range) {
+	let d2 = dot(to_light, to_light);
+	if (range <= 0.0 || intensity <= 0.0 || d2 >= range * range || d2 <= 1e-12) {
 		return vec3<f32>(0.0);
 	}
 	// Korangar calculate_attenuation (forward.slang): (1 - (d/r)^2)^2.
-	let nd = dist / range;
-	let atten = clamp(1.0 - nd * nd, 0.0, 1.0);
-	let nlen = length(normal);
-	var ndotl = 0.0;
-	if (nlen > 0.000001 && dist > 0.000001) {
-		ndotl = max(dot(normal / nlen, to_light / dist), 0.0);
-	}
+	let atten = clamp(1.0 - d2 / (range * range), 0.0, 1.0);
+	let ndotl = max(dot(unit_normal, to_light) * inverseSqrt(d2), 0.0);
 	return light.color_intensity.xyz * intensity * atten * atten * ndotl;
 }
 
@@ -168,6 +162,14 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 	let tile = framebuffer_tile(pixel);
 	let count = min(tile_count_at(tile), MAX_LIGHTS_PER_TILE);
 	var sum = vec3<f32>(0.0);
+	if (count == 0u) {
+		return sum;
+	}
+	let nlen = length(normal);
+	var unit_normal = vec3<f32>(0.0);
+	if (nlen > 0.000001) {
+		unit_normal = normal / nlen;
+	}
 	var word = 0u;
 	for (var slot = 0u; slot < MAX_LIGHTS_PER_TILE; slot++) {
 		if (slot >= count) {
@@ -178,7 +180,7 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 		}
 		let index = (word >> ((slot % 4u) * 8u)) & 255u;
 		if (index < 64u) {
-			sum = sum + point_term(light_at(index), world_pos, normal);
+			sum = sum + point_term(light_at(index), world_pos, unit_normal);
 		}
 	}
 	return sum;

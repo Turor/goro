@@ -17,7 +17,7 @@ func TestLightingUniformFlagsStarlightNight(t *testing.T) {
 	if strings.Count(lightingShaderWGSL, "night_grade(srgb_to_linear(base)") != 2 {
 		t.Fatal("world and sprite lighting are not both graded at night")
 	}
-	if !strings.Contains(lightingShaderWGSL, "clamp(1.0 - nd * nd, 0.0, 1.0)") {
+	if !strings.Contains(lightingShaderWGSL, "clamp(1.0 - d2 / (range * range), 0.0, 1.0)") {
 		t.Fatal("point lights do not use the Korangar falloff")
 	}
 }
