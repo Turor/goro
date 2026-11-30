@@ -3,6 +3,8 @@ package ui
 import (
 	"math"
 
+	"github.com/gogpu/ui/widget"
+
 	"github.com/kivutar/goro/ui/rotheme"
 )
 
@@ -38,6 +40,10 @@ var (
 	shortcutDragSlop                = 4
 	shortcutScaleMin        float32 = 0.6
 	shortcutScaleMax        float32 = 2.5
+	shortcutLevelOutline            = 1
+	// The skill level is light text with a dark outline so it reads on any icon.
+	shortcutLevelText       = widget.RGBA8(255, 255, 255, 255)
+	shortcutLevelOutlineCol = widget.RGBA8(0, 0, 0, 220)
 )
 
 func init() {
@@ -63,6 +69,9 @@ func init() {
 	s.Int("drag_slop", &shortcutDragSlop, 0, 32, "pointer travel before a slot press becomes a drag")
 	s.Float("scale_min", &shortcutScaleMin, 0.25, 1, "smallest corner-drag scale")
 	s.Float("scale_max", &shortcutScaleMax, 1, 6, "largest corner-drag scale")
+	s.Int("level_outline", &shortcutLevelOutline, 0, 4, "skill level and item amount outline width")
+	s.Color("level_text", &shortcutLevelText, "skill level and item amount text color")
+	s.Color("level_outline_color", &shortcutLevelOutlineCol, "skill level and item amount outline color")
 }
 
 // shortcutCellHeight is one slot plus the hotkey strip under it.
@@ -134,19 +143,19 @@ func shortcutResizeScale(rows, startW, startH, width, height, maxW, maxH int) fl
 }
 
 // shortcutSlotOrigin is a slot's token offset inside the bar. Row 0 is the
-// F-key row at the bottom; added rows stack above it.
+// F-key row at the top; added rows stack below it (1-9, Q-O, A-L).
 func shortcutSlotOrigin(slot, rows int) (int, int) {
 	row := slot / shortcutCols
 	col := slot % shortcutCols
-	fromTop := rows - 1 - row // hidden rows fall above the bar, outside it
+	fromTop := row // F row on top; hidden rows fall below the bar, outside it
 	return shortcutGripWidth + shortcutPad + col*(shortcutSlot+shortcutGap),
 		shortcutPad + fromTop*(shortcutCellHeight()+shortcutRowGap)
 }
 
-// shortcutControlTop centres the stacked + and - beside the F-key row.
+// shortcutControlTop centres the stacked + and - beside the F-key (top) row.
 func shortcutControlTop(rows int) int {
 	rows = clampShortcutRows(rows)
-	rowTop := shortcutPad + (rows-1)*(shortcutCellHeight()+shortcutRowGap)
+	rowTop := shortcutPad
 	stack := 2*int(rotheme.IconButtonSize) + shortcutControlGap
 	return rowTop + maxInt(0, (shortcutSlot-stack)/2)
 }
@@ -161,4 +170,13 @@ func shortcutHintHeightAt(scale float32) float32 { return float32(shortcutHintH)
 
 func shortcutDragMoved(dx, dy int) bool {
 	return dx*dx+dy*dy > shortcutDragSlop*shortcutDragSlop
+}
+
+// shortcutLevelOffsets are the outline passes drawn behind the level text.
+func shortcutLevelOffsets() [][2]float32 {
+	d := float32(shortcutLevelOutline)
+	if d <= 0 {
+		return nil
+	}
+	return [][2]float32{{-d, 0}, {d, 0}, {0, -d}, {0, d}, {-d, -d}, {d, d}, {-d, d}, {d, -d}}
 }
