@@ -299,3 +299,57 @@ func TestPortalClusterReachable(t *testing.T) {
 		t.Fatalf("warps %v", ws)
 	}
 }
+
+// t427u: the walls of a valley that reaches a seam on both maps, shifted
+// along the seam, are paired by side and joined across the band; the
+// crossing still walks
+func TestCliffMatchJoinsWalls(t *testing.T) {
+	valley := func(name string, y0, y1 int) *MapInfo {
+		m := box(name, 100, 100)
+		for y := 0; y < 100; y++ {
+			for x := 0; x < 100; x++ {
+				i := y*100 + x
+				if y < y0 || y > y1 {
+					m.Walk[i], m.Height[i] = 0, 8
+				}
+			}
+		}
+		m.Hidden = map[int]bool{}
+		return m
+	}
+	a, b := valley("a", 40, 55), valley("b", 50, 65)
+	w := BuildWorld(map[string]*MapInfo{"a": a, "b": b}, pairWarps("a", "b", 0), 10, "a")
+	z := map[string]float64{"a": 0, "b": 0}
+	rep := matchCliffs(w, z)
+	if rep.Seams != 1 || len(rep.Results) != 1 {
+		t.Fatalf("seams %+v", rep)
+	}
+	r := rep.Results[0]
+	if len(r.Pairs) != 2 || r.Reverted || r.Cells == 0 {
+		t.Fatalf("%+v", r)
+	}
+	sides := map[string]bool{}
+	for _, p := range r.Pairs {
+		sides[p.Side] = true
+		if !p.Ok || p.A.Kind != "edge" || p.Shift != 10 {
+			t.Errorf("pair %+v", p)
+		}
+	}
+	if !sides["low"] || !sides["high"] {
+		t.Fatalf("sides %v", sides)
+	}
+	if !r.After.Found || r.After.MaxStep > cliffStepTol {
+		t.Fatalf("walk after %+v", r.After)
+	}
+	// on the seam line the floor sits between the two maps' floors
+	g, _ := pairSeam(w, "a", "b")
+	floor := 0
+	for tt := g.t0; tt <= g.t1; tt++ {
+		if g.walk(w, g.a, g.line, tt) || g.walk(w, g.b, g.line, tt) {
+			floor++
+		}
+	}
+	if floor < 10 || floor > 22 {
+		t.Fatalf("%d floor cells on the line", floor)
+	}
+}

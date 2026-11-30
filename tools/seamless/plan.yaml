@@ -18,6 +18,8 @@ band: 120  # search depth from the facing edge
 # joined maps gets a fill patch interpolated from the surrounding maps (heights, walkable share, colour)
 fill_voids: true
 void_gap: 64
+# t427u: pair and join the cliffs that run toward every crossing on both maps
+match_cliffs: true
 entries:
   - id: P01
     request: "Morroc is also missing from where it should be"
