@@ -34,6 +34,8 @@ type Screen struct {
 	username            string
 	password            string
 	keepID              bool
+	rememberPassword    bool
+	usedSavedPassword   bool
 	background          *render.Image
 	bgTiles             []*render.Image
 	bgSource            string
@@ -137,10 +139,12 @@ func (m *Screen) Name() string {
 func (m *Screen) Enter(ctx client.Context) {
 	m.clearLoginWindows(ctx)
 	m.keepID = ctx.Config.Login.KeepID
+	m.rememberPassword = ctx.Config.Login.KeepPassword
 	savedUsername := ctx.Config.Login.SavedUsername
 	if ctx.Session != nil {
 		ctx.Session.BattleMode = false
 		m.keepID = ctx.Session.KeepLoginID
+		m.rememberPassword = ctx.Session.RememberPassword
 		savedUsername = ctx.Session.SavedUsername
 	}
 	if m.username == "" {
@@ -152,6 +156,7 @@ func (m *Screen) Enter(ctx client.Context) {
 	if m.password == "" {
 		m.password = ctx.Config.Login.Password
 	}
+	m.loadSavedPassword(ctx)
 	if !ctx.Config.Headless {
 		m.loadBackground(ctx)
 		m.loadCharacterSelectSkin(ctx)

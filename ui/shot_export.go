@@ -48,3 +48,7 @@ func (t *QuestTracker) ShotWidget(now time.Time) widget.Widget {
 }
 
 func (t *QuestTracker) ShotSize() (int, int) { return t.width, t.height }
+
+func LoginWindowOuterSize() (int, int) { return loginWindowSize() }
+
+func (w *LoginWindow) ShotWidget() widget.Widget { return w.widgetTree() }

@@ -12,6 +12,7 @@ import (
 )
 
 func TestLoginSubmissionRemembersAndForgetsID(t *testing.T) {
+	config.UseMemoryLoginPasswordStore(t)
 	args := []string{"--data-dir", t.TempDir()}
 	cfg, err := config.LoadConfig(args)
 	if err != nil {

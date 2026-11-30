@@ -125,6 +125,7 @@ func NewWithResources(cfg config.Config, resource *res.Manager) *Game {
 	}
 	g.session.KeepLoginID = cfg.Login.KeepID
 	g.session.SavedUsername = cfg.Login.SavedUsername
+	g.session.RememberPassword = cfg.Login.KeepPassword
 	g.session.NoShift = cfg.Gameplay.NoShift
 	g.session.NoCtrl = cfg.Gameplay.NoCtrl
 	g.session.LessEffects = cfg.Gameplay.LessEffects

@@ -14,13 +14,15 @@ type loginWindowLayout struct {
 }
 
 type LoginWindowCallbacks struct {
-	OnSubmit func()
+	OnSubmit           func()
+	OnRememberPassword func(remember bool)
 }
 
 type LoginWindow struct {
-	Username string
-	Password string
-	KeepID   bool
+	Username         string
+	Password         string
+	KeepID           bool
+	RememberPassword bool
 
 	Window
 	layout    loginWindowLayout
@@ -28,16 +30,21 @@ type LoginWindow struct {
 	user      *textfield.Widget
 	password  *textfield.Widget
 	keep      *checkbox.Widget
+	remember  *checkbox.Widget
 }
 
-func NewLoginWindow(ctx client.Context, username, password string, keepID bool, callbacks LoginWindowCallbacks) *LoginWindow {
+func NewLoginWindow(ctx client.Context, username, password string, keepID, rememberPassword bool, callbacks LoginWindowCallbacks) *LoginWindow {
+	if rememberPassword {
+		keepID = true
+	}
 	layout := loginWindowLayoutForContext(ctx)
 	w := &LoginWindow{
-		Username:  username,
-		Password:  password,
-		KeepID:    keepID,
-		layout:    layout,
-		callbacks: callbacks,
+		Username:         username,
+		Password:         password,
+		KeepID:           keepID,
+		RememberPassword: rememberPassword,
+		layout:           layout,
+		callbacks:        callbacks,
 	}
 	w.Window = NewWindow(layout.W, layout.H)
 	w.OpenAt(layout.X, layout.Y, w.widgetTree())
@@ -94,6 +101,9 @@ func (w *LoginWindow) Control(ctx client.Context, action string) bool {
 			w.user.SetFocused(false)
 			w.password.SetFocused(false)
 			w.keep.SetFocused(false)
+			if w.remember != nil {
+				w.remember.SetFocused(false)
+			}
 			field.SetFocused(true)
 		}
 	case "confirm":
@@ -112,9 +122,29 @@ func (w *LoginWindow) restoreFocus(ctx client.Context) {
 			wc.RequestFocus(w.user)
 		} else if w.password.IsFocused() {
 			wc.RequestFocus(w.password)
-		} else if w.keep.IsFocused() {
+		} else if w.keep != nil && w.keep.IsFocused() {
 			wc.RequestFocus(w.keep)
+		} else if w.remember != nil && w.remember.IsFocused() {
+			wc.RequestFocus(w.remember)
 		}
+	}
+}
+
+func (w *LoginWindow) SetRememberPassword(remember bool) {
+	w.RememberPassword = remember
+	if remember {
+		w.KeepID = true
+		return
+	}
+	if w.callbacks.OnRememberPassword != nil {
+		w.callbacks.OnRememberPassword(false)
+	}
+}
+
+func (w *LoginWindow) SetKeepID(keep bool) {
+	w.KeepID = keep
+	if !keep && w.RememberPassword {
+		w.SetRememberPassword(false)
 	}
 }
 
@@ -124,8 +154,7 @@ func (w *LoginWindow) widgetTree() widget.Widget {
 			w.callbacks.OnSubmit()
 		}
 	}
-	userFocused, passwordFocused := w.fieldFocus()
-	keepFocused := w.keep != nil && w.keep.IsFocused()
+	userFocused, passwordFocused, keepFocused, rememberFocused := w.fieldFocus()
 	username, passwordValue := w.fieldValues()
 	user := rotheme.TextField(
 		username,
@@ -149,59 +178,67 @@ func (w *LoginWindow) widgetTree() widget.Widget {
 	w.password = password
 	w.keep = rotheme.Checkbox(
 		checkbox.LabelOpt("Keep"),
-		checkbox.Checked(w.KeepID),
-		checkbox.OnToggle(func(keep bool) { w.KeepID = keep }),
+		checkbox.CheckedFn(func() bool { return w.KeepID }),
+		checkbox.OnToggle(w.SetKeepID),
 	)
 	w.keep.SetFocused(keepFocused)
+	w.remember = rotheme.Checkbox(
+		checkbox.LabelOpt("Remember password"),
+		checkbox.CheckedFn(func() bool { return w.RememberPassword }),
+		checkbox.OnToggle(w.SetRememberPassword),
+	)
+	w.remember.SetFocused(rememberFocused)
 	labelW := float32(loginWindowLabelW)
-	fieldW := float32(w.layout.W - loginWindowFormLeftPad - loginWindowFormRightPad - loginWindowLabelW - loginWindowLabelGap - loginWindowKeepW - loginWindowKeepGap)
+	fieldW := float32(w.layout.W - loginWindowFormLeftPad - loginWindowFormRightPad - loginWindowLabelW - loginWindowLabelGap)
 	fieldH := float32(loginWindowFieldH)
 	return Win(
 		Title("Login"),
 		CloseButton(false),
 		Size(float32(w.layout.W), float32(w.layout.H)),
 		Content(
-			primitives.HBox(
-				// Keep the text fields together so Tab still moves from Account to Password.
-				primitives.Box(
-					primitives.HBox(
-						primitives.Box(
-							rotheme.Label("Account").
-								Align(widget.TextAlignRight).
-								LineHeight(fieldH/rotheme.Default.Typography.TextSize),
-						).
-							CrossAlign(primitives.CrossAxisStretch).
-							Width(labelW).
-							Height(fieldH),
-						primitives.Box(user).
-							Width(fieldW).
-							Height(fieldH),
+			primitives.Box(
+				primitives.HBox(
+					primitives.Box(
+						rotheme.Label("Account").
+							Align(widget.TextAlignRight).
+							LineHeight(fieldH/rotheme.Default.Typography.TextSize),
 					).
-						CrossAlign(primitives.CrossAxisCenter).
-						Gap(float32(loginWindowLabelGap)),
-					primitives.HBox(
-						primitives.Box(
-							rotheme.Label("Password").
-								Align(widget.TextAlignRight).
-								LineHeight(fieldH/rotheme.Default.Typography.TextSize),
-						).
-							CrossAlign(primitives.CrossAxisStretch).
-							Width(labelW).
-							Height(fieldH),
-						primitives.Box(password).
-							Width(fieldW).
-							Height(fieldH),
+						CrossAlign(primitives.CrossAxisStretch).
+						Width(labelW).
+						Height(fieldH),
+					primitives.Box(user).
+						Width(fieldW).
+						Height(fieldH),
+				).
+					CrossAlign(primitives.CrossAxisCenter).
+					Gap(float32(loginWindowLabelGap)),
+				primitives.HBox(
+					primitives.Box(
+						rotheme.Label("Password").
+							Align(widget.TextAlignRight).
+							LineHeight(fieldH/rotheme.Default.Typography.TextSize),
 					).
-						CrossAlign(primitives.CrossAxisCenter).
-						Gap(float32(loginWindowLabelGap)),
-				).Gap(float32(loginWindowFieldGap)),
-				primitives.Box(w.keep).Width(float32(loginWindowKeepW)).Height(fieldH),
+						CrossAlign(primitives.CrossAxisStretch).
+						Width(labelW).
+						Height(fieldH),
+					primitives.Box(password).
+						Width(fieldW).
+						Height(fieldH),
+				).
+					CrossAlign(primitives.CrossAxisCenter).
+					Gap(float32(loginWindowLabelGap)),
+				primitives.HBox(
+					primitives.Box().Width(labelW),
+					primitives.Box(w.keep).Width(float32(loginWindowKeepW)).Height(fieldH),
+					primitives.Box(w.remember).Width(float32(loginWindowRememberW)).Height(fieldH),
+				).
+					CrossAlign(primitives.CrossAxisCenter).
+					Gap(float32(loginWindowKeepGap)),
 			).
 				PaddingTop(float32(loginWindowFormTopPad)).
 				PaddingLeft(float32(loginWindowFormLeftPad)).
 				PaddingRight(float32(loginWindowFormRightPad)).
-				CrossAlign(primitives.CrossAxisStart).
-				Gap(float32(loginWindowKeepGap)),
+				Gap(float32(loginWindowFieldGap)),
 		),
 		Footer(
 			primitives.Expanded(primitives.Box()),
@@ -210,16 +247,18 @@ func (w *LoginWindow) widgetTree() widget.Widget {
 	)
 }
 
-func (w *LoginWindow) fieldFocus() (bool, bool) {
+func (w *LoginWindow) fieldFocus() (bool, bool, bool, bool) {
 	if w.user == nil && w.password == nil {
-		return w.Username == "", w.Username != ""
+		return w.Username == "", w.Username != "", false, false
 	}
 	userFocused := w.user != nil && w.user.IsFocused()
 	passwordFocused := w.password != nil && w.password.IsFocused()
-	if !userFocused && !passwordFocused && (w.keep == nil || !w.keep.IsFocused()) {
-		return true, false
+	keepFocused := w.keep != nil && w.keep.IsFocused()
+	rememberFocused := w.remember != nil && w.remember.IsFocused()
+	if !userFocused && !passwordFocused && !keepFocused && !rememberFocused {
+		return w.Username == "", w.Username != "", false, false
 	}
-	return userFocused, passwordFocused
+	return userFocused, passwordFocused, keepFocused, rememberFocused
 }
 
 func (w *LoginWindow) fieldValues() (string, string) {
@@ -258,5 +297,5 @@ func loginWindowLayoutForContext(ctx client.Context) loginWindowLayout {
 }
 
 func loginWindowSize() (int, int) {
-	return loginWindowW, ROWindowTitleHeight + loginWindowFormTopPad + loginWindowFieldH*2 + loginWindowFieldGap + loginWindowBottomPad + ROWindowFooterHeight
+	return loginWindowW, ROWindowTitleHeight + loginWindowFormTopPad + loginWindowFieldH*3 + loginWindowFieldGap*2 + loginWindowBottomPad + ROWindowFooterHeight
 }
