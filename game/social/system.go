@@ -47,9 +47,10 @@ type System struct {
 	pendingChatRoomID uint32
 	PendingTradeName  string
 
-	guildEmblems   map[uint32]guildEmblem
-	guildPortraits guildPortraitCache
-	bindings       Bindings
+	guildEmblems      map[uint32]guildEmblem
+	guildEmblemChunks map[uint32][]byte
+	guildPortraits    guildPortraitCache
+	bindings          Bindings
 }
 
 func (s *System) Bind(bindings Bindings) { s.bindings = bindings }

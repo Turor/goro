@@ -1434,3 +1434,26 @@ func (m *System) DrawSpriteBillboardAlpha3D(screen *render.Frame, projection sce
 }
 
 const actorNameRequestCooldown = time.Second
+
+// ApplyGuildPositionTitle applies ZC_GUILD_POSITION (0x0AFD), which the
+// server sends instead of a name refresh when a player's guild position
+// changes.
+func ApplyGuildPositionTitle(ctx client.Context, title network.GuildPositionTitle) {
+	if ctx.World == nil || title.AccountID == 0 {
+		return
+	}
+	text := strings.TrimSpace(title.Title)
+	if scene.IsLocalActor(ctx, title.AccountID) {
+		ctx.World.Player.GuildTitle = text
+		if ctx.Session != nil {
+			ctx.Session.GuildTitle = text
+		}
+		return
+	}
+	actor, ok := ctx.World.Actors[title.AccountID]
+	if !ok {
+		return
+	}
+	actor.GuildTitle = text
+	ctx.World.Actors[title.AccountID] = actor
+}
