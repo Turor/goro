@@ -229,6 +229,8 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 					}
 					cell, _ := g.Cell(tx, ty)
 					switch {
+					case m.Vanilla && !band && !carved:
+						// kept as shipped: only the seam strip is repainted
 					case band:
 						want[i] = true
 						pt.stats.WallBand++
@@ -431,25 +433,19 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		idx.Seams = append(idx.Seams, viewerSeam{Kind: "plan", Label: fmt.Sprintf("%s %s %v", e.ID, e.Type, e.Maps), Maps: e.Maps,
 			X: sx / float64(k), Y: sy / float64(k), Z: round2(sz / float64(k))})
 	}
-	// portal_cluster pads (t426u): one marker per pad, listed after the rest
-	// so existing seam numbers keep their place
-	for _, e := range res {
-		cr, ok := e.Feature.(ClusterResult)
-		if !ok {
-			continue
+	// seams of maps restored later (vanilla, t447u) go last so the numbers
+	// of the other seams stay as they were
+	late := func(s viewerSeam) bool {
+		for _, n := range s.Maps {
+			if m := w.Maps[n]; m != nil && m.Vanilla {
+				return true
+			}
 		}
-		if _, placed := w.Pos[cr.Map]; !placed {
-			continue
-		}
-		for _, pd := range cr.Pads {
-			c := world(cr.Map, pd.At)
-			idx.Seams = append(idx.Seams, viewerSeam{Kind: "portal", Label: pd.Name + " gate (" + cr.Map + ")", Maps: []string{cr.Map},
-				X: float64(c.X), Y: float64(c.Y), Z: zAt(cr.Map, pd.At), Walk: map[bool]string{true: "ok", false: "blocked"}[pd.Path.Found]})
-		}
+		return false
 	}
 	sort.SliceStable(idx.Seams, func(i, j int) bool {
-		if (idx.Seams[i].Kind == "portal") != (idx.Seams[j].Kind == "portal") {
-			return idx.Seams[j].Kind == "portal"
+		if li, lj := late(idx.Seams[i]), late(idx.Seams[j]); li != lj {
+			return lj
 		}
 		if idx.Seams[i].Kind != idx.Seams[j].Kind {
 			return idx.Seams[i].Kind == "plan"

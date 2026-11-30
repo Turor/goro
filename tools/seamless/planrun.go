@@ -81,9 +81,10 @@ type PlanReport struct {
 	EstCellsTotal  int             `json:"est_cells_total"`
 	Alternatives   []Alternative   `json:"alternatives,omitempty"`
 	// Voids between placed zones before and after the fill patches
-	VoidsBefore *VoidStats   `json:"voids_before,omitempty"`
-	VoidsAfter  *VoidStats   `json:"voids_after,omitempty"`
-	Cliffs      *CliffReport `json:"cliffs,omitempty"`
+	VoidsBefore *VoidStats     `json:"voids_before,omitempty"`
+	VoidsAfter  *VoidStats     `json:"voids_after,omitempty"`
+	Cliffs      *CliffReport   `json:"cliffs,omitempty"`
+	Vanilla     []VanillaCheck `json:"vanilla,omitempty"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -120,11 +121,16 @@ func runPlan(args []string) error {
 	if err != nil {
 		return err
 	}
+	c.vanilla = map[string]bool{}
+	for _, n := range p.Vanilla {
+		c.vanilla[n] = true
+	}
 	maps, warps, a, err := c.loadMaps()
 	if err != nil {
 		return err
 	}
 	defer a.Close()
+	vorig := snapVanilla(maps)
 	before := BuildWorld(maps, warps, c.thresh, c.anchor)
 	// t415u: dropped maps leave the seamless plan (their warps stay portals)
 	maps, warps, dropRes := applyDrops(p, maps, warps)
@@ -346,8 +352,7 @@ func runPlan(args []string) error {
 	applyBridges(p, res, &hw)
 	applyDecor(p, res, &hw)
 	applyWalls(p, res, &hw)
-	padFail := applyClusters(p, res, &hw, zb)
-	pathFail := checkRegions(p, res, before, &hw, zb, newSide) + padFail
+	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {
 			continue
@@ -498,6 +503,21 @@ func runPlan(args []string) error {
 			return err
 		}
 		fmt.Printf("voids: %d cells between zones (%d in holes, %d in gaps between joined maps) -> %d after %d fill patches\n", vs.Cells, vs.HoleCells, vs.GapCells, va.Cells, vs.Patches)
+	}
+	if len(vorig) > 0 {
+		rep.Vanilla = checkVanilla(ew, zb, vorig, warps)
+		for _, vc := range rep.Vanilla {
+			fmt.Printf("vanilla %s: %d cells changed (deepest %d cells in, max height change %.2f), crossings %v\n", vc.Map, vc.Changed, vc.MaxDepth, vc.MaxShift, vc.Neighbour)
+			for _, pc := range vc.Portals {
+				if !pc.Found {
+					pathFail++
+				}
+			}
+		}
+		b, _ := json.MarshalIndent(rep, "", "  ")
+		if err := os.WriteFile(filepath.Join(out, "plan-report.json"), append(b, '\n'), 0o644); err != nil {
+			return err
+		}
 	}
 	if err := writeDecor(ew, filepath.Join(out, "decor.json")); err != nil {
 		return err

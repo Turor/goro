@@ -57,7 +57,7 @@ func flattenAll(maps map[string]*MapInfo, band int, thresh float64) *EdgeFlatten
 	}
 	for _, n := range sortedKeys(maps) {
 		m := maps[n]
-		if m.Walk == nil || !isOverworld(m.Class) {
+		if m.Walk == nil || !isOverworld(m.Class) || m.Vanilla {
 			continue
 		}
 		c := FlattenEdges(m, band, thresh)

@@ -192,10 +192,11 @@ func TestPlanRegionPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rep struct {
-		Entries     []PlanResult `json:"entries"`
-		VoidsBefore *VoidStats   `json:"voids_before"`
-		VoidsAfter  *VoidStats   `json:"voids_after"`
-		Cliffs      *CliffReport `json:"cliffs"`
+		Entries     []PlanResult   `json:"entries"`
+		VoidsBefore *VoidStats     `json:"voids_before"`
+		VoidsAfter  *VoidStats     `json:"voids_after"`
+		Cliffs      *CliffReport   `json:"cliffs"`
+		Vanilla     []VanillaCheck `json:"vanilla"`
 	}
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		t.Fatal(err)
@@ -277,6 +278,41 @@ func TestPlanRegionPaths(t *testing.T) {
 			t.Errorf("Geffen join %s: checked %v walkable %v", j, ok, f)
 		}
 	}
+	// t447u: gef_fild13 is back as shipped, crossed from gef_fild07 at the old
+	// portal; only its seam strip changed and every castle portal on it walks
+	// from gef_fild07
+	var g13 *VanillaCheck
+	for i := range rep.Vanilla {
+		if rep.Vanilla[i].Map == "gef_fild13" {
+			g13 = &rep.Vanilla[i]
+		}
+	}
+	if g13 == nil {
+		t.Fatal("gef_fild13 is not in the plan as a vanilla map")
+	}
+	t.Logf("gef_fild13: %d cells changed, deepest %d cells in, crossings %v", g13.Changed, g13.MaxDepth, g13.Neighbour)
+	if g13.MaxDepth > 40 {
+		t.Errorf("gef_fild13 changed %d cells in from its edge (only the seam strip may change)", g13.MaxDepth)
+	}
+	if len(g13.Neighbour) != 1 || g13.Neighbour[0] != "gef_fild07" {
+		t.Errorf("gef_fild13 crossings %v, want [gef_fild07]", g13.Neighbour)
+	}
+	castles := map[string]int{}
+	for _, pc := range g13.Portals {
+		for _, c := range []string{"gefg_cas01", "gefg_cas02", "gefg_cas03", "gefg_cas04", "gefg_cas05"} {
+			if strings.Contains(pc.Join, "(to "+c+")") {
+				castles[c]++
+				if !pc.Found || pc.MaxStep > pathMaxStep {
+					t.Errorf("%s: A* %v, steepest %.2f", pc.Join, pc.Found, pc.MaxStep)
+				}
+			}
+		}
+	}
+	for c, n := range map[string]int{"gefg_cas01": 2, "gefg_cas02": 1, "gefg_cas03": 4, "gefg_cas04": 1, "gefg_cas05": 2} {
+		if castles[c] != n {
+			t.Errorf("%s: %d portals checked on gef_fild13, want %d", c, castles[c], n)
+		}
+	}
 	// t427u: the cliffs at seams 187 (pay_fild03 / pay_fild07) and 185
 	// (pay_fild02 / pay_fild03) are joined, by side and tier, and continuous
 	if rep.Cliffs == nil {
@@ -315,33 +351,5 @@ func TestPlanRegionPaths(t *testing.T) {
 	}
 	for s := range want {
 		t.Errorf("%s: no cliff result", s)
-	}
-	// t426u: every Geffen guild castle entrance is reachable from the gef_fild07 Geffen arrival
-	pads := map[string]PathCheck{}
-	for _, e := range rep.Entries {
-		if e.Type != "portal_cluster" {
-			continue
-		}
-		b, _ := json.Marshal(e.Feature)
-		var cr ClusterResult
-		if err := json.Unmarshal(b, &cr); err != nil {
-			t.Fatalf("%s: feature: %v", e.ID, err)
-		}
-		for _, pd := range cr.Pads {
-			if cr.Map == "gef_fild07" {
-				pads[pd.Dst] = pd.Path
-			}
-			t.Logf("%s %s pad %d,%d -> %s %d,%d: A* %v, %d steps, steepest %.2f", e.ID, cr.Map, pd.At.X, pd.At.Y, pd.Dst, pd.DX, pd.DY, pd.Path.Found, pd.Path.Steps, pd.Path.MaxStep)
-		}
-	}
-	for _, c := range []string{"gefg_cas01", "gefg_cas02", "gefg_cas03", "gefg_cas04", "gefg_cas05"} {
-		pc, ok := pads[c]
-		if !ok {
-			t.Errorf("%s: no entrance pad on gef_fild07", c)
-			continue
-		}
-		if !pc.Found || pc.MaxStep > pathMaxStep {
-			t.Errorf("%s pad on gef_fild07: A* %v, steepest step %.2f (max %.1f)", c, pc.Found, pc.MaxStep, pathMaxStep)
-		}
 	}
 }
