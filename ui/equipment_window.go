@@ -74,6 +74,8 @@ var (
 	equipmentSlotShadowArm  = equipmentSlotDef{label: "S. Arm", location: db.EquipShadowArmor, side: equipmentSlotRight}
 	equipmentSlotShadowShd  = equipmentSlotDef{label: "S. Shd", location: db.EquipShadowShield, side: equipmentSlotLeft}
 	equipmentSlotShadowSho  = equipmentSlotDef{label: "S. Shoes", location: db.EquipShadowShoes, side: equipmentSlotRight}
+	equipmentSlotShadowAccL = equipmentSlotDef{label: "S. Acc L", location: db.EquipShadowLeftAccessory, side: equipmentSlotLeft}
+	equipmentSlotShadowAccR = equipmentSlotDef{label: "S. Acc R", location: db.EquipShadowRightAccessory, side: equipmentSlotRight}
 )
 
 func (w *EquipmentWindow) Toggle(ctx Context) {
@@ -227,9 +229,15 @@ func (w *EquipmentWindow) widgetTree(ctx Context, itemInfo *ItemWindows, cart *C
 							w.slotWidget(ctx, itemInfo, equipmentSlotShadowShd, equipmentLeftColW),
 							w.slotWidget(ctx, itemInfo, equipmentSlotShadowSho, equipmentRightColW),
 						).Height(float32(equipmentRowH)).Gap(0),
+						primitives.HBox(
+							w.slotWidget(ctx, itemInfo, equipmentSlotShadowAccL, equipmentLeftColW),
+							w.slotWidget(ctx, itemInfo, equipmentSlotShadowAccR, equipmentRightColW),
+						).Height(float32(equipmentRowH)).Gap(0),
+						w.loadoutBar(ctx),
 					).
 						Width(float32(equipmentWindowWidth)).
-						Padding(float32(equipmentWindowPad)),
+						Padding(float32(equipmentWindowPad)).
+						Gap(0),
 					gearStatsColumn(ctx, w.statTab, w.showStatTab),
 				).
 					Gap(float32(equipmentWindowPad)).

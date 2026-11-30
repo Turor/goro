@@ -20,7 +20,7 @@ const (
 // paperdoll size.
 func gearWindowSize() (int, int) {
 	width := equipmentWindowWidth + equipmentWindowPad + gearStatsColumnWidth()
-	contentH := equipmentWindowContentH
+	contentH := equipmentWindowContentH + equipmentLoadoutH + equipmentWindowPad
 	if statsH := gearStatsContentHeight(); statsH > contentH {
 		contentH = statsH
 	}
@@ -37,12 +37,20 @@ func gearStatsColumnWidth() int {
 }
 
 func gearStatsContentHeight() int {
-	rows := gearStatChromeRows + statsPrimaryRows
-	gaps := rows - 1
-	if gaps < 0 {
-		gaps = 0
+	// Tab buttons are taller than a compact stat row; size that chrome
+	// row to the loadout/button height so the last allocation row is
+	// not clipped.
+	tabH := statsRowH
+	if equipmentLoadoutH > tabH {
+		tabH = equipmentLoadoutH
 	}
-	return int(statsWindowPad*2) + rows*statsRowH + int(float32(gaps)*rotheme.TableGap)
+	rows := gearStatChromeRows + statsPrimaryRows
+	if rows < 1 {
+		rows = 1
+	}
+	gaps := rows - 1
+	bodyRows := rows - 1
+	return int(statsWindowPad*2) + tabH + bodyRows*statsRowH + int(float32(gaps)*rotheme.TableGap)
 }
 
 func gearContentHeight() int {
@@ -202,5 +210,12 @@ func (w *EquipmentWindow) OpenIfClosed(ctx Context) {
 }
 
 func gearSnapshot(s *session.Session) string {
-	return equipmentSnapshot(s) + "\n" + statsWindowSnapshot(s)
+	return equipmentSnapshot(s) + "\n" + statsWindowSnapshot(s) + "\n" + session.EncodeEquipLoadouts(sessionEquipSwitch(s))
+}
+
+func sessionEquipSwitch(s *session.Session) session.EquipSwitch {
+	if s == nil {
+		return session.EquipSwitch{}
+	}
+	return s.EquipSwitch
 }

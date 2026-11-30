@@ -3,6 +3,7 @@ package session
 import "time"
 
 type Session struct {
+	EquipSwitch          EquipSwitch
 	PetAutoFeed          bool
 	HomunAutoFeed        bool
 	TuroranFeatures      uint32

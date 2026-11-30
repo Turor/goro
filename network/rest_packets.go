@@ -156,6 +156,13 @@ func BuildEquipSwitchAllPacket() []byte {
 	return data
 }
 
+func BuildEquipSwitchRemovePacket(index uint16) []byte {
+	data := make([]byte, 4)
+	binary.LittleEndian.PutUint16(data[0:2], PacketCZEquipSwitchRemove)
+	binary.LittleEndian.PutUint16(data[2:4], index)
+	return data
+}
+
 func BuildSearchStorePacket(itemID uint32) []byte {
 	data := make([]byte, 15+4)
 	binary.LittleEndian.PutUint16(data[0:2], PacketCZSearchStore)
@@ -185,7 +192,10 @@ func (c *Client) SendConfig(typ, value uint32) error { return c.Send(BuildConfig
 func (c *Client) SendEquipSwitchAdd(index uint16, position uint32) error {
 	return c.Send(BuildEquipSwitchAddPacket(index, position))
 }
-func (c *Client) SendEquipSwitchAll() error           { return c.Send(BuildEquipSwitchAllPacket()) }
+func (c *Client) SendEquipSwitchAll() error { return c.Send(BuildEquipSwitchAllPacket()) }
+func (c *Client) SendEquipSwitchRemove(index uint16) error {
+	return c.Send(BuildEquipSwitchRemovePacket(index))
+}
 func (c *Client) SendSearchStore(itemID uint32) error { return c.Send(BuildSearchStorePacket(itemID)) }
 func (c *Client) SendRodexAddItem(index, count uint16) error {
 	return c.Send(BuildRodexAddItemPacket(index, count))

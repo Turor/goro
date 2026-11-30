@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gogpu/ui/geometry"
@@ -169,5 +170,29 @@ func TestStatsWindowRefreshesForSignedBonuses(t *testing.T) {
 		if got := formatStatValue(row.value, row.bonus); got != tc.text {
 			t.Fatalf("STR row = %q, want %q", got, tc.text)
 		}
+	}
+}
+
+func TestDisplayASPDMatchesHomunculusFormula(t *testing.T) {
+	if got := displayASPD(1560); got != 44 {
+		t.Fatalf("displayASPD(1560) = %d, want 44", got)
+	}
+	if got := displayASPD(640); got != 136 {
+		t.Fatalf("displayASPD(640) = %d, want 136", got)
+	}
+	if got := displayASPD(0); got != 0 {
+		t.Fatalf("displayASPD(0) = %d, want 0", got)
+	}
+	if got := displayASPD(3000); got != 0 {
+		t.Fatalf("displayASPD(3000) = %d, want 0 (clamped amotion)", got)
+	}
+}
+
+func TestTraitRowsIncludePointCost(t *testing.T) {
+	w := &StatsWindow{}
+	ctx := Context{Session: &session.Session{Stats: session.Stats{Pow: 10, PowCost: 6, TraitPoints: 4}}}
+	labels := characterLabels(w.traitRowsWidget(ctx))
+	if !strings.Contains(labels, "POW") || !strings.Contains(labels, "6") {
+		t.Fatalf("trait rows missing cost: %q", labels)
 	}
 }
