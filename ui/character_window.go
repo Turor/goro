@@ -13,6 +13,7 @@ import (
 	"github.com/gogpu/ui/state"
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/db"
+	"github.com/kivutar/goro/network"
 	"github.com/kivutar/goro/session"
 	"github.com/kivutar/goro/ui/rotheme"
 )
@@ -183,9 +184,7 @@ func (w *CharacterWindow) bodyTree(ctx Context) *primitives.BoxWidget {
 		name = "Player"
 	}
 	resourceCol := append([]widget.Widget{
-		primitives.Box(rotheme.Text(name).MaxLines(1).Ellipsis()).
-			Height(characterNameLineH).
-			CrossAlign(primitives.CrossAxisStretch),
+		characterNameRow(name, ctx.Session),
 	}, characterResourceBars(vitals, contentWidth-float32(characterPortraitSize)-characterHeaderGap)...)
 	return primitives.Box(
 		primitives.HBox(
@@ -253,6 +252,54 @@ func (b *characterInfoBody) Children() []widget.Widget {
 	return []widget.Widget{b.child}
 }
 
+// characterNameRow is the name line beside the portrait. Soul Reaper soul
+// energy and Kagerou/Oboro charms sit at its right end, so they show without
+// changing the window height.
+func characterNameRow(name string, s *session.Session) widget.Widget {
+	nameCell := primitives.Box(rotheme.Text(name).MaxLines(1).Ellipsis()).
+		Height(characterNameLineH).
+		CrossAlign(primitives.CrossAxisStretch)
+	label := characterSpiritsLabel(s)
+	if label == "" {
+		return nameCell
+	}
+	return primitives.HBox(
+		primitives.Expanded(nameCell),
+		characterAlignedTextCell(label, characterSpiritsCellW, Color(characterSpiritsColor), primitives.TextAlignEnd),
+	).Height(characterNameLineH)
+}
+
+// characterSpiritsLabel is "Souls 5" or "Fire ×3" (charm) while the local
+// player holds any; empty otherwise.
+func characterSpiritsLabel(s *session.Session) string {
+	if s == nil {
+		return ""
+	}
+	var parts []string
+	if s.Spirits.SoulEnergy > 0 {
+		parts = append(parts, fmt.Sprintf("Souls %d", s.Spirits.SoulEnergy))
+	}
+	if s.Spirits.CharmCount > 0 {
+		parts = append(parts, fmt.Sprintf("%s ×%d", charmTypeName(s.Spirits.CharmType), s.Spirits.CharmCount))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func charmTypeName(t uint16) string {
+	switch t {
+	case network.CharmTypeWater:
+		return "Water"
+	case network.CharmTypeLand:
+		return "Earth"
+	case network.CharmTypeFire:
+		return "Fire"
+	case network.CharmTypeWind:
+		return "Wind"
+	default:
+		return "Charm"
+	}
+}
+
 func characterTextCell(text string, width float32, color widget.Color) widget.Widget {
 	return characterAlignedTextCell(text, width, color, primitives.TextAlignStart)
 }
@@ -293,7 +340,7 @@ func characterWindowData(s *session.Session) (session.Character, session.Vitals,
 func characterWindowSnapshot(s *session.Session) string {
 	character, vitals, progress, inventory := characterWindowData(s)
 	return fmt.Sprintf(
-		"name=%s;job=%d;%s;hp=%d/%d;sp=%d/%d;ap=%d/%d;bl=%d;jl=%d;bexp=%d/%d;jexp=%d/%d;zeny=%d;weight=%d/%d",
+		"name=%s;job=%d;%s;hp=%d/%d;sp=%d/%d;ap=%d/%d;bl=%d;jl=%d;bexp=%d/%d;jexp=%d/%d;zeny=%d;weight=%d/%d;spirits=%s",
 		character.Name,
 		character.Job,
 		db.JobDisplayName(int(character.Job)),
@@ -312,6 +359,7 @@ func characterWindowSnapshot(s *session.Session) string {
 		inventory.Zeny,
 		inventory.Weight,
 		inventory.MaxWeight,
+		characterSpiritsLabel(s),
 	)
 }
 

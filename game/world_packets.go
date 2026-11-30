@@ -1526,6 +1526,18 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		m.battle().ApplyAutoSpellList(ctx, list, m)
 		return nil, false
 	}
+	if req, ok, err := network.ParseSkillSelectRequest(pkt); err != nil {
+		glog.Errorf("parse skill select request 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		m.battle().ApplySkillSelectRequest(ctx, req, m)
+		return nil, false
+	}
+	if handled, err := applySkillStatePacket(ctx, pkt, now); handled {
+		if err != nil {
+			glog.Errorf("skill state 0x%04X: %v", pkt.ID, err)
+		}
+		return nil, false
+	}
 	if warpList, ok, err := network.ParseWarpPointList(pkt); err != nil {
 		glog.Errorf("parse warp point list 0x%04X: %v", pkt.ID, err)
 	} else if ok {

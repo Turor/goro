@@ -28,11 +28,19 @@ type AutoSpellWindow struct {
 	lastClickRow int
 	selection    uint16
 	selectionSet bool
+	// shadow/flag describe the open list; selShadow/selFlag the list the
+	// last selection answered, so a reply goes back as the right packet.
+	shadow    bool
+	flag      uint32
+	selShadow bool
+	selFlag   uint32
 }
 
 func (w *AutoSpellWindow) OpenList(ctx Context, list network.AutoSpellList, assets AssetProvider) {
 	w.EnsureWindow(autoSpellWindowWidth, autoSpellWindowHeight)
 	w.SetSize(autoSpellWindowWidth, autoSpellWindowHeight)
+	w.shadow = list.ShadowSpell
+	w.flag = list.Flag
 	w.choices = make([]autoSpellChoice, 0, len(list.SkillIDs))
 	for _, skillID := range list.SkillIDs {
 		skill := session.Skill{ID: skillID}
@@ -112,7 +120,7 @@ func (w *AutoSpellWindow) Reset(ctx Context) {
 
 func (w *AutoSpellWindow) widgetTree(ctx Context) widget.Widget {
 	return Win(
-		Title("Auto Spell"),
+		Title(w.title()),
 		CloseButton(true),
 		OnClose(func() {
 			w.cancel(ctx)
@@ -165,9 +173,22 @@ func (w *AutoSpellWindow) cancel(ctx Context) {
 	w.selectAndClose(ctx, 0)
 }
 
+// SelectionTarget reports whether the last popped selection answers an Auto
+// Shadow Spell list, and the flag to echo back.
+func (w *AutoSpellWindow) SelectionTarget() (bool, uint32) { return w.selShadow, w.selFlag }
+
+func (w *AutoSpellWindow) title() string {
+	if w.shadow {
+		return "Auto Shadow Spell"
+	}
+	return "Auto Spell"
+}
+
 func (w *AutoSpellWindow) selectAndClose(ctx Context, skillID uint16) {
 	w.selection = skillID
 	w.selectionSet = true
+	w.selShadow = w.shadow
+	w.selFlag = w.flag
 	w.Close()
 	w.Publish(ctx)
 }

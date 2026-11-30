@@ -47,6 +47,10 @@ type AutoRunSkill struct {
 
 type AutoSpellList struct {
 	SkillIDs []uint16
+	// ShadowSpell marks a ZC_SKILL_SELECT_REQUEST (Auto Shadow Spell) list;
+	// the reply is CZ_SKILL_SELECT_RESPONSE with Flag echoed back.
+	ShadowSpell bool
+	Flag        uint32
 }
 
 type MonsterElementRates struct {
@@ -180,6 +184,8 @@ func ParseSkillInfoUpdate(packet Packet) (SkillInfoUpdate, bool, error) {
 		return SkillInfoUpdate{Skill: parseSkillInfoEntry(packet.Data[2:39], 0)}, true, nil
 	case PacketZCAddSkill2025, PacketZCSkillInfoUpdate2:
 		return parseSkillInfoUpdate2025(packet)
+	case PacketZCSkillInfoUpdate2Old:
+		return parseSkillInfoUpdate2Old(packet)
 	default:
 		return SkillInfoUpdate{}, false, nil
 	}
@@ -226,6 +232,9 @@ func ParseMonsterInfo(packet Packet) (MonsterInfo, bool, error) {
 }
 
 func ParseAutoSpellList(packet Packet) (AutoSpellList, bool, error) {
+	if packet.ID == PacketZCAutoSpellList2 {
+		return parseAutoSpellList2(packet)
+	}
 	if packet.ID != PacketZCAutoSpellList {
 		return AutoSpellList{}, false, nil
 	}

@@ -32,6 +32,7 @@ type skillGridConfig struct {
 	onAdjustLevel func(session.Skill, int) int
 	onHover       func(session.Skill, int, int)
 	onLeave       func()
+	cooldown      func(uint16) (skillCooldown, bool)
 }
 
 type skillGridPart uint8
@@ -143,6 +144,11 @@ func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, ent
 		inset := slot.Width() * skillGridIconInset / skillGridSlotSize
 		iconBounds := geometry.NewRect(slot.Min.X+inset, slot.Min.Y+inset, slot.Width()-inset*2, slot.Height()-inset*2)
 		drawFittedImage(canvas, entry.icon, iconBounds)
+		if w.cfg.cooldown != nil {
+			if cd, ok := w.cfg.cooldown(entry.skill.ID); ok {
+				drawSkillCooldownOverlay(canvas, iconBounds, cd)
+			}
+		}
 	}
 
 	w.drawLevel(canvas, cell, entry, textColor, hovered)
