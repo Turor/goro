@@ -1482,13 +1482,14 @@ func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
 	if ctx.Runtime != nil {
 		enhanced = ctx.Runtime.EnhancedLighting()
 	}
-	korangar := ctx.Config.Render.KorangarLighting
+	// Enhanced is the Korangar pipeline: no CPU-baked light.
+	starlight := ctx.Config.Render.StarlightNight
 	if ctx.Runtime != nil {
-		korangar = ctx.Runtime.KorangarLighting()
+		starlight = ctx.Runtime.StarlightNight()
 	}
-	unbaked := enhanced && korangar
-	ctx.World.UnbakedLighting = unbaked
-	m.mapScene.SetUnbakedLighting(unbaked)
+	ctx.World.UnbakedLighting = enhanced
+	m.mapScene.SetUnbakedLighting(enhanced)
+	m.mapScene.StarlightNight = starlight
 	screen.SetLightDebug(ctx.Session != nil && ctx.Session.LightDebug)
 	m.mapScene.SubmitMapLighting(screen, ctx.World.GND, ctx.World.RSW, projection, enhanced)
 	vertexFog := scene.SceneFog{}

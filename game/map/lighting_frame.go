@@ -35,7 +35,12 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 		Ambient:   [3]float32{float32(lighting.ambient.X), float32(lighting.ambient.Y), float32(lighting.ambient.Z)},
 		Unbaked:   enhanced && lighting.Unbaked(),
 	}
-	raw := m.mapPointLights(gnd, rsw)
+	intensity := float32(pointLightIntensity)
+	if day := sceneLightingFromRSW(rsw); enhanced && m.Night && m.StarlightNight && starlightOutdoor(day) {
+		sun = starlightSun(sun, day)
+		intensity *= starlightLampBoost
+	}
+	raw := withIntensity(m.mapPointLights(gnd, rsw), intensity)
 	var viewProj [16]float32
 	for i, value := range projection.ViewProjection {
 		viewProj[i] = float32(value)

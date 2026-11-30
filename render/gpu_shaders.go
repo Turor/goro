@@ -141,23 +141,19 @@ fn light_debug_tint(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 	return tint;
 }
 
-fn point_term(light: PointLightGPU, world_pos: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+// point_term takes a unit (or zero) normal. The squared distance rejects
+// out-of-range pixels before any square root.
+fn point_term(light: PointLightGPU, world_pos: vec3<f32>, unit_normal: vec3<f32>) -> vec3<f32> {
 	let range = light.pos_range.w;
 	let intensity = light.color_intensity.w;
-	if (range <= 0.0 || intensity <= 0.0) {
-		return vec3<f32>(0.0);
-	}
 	let to_light = light.pos_range.xyz - world_pos;
-	let dist = length(to_light);
-	if (dist >= range) {
+	let d2 = dot(to_light, to_light);
+	if (range <= 0.0 || intensity <= 0.0 || d2 >= range * range || d2 <= 1e-12) {
 		return vec3<f32>(0.0);
 	}
-	let atten = 1.0 - dist / range;
-	let nlen = length(normal);
-	var ndotl = 0.0;
-	if (nlen > 0.000001 && dist > 0.000001) {
-		ndotl = max(dot(normal / nlen, to_light / dist), 0.0);
-	}
+	// Korangar calculate_attenuation (forward.slang): (1 - (d/r)^2)^2.
+	let atten = clamp(1.0 - d2 / (range * range), 0.0, 1.0);
+	let ndotl = max(dot(unit_normal, to_light) * inverseSqrt(d2), 0.0);
 	return light.color_intensity.xyz * intensity * atten * atten * ndotl;
 }
 
@@ -166,6 +162,14 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 	let tile = framebuffer_tile(pixel);
 	let count = min(tile_count_at(tile), MAX_LIGHTS_PER_TILE);
 	var sum = vec3<f32>(0.0);
+	if (count == 0u) {
+		return sum;
+	}
+	let nlen = length(normal);
+	var unit_normal = vec3<f32>(0.0);
+	if (nlen > 0.000001) {
+		unit_normal = normal / nlen;
+	}
 	var word = 0u;
 	for (var slot = 0u; slot < MAX_LIGHTS_PER_TILE; slot++) {
 		if (slot >= count) {
@@ -176,7 +180,7 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 		}
 		let index = (word >> ((slot % 4u) * 8u)) & 255u;
 		if (index < 64u) {
-			sum = sum + point_term(light_at(index), world_pos, normal);
+			sum = sum + point_term(light_at(index), world_pos, unit_normal);
 		}
 	}
 	return sum;
@@ -258,6 +262,25 @@ fn sun_ndotl(normal: vec3<f32>) -> f32 {
 	return max(dot(normal / nlen, -ray / rlen), 0.0);
 }
 
+// night_grade is the starlight night (debug.w): a moonlit grade on the
+// linear lit colour. Shadows are lifted toward blue-silver instead of
+// crushed, colour is gently desaturated toward cool moonlight, and bright
+// lamp-lit pixels keep their warmth so lights read as soft glows.
+fn night_grade(c: vec3<f32>) -> vec3<f32> {
+	if (lighting.debug.w < 0.5) {
+		return c;
+	}
+	let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+	let moon = vec3<f32>(luma) * vec3<f32>(0.78, 0.90, 1.22);
+	let warm = clamp((luma - 0.35) / 0.55, 0.0, 1.0);
+	var graded = mix(mix(c, moon, 0.2), c, warm);
+	// Silver haze: a faint cool glow over everything but lamp light, and a
+	// blue lift in the shadows so blacks never crush.
+	graded = graded + vec3<f32>(0.008, 0.010, 0.020) * (1.0 - warm);
+	graded = graded + vec3<f32>(0.008, 0.012, 0.030) * (1.0 - clamp(luma / 0.3, 0.0, 1.0));
+	return graded;
+}
+
 fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>, receive_shadow: bool) -> vec3<f32> {
 	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
 	var visibility = 1.0;
@@ -265,7 +288,7 @@ fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixe
 		visibility = shadow_visibility(world_pos, normal);
 	}
 	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
-	return linear_to_srgb(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0)));
+	return linear_to_srgb(night_grade(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0))));
 }
 
 // sprite_light is the Korangar entity model (debug.z): the sprite is an
@@ -275,7 +298,7 @@ fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel:
 	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
 	let visibility = shadow_visibility(world_pos + vec3<f32>(0.0, 0.35, 0.0), vec3<f32>(0.0));
 	let sum = ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility + tile_point_term(world_pos, pixel, normal);
-	return linear_to_srgb(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0)));
+	return linear_to_srgb(night_grade(srgb_to_linear(base) * clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0))));
 }
 
 // billboard_light picks the sprite lighting model.

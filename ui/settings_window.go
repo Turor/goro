@@ -253,11 +253,11 @@ func (w *SettingsWindow) displayTree(ctx client.Context) widget.Widget {
 		),
 
 		rotheme.Checkbox(
-			checkbox.Checked(settingsKorangarLighting(ctx)),
-			checkbox.LabelOpt("Korangar lighting (with Enhanced)"),
+			checkbox.Checked(settingsStarlightNight(ctx)),
+			checkbox.LabelOpt("Starlight nights (Enhanced)"),
 			checkbox.OnToggle(func(enabled bool) {
 				if ctx.Runtime != nil {
-					ctx.Runtime.SetKorangarLighting(enabled)
+					ctx.Runtime.SetStarlightNight(enabled)
 				}
 				w.saveSettings(ctx)
 				w.refresh(ctx)
@@ -455,7 +455,7 @@ func (w *SettingsWindow) saveSettings(ctx client.Context) {
 		SSAO:             settingsSSAO(ctx),
 		FXAA:             settingsFXAA(ctx),
 		EnhancedLighting: settingsEnhancedLighting(ctx),
-		KorangarLighting: settingsKorangarLighting(ctx),
+		StarlightNight:   settingsStarlightNight(ctx),
 		BGMVolume:        settingsVolumeBGM(ctx),
 		SFXVolume:        settingsVolumeSFX(ctx),
 		NoShift:          settingsNoShift(ctx),
@@ -612,9 +612,9 @@ func settingsEnhancedLighting(ctx client.Context) bool {
 	return ctx.Config.Render.EnhancedLighting
 }
 
-func settingsKorangarLighting(ctx client.Context) bool {
+func settingsStarlightNight(ctx client.Context) bool {
 	if ctx.Runtime != nil {
-		return ctx.Runtime.KorangarLighting()
+		return ctx.Runtime.StarlightNight()
 	}
-	return ctx.Config.Render.KorangarLighting
+	return ctx.Config.Render.StarlightNight
 }

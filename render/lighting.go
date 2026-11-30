@@ -36,6 +36,9 @@ type SunLight struct {
 	// Unbaked is the Korangar lighting model: sprites are lit as upright
 	// cylinders, receive the sun shadow, and do not cast into it.
 	Unbaked bool
+	// Starlight grades the lit colour for the stylised night (cool,
+	// lifted shadows, gently desaturated).
+	Starlight bool
 }
 
 // SelectPointLights keeps at most cap of the strongest lights.

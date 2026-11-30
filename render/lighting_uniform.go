@@ -16,7 +16,7 @@ import (
 //	48   shadow rows    ShadowCascadeCount x 4 vec4 (one matrix per cascade)
 //	240  shadow_params  x light count, y bias, zw ambient red/green
 //	256  shadow_cascade xyz texel width per cascade, w cascade count
-//	272  debug          x tile heatmap flag, y lights-per-tile scale, z unbaked (Korangar) sprites
+//	272  debug          x tile heatmap flag, y lights-per-tile scale, z unbaked (Korangar) sprites, w starlight night
 //	288  lights         MaxPointLights x 2 vec4 (pos+range, color+intensity)
 //
 // Per-tile light lists are not in the uniform: they live in the light tile
@@ -149,6 +149,9 @@ func encodeLightingUniform(sun SunLight, points []PointLight, viewProj, shadowVP
 	putF32(buf, lightingDebugOffset+4, MaxLightsPerTile)
 	if sun.Unbaked {
 		putF32(buf, lightingDebugOffset+8, 1)
+	}
+	if sun.Starlight {
+		putF32(buf, lightingDebugOffset+12, 1)
 	}
 	for i, light := range selected {
 		base := lightingLightsOffset + i*32
