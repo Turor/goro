@@ -19,8 +19,25 @@ const (
 	PacketZCPCPurchaseResultFromMC   uint16 = 0x0135
 	PacketZCPCPurchaseMyItemList     uint16 = 0x0136
 	PacketZCDeleteItemFromMCStore    uint16 = 0x0137
-	vendingStoreNamePacketSize              = 80
-	vendingItemPacketSize                   = 22
+	// Hercules PACKETVER 20250716 (PACKETVER_MAIN_NUM >= 20200916) vending packets.
+	PacketCZPCPurchaseItemListFromMC2    uint16 = 0x0801
+	PacketZCVendingReport                uint16 = 0x09E5
+	PacketZCAckOpenStore2                uint16 = 0x0A28
+	PacketZCPCPurchaseItemListFromMC2025 uint16 = 0x0B3D
+	PacketZCPCPurchaseMyItemList2025     uint16 = 0x0B40
+	vendingStoreNamePacketSize                  = 80
+	vendingItemPacketSize                       = 22
+	// struct PACKET_ZC_PC_PURCHASE_ITEMLIST_FROMMC_sub: price.L amount.W index.W
+	// type.B itemId.L identified.B damaged.B card.4L options.5*5B forge.3*5B
+	// location.L viewSprite.W refine.B grade.B (79 bytes, 12-byte header).
+	vendingItem2025Size       = 79
+	vendingItemList2025Header = 12
+	// struct PACKET_ZC_PC_PURCHASE_MYITEMLIST_sub: price.L index.W amount.W
+	// type.B itemId.L identified.B damaged.B card.4L options forge refine.B
+	// grade.B (73 bytes, 8-byte header).
+	vendingOwnItem2025Size       = 73
+	vendingOwnItemList2025Header = 8
+	vendingReport2025Size        = 18
 )
 
 type VendingOpenRequest struct {
@@ -46,12 +63,28 @@ type VendingItem struct {
 	Damaged    bool
 	Refine     uint8
 	Cards      [4]uint32
+	// Fields present only in the 20250716 lists.
+	Grade        uint8
+	Location     uint32
+	ViewSprite   uint16
+	Options      [5]ItemOption
+	ForgeOptions [3]ItemOption
 }
 
 type VendingItemList struct {
 	OwnerAID uint32
-	Items    []VendingItem
-	Own      bool
+	// VenderID is the shop's unique id (0x0B3D only; Hercules starts at 0).
+	// When HasVenderID is set, a purchase echoes it back with
+	// CZ_PC_PURCHASE_ITEMLIST_FROMMC2 so a reopened shop is rejected.
+	VenderID    uint32
+	HasVenderID bool
+	Items       []VendingItem
+	Own         bool
+}
+
+// VendingOpenAck is ZC_ACK_OPENSTORE2 (0x0A28): result 0 means the shop opened.
+type VendingOpenAck struct {
+	Result uint8
 }
 
 type VendingPurchaseResult struct {
@@ -63,6 +96,11 @@ type VendingPurchaseResult struct {
 type VendingSoldItem struct {
 	Index  uint16
 	Amount uint16
+	// Set only by the 0x09E5 sale report (clif_vendingreport).
+	BuyerCharID uint32
+	Time        uint32
+	Zeny        uint32
+	Report      bool
 }
 
 type VendingOpenItem struct {
@@ -134,9 +172,101 @@ func ParseVendingItemList(packet Packet) (VendingItemList, bool, error) {
 			Items:    parseOwnVendingItems(packet.Data[8:]),
 			Own:      true,
 		}, true, nil
+	case PacketZCPCPurchaseItemListFromMC2025:
+		if len(packet.Data) < vendingItemList2025Header {
+			return VendingItemList{}, false, fmt.Errorf("ZC_PC_PURCHASE_ITEMLIST_FROMMC 0x0B3D too short: %d", len(packet.Data))
+		}
+		if (len(packet.Data)-vendingItemList2025Header)%vendingItem2025Size != 0 {
+			return VendingItemList{}, false, fmt.Errorf("ZC_PC_PURCHASE_ITEMLIST_FROMMC 0x0B3D invalid length: %d", len(packet.Data))
+		}
+		return VendingItemList{
+			OwnerAID:    binary.LittleEndian.Uint32(packet.Data[4:8]),
+			VenderID:    binary.LittleEndian.Uint32(packet.Data[8:12]),
+			HasVenderID: true,
+			Items:       parseVendingItems2025(packet.Data[vendingItemList2025Header:]),
+		}, true, nil
+	case PacketZCPCPurchaseMyItemList2025:
+		if len(packet.Data) < vendingOwnItemList2025Header {
+			return VendingItemList{}, false, fmt.Errorf("ZC_PC_PURCHASE_MYITEMLIST 0x0B40 too short: %d", len(packet.Data))
+		}
+		if (len(packet.Data)-vendingOwnItemList2025Header)%vendingOwnItem2025Size != 0 {
+			return VendingItemList{}, false, fmt.Errorf("ZC_PC_PURCHASE_MYITEMLIST 0x0B40 invalid length: %d", len(packet.Data))
+		}
+		return VendingItemList{
+			OwnerAID: binary.LittleEndian.Uint32(packet.Data[4:8]),
+			Items:    parseOwnVendingItems2025(packet.Data[vendingOwnItemList2025Header:]),
+			Own:      true,
+		}, true, nil
 	default:
 		return VendingItemList{}, false, nil
 	}
+}
+
+func readVendingCards2025(e []byte) [4]uint32 {
+	return [4]uint32{
+		binary.LittleEndian.Uint32(e[15:19]),
+		binary.LittleEndian.Uint32(e[19:23]),
+		binary.LittleEndian.Uint32(e[23:27]),
+		binary.LittleEndian.Uint32(e[27:31]),
+	}
+}
+
+func parseVendingItems2025(data []byte) []VendingItem {
+	items := make([]VendingItem, 0, len(data)/vendingItem2025Size)
+	for offset := 0; offset+vendingItem2025Size <= len(data); offset += vendingItem2025Size {
+		e := data[offset : offset+vendingItem2025Size]
+		items = append(items, VendingItem{
+			Price:        binary.LittleEndian.Uint32(e[0:4]),
+			Amount:       binary.LittleEndian.Uint16(e[4:6]),
+			Index:        binary.LittleEndian.Uint16(e[6:8]),
+			Type:         e[8],
+			ItemID:       binary.LittleEndian.Uint32(e[9:13]),
+			Identified:   e[13] != 0,
+			Damaged:      e[14] != 0,
+			Cards:        readVendingCards2025(e),
+			Options:      readFiveItemOptions(e, 31),
+			ForgeOptions: readThreeItemOptions(e, 56),
+			Location:     binary.LittleEndian.Uint32(e[71:75]),
+			ViewSprite:   binary.LittleEndian.Uint16(e[75:77]),
+			Refine:       e[77],
+			Grade:        e[78],
+		})
+	}
+	return items
+}
+
+func parseOwnVendingItems2025(data []byte) []VendingItem {
+	items := make([]VendingItem, 0, len(data)/vendingOwnItem2025Size)
+	for offset := 0; offset+vendingOwnItem2025Size <= len(data); offset += vendingOwnItem2025Size {
+		e := data[offset : offset+vendingOwnItem2025Size]
+		items = append(items, VendingItem{
+			Price:        binary.LittleEndian.Uint32(e[0:4]),
+			Index:        binary.LittleEndian.Uint16(e[4:6]),
+			Amount:       binary.LittleEndian.Uint16(e[6:8]),
+			Type:         e[8],
+			ItemID:       binary.LittleEndian.Uint32(e[9:13]),
+			Identified:   e[13] != 0,
+			Damaged:      e[14] != 0,
+			Cards:        readVendingCards2025(e),
+			Options:      readFiveItemOptions(e, 31),
+			ForgeOptions: readThreeItemOptions(e, 56),
+			Refine:       e[71],
+			Grade:        e[72],
+		})
+	}
+	return items
+}
+
+// ParseVendingOpenAck reads ZC_ACK_OPENSTORE2 (0x0A28), sent right after the
+// merchant's own 0x0B40 list when a shop opens.
+func ParseVendingOpenAck(packet Packet) (VendingOpenAck, bool, error) {
+	if packet.ID != PacketZCAckOpenStore2 {
+		return VendingOpenAck{}, false, nil
+	}
+	if len(packet.Data) < 3 {
+		return VendingOpenAck{}, false, fmt.Errorf("ZC_ACK_OPENSTORE2 too short: %d", len(packet.Data))
+	}
+	return VendingOpenAck{Result: packet.Data[2]}, true, nil
 }
 
 func parseVendingItems(data []byte) []VendingItem {
@@ -200,6 +330,20 @@ func ParseVendingPurchaseResult(packet Packet) (VendingPurchaseResult, bool, err
 }
 
 func ParseVendingSoldItem(packet Packet) (VendingSoldItem, bool, error) {
+	if packet.ID == PacketZCVendingReport {
+		// 09e5 <index>.W <amount>.W <buyer GID>.L <date>.L <zeny>.L
+		if len(packet.Data) < vendingReport2025Size {
+			return VendingSoldItem{}, false, fmt.Errorf("ZC_ITEM_DELETE_FROM_MCSTORE2 too short: %d", len(packet.Data))
+		}
+		return VendingSoldItem{
+			Index:       binary.LittleEndian.Uint16(packet.Data[2:4]),
+			Amount:      binary.LittleEndian.Uint16(packet.Data[4:6]),
+			BuyerCharID: binary.LittleEndian.Uint32(packet.Data[6:10]),
+			Time:        binary.LittleEndian.Uint32(packet.Data[10:14]),
+			Zeny:        binary.LittleEndian.Uint32(packet.Data[14:18]),
+			Report:      true,
+		}, true, nil
+	}
 	if packet.ID != PacketZCDeleteItemFromMCStore {
 		return VendingSoldItem{}, false, nil
 	}
@@ -257,6 +401,24 @@ func BuildVendingPurchasePacket(ownerAID uint32, items []VendingPurchaseItem) []
 	binary.LittleEndian.PutUint16(packet[2:4], uint16(size))
 	binary.LittleEndian.PutUint32(packet[4:8], ownerAID)
 	offset := 8
+	for _, item := range items {
+		binary.LittleEndian.PutUint16(packet[offset:offset+2], item.Amount)
+		binary.LittleEndian.PutUint16(packet[offset+2:offset+4], item.Index)
+		offset += 4
+	}
+	return packet
+}
+
+// BuildVendingPurchasePacket2 is CZ_PC_PURCHASE_ITEMLIST_FROMMC2:
+// 0801 <len>.W <AID>.L <UniqueID>.L { <amount>.W <index>.W }*
+func BuildVendingPurchasePacket2(ownerAID, venderID uint32, items []VendingPurchaseItem) []byte {
+	size := 2 + 2 + 4 + 4 + len(items)*4
+	packet := make([]byte, size)
+	binary.LittleEndian.PutUint16(packet[0:2], PacketCZPCPurchaseItemListFromMC2)
+	binary.LittleEndian.PutUint16(packet[2:4], uint16(size))
+	binary.LittleEndian.PutUint32(packet[4:8], ownerAID)
+	binary.LittleEndian.PutUint32(packet[8:12], venderID)
+	offset := 12
 	for _, item := range items {
 		binary.LittleEndian.PutUint16(packet[offset:offset+2], item.Amount)
 		binary.LittleEndian.PutUint16(packet[offset+2:offset+4], item.Index)
@@ -326,6 +488,19 @@ func (c *Client) SendVendingPurchase(ownerAID uint32, items []VendingPurchaseIte
 		glog.Debugf("sent CZ_PC_PURCHASE_ITEMLIST_FROMMC opcode=0x%04X owner=%d count=%d client_date=%d", ID(packet), ownerAID, len(items), c.clientDate)
 	} else {
 		glog.Warnf("send CZ_PC_PURCHASE_ITEMLIST_FROMMC failed opcode=0x%04X owner=%d count=%d client_date=%d: %v", ID(packet), ownerAID, len(items), c.clientDate, err)
+	}
+	return err
+}
+
+// SendVendingPurchaseUID buys with CZ_PC_PURCHASE_ITEMLIST_FROMMC2 (0x0801),
+// echoing the shop id from 0x0B3D.
+func (c *Client) SendVendingPurchaseUID(ownerAID, venderID uint32, items []VendingPurchaseItem) error {
+	packet := BuildVendingPurchasePacket2(ownerAID, venderID, items)
+	err := c.Send(packet)
+	if err == nil {
+		glog.Debugf("sent CZ_PC_PURCHASE_ITEMLIST_FROMMC2 opcode=0x%04X owner=%d vender=%d count=%d client_date=%d", ID(packet), ownerAID, venderID, len(items), c.clientDate)
+	} else {
+		glog.Warnf("send CZ_PC_PURCHASE_ITEMLIST_FROMMC2 failed opcode=0x%04X owner=%d vender=%d count=%d client_date=%d: %v", ID(packet), ownerAID, venderID, len(items), c.clientDate, err)
 	}
 	return err
 }

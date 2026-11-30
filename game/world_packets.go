@@ -1249,6 +1249,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 	if vendList, ok, err := network.ParseVendingItemList(pkt); err != nil {
 		glog.Errorf("parse vending item list 0x%04X: %v", pkt.ID, err)
 	} else if ok {
+		glog.Debugf("vending item list opcode=0x%04X owner=%d vender=%d own=%t items=%d", pkt.ID, vendList.OwnerAID, vendList.VenderID, vendList.Own, len(vendList.Items))
 		if vendList.Own {
 			m.ui.social.VendingWindow.ApplyOwnList(ctx, vendList)
 		} else {
@@ -1259,12 +1260,25 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 	if vendResult, ok, err := network.ParseVendingPurchaseResult(pkt); err != nil {
 		glog.Errorf("parse vending purchase result 0x%04X: %v", pkt.ID, err)
 	} else if ok {
+		glog.Debugf("vending purchase result index=%d amount=%d result=%d", vendResult.Index, vendResult.Amount, vendResult.Result)
 		m.ui.social.VendingWindow.ApplyPurchaseResult(ctx, vendResult)
+		return nil, false
+	}
+	if ack, ok, err := network.ParseVendingOpenAck(pkt); err != nil {
+		glog.Errorf("parse vending open ack 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		glog.Debugf("vending open ack result=%d", ack.Result)
+		if ack.Result != 0 {
+			m.ui.console.AddErrorMessage("Your shop could not be opened.")
+		}
+		m.ui.social.VendingWindow.ApplyOpenAck(ctx, ack)
 		return nil, false
 	}
 	if sold, ok, err := network.ParseVendingSoldItem(pkt); err != nil {
 		glog.Errorf("parse vending sold item 0x%04X: %v", pkt.ID, err)
 	} else if ok {
+		glog.Debugf("vending sold opcode=0x%04X index=%d amount=%d buyer=%d zeny=%d", pkt.ID, sold.Index, sold.Amount, sold.BuyerCharID, sold.Zeny)
+		m.ui.console.AddSystemMessage("%s", m.ui.social.VendingWindow.SoldMessage(ctx, sold))
 		m.ui.social.VendingWindow.ApplySoldItem(ctx, sold)
 		return nil, false
 	}
