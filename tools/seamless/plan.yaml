@@ -119,6 +119,19 @@ entries:
     type: portal_move
     maps: [gon_fild01, gonryun]
     side: N
+  - id: P21
+    request: "Yuno's height dropped so its seams with Einbroch, Hugel, Rachel and Veins fields meet without a runtime offset"
+    type: height_offset
+    maps: [yuno, "yuno_fild*"]
+  - id: P22
+    request: "A new Morroc field between Morroc field 16 and field 13 that supplies the north-south spacing, so the field north of Morroc (moc_fild07) fits under the Prontera fields instead of overlapping them"
+    type: new_map
+    maps: [moc_fild23, moc_fild16, moc_fild13]
+    side: N
+    replaces: P04
+    offset: {x: 296, y: 365}
+    search: {dx: [-200, 200], dy: [0, 500], step: 20}
+    seam_overlap: 10
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
@@ -127,4 +140,6 @@ focus:
   - {name: rachel-veins, title: "Rachel - Veins (P11)", maps: [rachel, ra_fild12, ra_fild11, ra_fild13, ve_fild01, ve_fild02, ve_fild03, veins], margin: 40}
   - {name: gonryun, title: "Gonryun (P20)", maps: [gonryun, gon_fild01], margin: 60}
   - {name: morroc, title: "Morroc and its fields after the class fix (P01)", maps: [morocc, moc_ruins, moc_fild07, moc_fild12, moc_fild19, moc_fild20, moc_fild11, moc_fild13, moc_fild16], margin: 40}
-  - {name: moc16-13, title: "moc_fild16 - moc_fild13 link (P04): conflicting and unconnectable cells", maps: [moc_fild13, moc_fild16, moc_fild01, moc_fild02, moc_fild03, moc_fild12, moc_fild17, moc_fild18, morocc], margin: 60}
+  - {name: moc16-13, title: "moc_fild16 - moc_fild13 with the new field moc_fild23 (P22, replaces P04)", maps: [moc_fild13, moc_fild16, moc_fild01, moc_fild02, moc_fild03, moc_fild12, moc_fild17, moc_fild18, morocc], margin: 60}
+  - {name: morroc-new, title: "Morroc group pushed south by the new field moc_fild23 (P22)", maps: [moc_fild23, moc_fild16, moc_fild13, morocc, moc_fild07, moc_fild12, moc_fild20, moc_ruins, moc_fild19, prt_fild10, prt_fild11, prt_fild09], margin: 60}
+  - {name: yuno-height, title: "Yuno and its outside neighbours (P21 height)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild05, yuno_fild06, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild10, yuno_fild11, yuno_fild12, ein_fild06, hu_fild01, ra_fild01, ve_fild01], margin: 40}

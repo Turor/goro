@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // Viewer data for the offline 3D pilot (tools/seamless/viewer). index.json
@@ -25,6 +26,15 @@ type viewerIndex struct {
 	Maps    []viewerMap   `json:"maps"`
 	Seams   []viewerSeam  `json:"seams"`
 	Groups  []viewerGroup `json:"groups"`
+	// Presets are alternative height views: Raw drops the solved per-map
+	// offsets (terrain as stored), Drop lowers named maps on top.
+	Presets []viewerPreset `json:"presets,omitempty"`
+}
+
+type viewerPreset struct {
+	Name string             `json:"name"`
+	Raw  bool               `json:"raw"`
+	Drop map[string]float64 `json:"drop,omitempty"`
 }
 
 type viewerMap struct {
@@ -81,12 +91,30 @@ func ExportViewer(w *World, res []PlanResult, focus []PlanFocus, dir string, ste
 	}
 	world := func(n string, p Pt) Pt { return p.Add(w.Pos[n]).Add(shift[w.Component[n]]) }
 	idx := viewerIndex{Version: 1, Step: step}
+	isNew := map[string]bool{}
+	idx.Presets = append(idx.Presets, viewerPreset{Name: "solved per-map offsets (runtime)"}, viewerPreset{Name: "raw terrain (no offsets)", Raw: true})
+	for _, e := range res {
+		if e.NewMap != nil {
+			isNew[e.NewMap.Name] = true
+		}
+		if h := e.Height; h != nil && e.Status == "ok" {
+			label := setLabel(h.Maps)
+			idx.Presets = append(idx.Presets,
+				viewerPreset{Name: fmt.Sprintf("%s lowered by %.0f (to the fields around it)", h.Anchor, h.WorldDrop[h.Anchor]), Drop: map[string]float64{h.Anchor: h.WorldDrop[h.Anchor]}},
+				viewerPreset{Name: fmt.Sprintf("%s flattened to its neighbours (per map)", label), Drop: h.WorldDrop},
+				viewerPreset{Name: fmt.Sprintf("raw terrain, %s per-map drops", label), Raw: true, Drop: h.PerMap})
+		}
+	}
 	names := sortedKeys(w.Pos)
 	for _, n := range names {
 		m := w.Maps[n]
 		o := world(n, Pt{})
 		file := "maps/" + n + ".swm"
-		idx.Maps = append(idx.Maps, viewerMap{n, m.Class, w.Component[n], o.X, o.Y, round2(w.Z[n]), m.W, m.H, file})
+		cls := m.Class
+		if isNew[n] {
+			cls = "new"
+		}
+		idx.Maps = append(idx.Maps, viewerMap{n, cls, w.Component[n], o.X, o.Y, round2(w.Z[n]), m.W, m.H, file})
 		if err := writeSWM(filepath.Join(dir, file), m, step); err != nil {
 			return err
 		}
@@ -185,4 +213,23 @@ func writeSWM(path string, m *MapInfo, step int) error {
 		}
 	}
 	return os.WriteFile(path, buf, 0o644)
+}
+
+// setLabel names a map set by its common prefix ("yuno" for yuno,
+// yuno_fild01..12).
+func setLabel(maps []string) string {
+	if len(maps) == 0 {
+		return ""
+	}
+	p := maps[0]
+	for _, n := range maps[1:] {
+		for !strings.HasPrefix(n, p) {
+			p = p[:len(p)-1]
+		}
+	}
+	p = strings.TrimRight(p, "_")
+	if p == "" {
+		return fmt.Sprintf("%d maps", len(maps))
+	}
+	return strings.ToUpper(p[:1]) + p[1:]
 }

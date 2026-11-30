@@ -8,6 +8,7 @@ extends Node3D
 const DATA := "res://data/"
 const COL_UNWALK := Color(0.16, 0.17, 0.2)
 const COL_TOWN := Color(0.84, 0.70, 0.36)
+const COL_NEW := Color(0.95, 0.36, 0.78)
 const FIELD_COLS := [Color(0.35, 0.59, 0.38), Color(0.27, 0.48, 0.59), Color(0.59, 0.50, 0.31), Color(0.47, 0.38, 0.59), Color(0.31, 0.55, 0.51), Color(0.59, 0.39, 0.38)]
 
 var index: Dictionary
@@ -25,6 +26,9 @@ var map_nodes := {}
 var stride := 2
 var panel: PanelContainer
 var shot_title: Label
+var preset_pick: OptionButton
+var preset := 0
+var base_z := {}
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
@@ -53,6 +57,9 @@ func _ready() -> void:
 	index = JSON.parse_string(txt)
 	stride = 2
 	for m in index["maps"]:
+		base_z[m["name"]] = float(m["z"])
+	_fill_presets()
+	for m in index["maps"]:
 		_add_map(m)
 	_add_seams()
 	_fill_groups()
@@ -64,7 +71,23 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- maps
 
+## _mz is a map's height offset under the current preset: the solved
+## offset, or 0 for raw terrain, minus the preset's drop for that map.
+func _mz(n: String) -> float:
+	var z: float = base_z.get(n, 0.0)
+	if not index.has("presets") or index["presets"] == null or preset >= index["presets"].size():
+		return z
+	var p: Dictionary = index["presets"][preset]
+	if p.get("raw", false):
+		z = 0.0
+	var d = p.get("drop")
+	if d != null and d.has(n):
+		z -= float(d[n])
+	return z
+
 func _map_color(m: Dictionary) -> Color:
+	if m["class"] == "new":
+		return COL_NEW
 	if m["class"] == "town":
 		return COL_TOWN
 	return FIELD_COLS[int(m["name"].hash()) % FIELD_COLS.size()]
@@ -82,7 +105,7 @@ func _add_map(m: Dictionary) -> void:
 	var cell := float(step * stride)
 	var ox := float(m["x"])
 	var oy := float(m["y"])
-	var oz := float(m["z"])
+	var oz := _mz(m["name"])
 	var base := _map_color(m)
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -157,7 +180,7 @@ func _add_map(m: Dictionary) -> void:
 	outline.material_override = lm
 	add_child(outline)
 	var lab := Label3D.new()
-	lab.text = m["name"]
+	lab.text = m["name"] + (" (new)" if m["class"] == "new" else "")
 	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lab.pixel_size = 0.6
 	lab.font_size = 48
@@ -171,7 +194,11 @@ func _add_map(m: Dictionary) -> void:
 # ---------------------------------------------------------------- seams
 
 func _seam_pos(s: Dictionary) -> Vector3:
-	return Vector3(s["x"], float(s["z"]) * vscale, -float(s["y"]))
+	var z := float(s["z"])
+	if s.has("maps") and s["maps"] != null and s["maps"].size() > 0:
+		var n: String = s["maps"][0]
+		z += _mz(n) - float(base_z.get(n, 0.0))
+	return Vector3(s["x"], z * vscale, -float(s["y"]))
 
 func _add_seams() -> void:
 	for s in index["seams"]:
@@ -225,6 +252,9 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "GoRO seamless pilot"
 	box.add_child(title)
+	preset_pick = OptionButton.new()
+	preset_pick.item_selected.connect(func(i): _set_preset(i))
+	box.add_child(preset_pick)
 	group_pick = OptionButton.new()
 	group_pick.item_selected.connect(func(i): _fill_seams(i - 1))
 	box.add_child(group_pick)
@@ -235,8 +265,22 @@ func _build_ui() -> void:
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD
 	status.custom_minimum_size = Vector2(370, 0)
-	status.text = "WASD move, Q/E down/up, right mouse drag look, wheel speed, Shift fast, V height x3, F detail near camera"
+	status.text = "WASD move, Q/E down/up, right mouse drag look, wheel speed, Shift fast, V height x3, F detail near camera, Z next height preset (top list)"
 	box.add_child(status)
+
+func _fill_presets() -> void:
+	preset_pick.clear()
+	if not index.has("presets") or index["presets"] == null or index["presets"].size() == 0:
+		preset_pick.add_item("heights: solved per-map offsets")
+		preset_pick.disabled = true
+		return
+	for p in index["presets"]:
+		preset_pick.add_item("heights: " + p["name"])
+
+func _set_preset(i: int) -> void:
+	preset = i
+	preset_pick.select(i)
+	_rebuild()
 
 func _fill_groups() -> void:
 	group_pick.clear()
@@ -293,7 +337,7 @@ func _jump_to_map(n: String) -> void:
 	if not map_nodes.has(n):
 		return
 	var m: Dictionary = map_nodes[n]
-	_look_at_point(Vector3(m["x"] + m["w"] * 0.5, float(m["z"]) * vscale, -(m["y"] + m["h"] * 0.5)), 900.0)
+	_look_at_point(Vector3(m["x"] + m["w"] * 0.5, _mz(n) * vscale, -(m["y"] + m["h"] * 0.5)), 900.0)
 
 func _apply_rot() -> void:
 	cam.rotation = Vector3(pitch, yaw, 0)
@@ -316,6 +360,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.keycode == KEY_V:
 			vscale = 3.0 if vscale == 1.0 else 1.0
 			_rebuild()
+		elif ev.keycode == KEY_Z and preset_pick.item_count > 1:
+			_set_preset((preset + 1) % preset_pick.item_count)
 		elif ev.keycode == KEY_F:
 			stride = 1 if stride == 2 else 2
 			_rebuild()
@@ -328,7 +374,7 @@ func _rebuild() -> void:
 	for m in index["maps"]:
 		_add_map(m)
 	_add_seams()
-	status.text = "height x%.0f, detail %s" % [vscale, "full" if stride == 1 else "half"]
+	status.text = "height x%.0f, detail %s, %s" % [vscale, "full" if stride == 1 else "half", preset_pick.get_item_text(preset)]
 
 func _process(dt: float) -> void:
 	var v := Vector3.ZERO
@@ -366,4 +412,18 @@ func _shots(args: Array) -> void:
 			await get_tree().process_frame
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(dir.path_join("seam-%s.png" % index["groups"][gi]["name"]))
+	# every height preset over the groups that ask for it (name ends in -height)
+	for gi in index["groups"].size():
+		var g: Dictionary = index["groups"][gi]
+		if not String(g["name"]).ends_with("-height"):
+			continue
+		for pi in preset_pick.item_count:
+			_set_preset(pi)
+			shot_title.text = "%s  - %s  (height x3)" % [g["title"], preset_pick.get_item_text(pi)]
+			group_pick.select(gi + 1)
+			_fill_seams(gi)
+			for i in 8:
+				await get_tree().process_frame
+			var img := get_viewport().get_texture().get_image()
+			img.save_png(dir.path_join("seam-%s-preset%d.png" % [g["name"], pi]))
 	get_tree().quit()

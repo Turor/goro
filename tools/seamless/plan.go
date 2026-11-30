@@ -37,7 +37,9 @@ type PlanEntry struct {
 	FromWarp     bool              `yaml:"offset_from_warp,omitempty"` // offset from a one-way warp maps[0] -> maps[1]
 	AvoidPortals bool              `yaml:"avoid_portals,omitempty"`    // look for a connection away from the existing portals
 	Band         int               `yaml:"band,omitempty"`
-	Search       *OffsetSearch     `yaml:"search,omitempty"` // try other offsets around the given one (maps in different groups)
+	Search       *OffsetSearch     `yaml:"search,omitempty"`       // try other offsets around the given one (maps in different groups)
+	Replaces     string            `yaml:"replaces,omitempty"`     // new_map: the link entry this map replaces
+	SeamOverlap  int               `yaml:"seam_overlap,omitempty"` // new_map: rows shared with each neighbour
 	Width        int               `yaml:"width,omitempty"`
 	Side         string            `yaml:"side,omitempty"` // portal_move: edge the portal moves to
 	Notes        string            `yaml:"notes,omitempty"`
@@ -74,7 +76,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)
@@ -135,6 +137,8 @@ type PlanResult struct {
 	Regions       map[string]Rect `json:"regions,omitempty"`            // tile region on each map (local cells)
 	EstCells      int             `json:"est_cells"`
 	NewLink       bool            `json:"adds_link"`
+	Height        *HeightResult   `json:"height,omitempty"`
+	NewMap        *NewMapResult   `json:"new_map,omitempty"`
 	GlobalGap     float64         `json:"global_sheet_gap_cells"` // same link on the global sheet (-1: same offset)
 	Contact       int             `json:"contact_width_cells"`    // lateral cells where both maps are walkable within 3 cells of each other
 	GlobalOverlap int             `json:"global_sheet_overlap_cells,omitempty"`
