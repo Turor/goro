@@ -305,7 +305,7 @@ fn night_grade(c: vec3<f32>) -> vec3<f32> {
 // their limit softly, so towns full of overlapping lamps (Comodo) glow
 // instead of washing out.
 const STARLIGHT_HALO: f32 = 0.12;
-const STARLIGHT_LAMP_PEAK: f32 = 1.25;
+const STARLIGHT_LAMP_PEAK: f32 = 1.15;
 
 // light_shoulder keeps light below 0.8 as it is and rolls the rest off
 // toward STARLIGHT_LAMP_PEAK.

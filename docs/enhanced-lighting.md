@@ -68,7 +68,7 @@ At night (the server's night, or Soul Link) Enhanced draws a stylised
 moonlit world instead of halving the sun: a cool blue-silver moon from the
 sun's direction, a raised moonlit ambient so the world stays readable, and
 glowing lamps. There is no haze. Lamps are 1.5x brighter, their light adds
-on top of the moonlight (rolling off toward 1.25x white) instead of
+on top of the moonlight (rolling off toward 1.15x white) instead of
 saturating, every
 surface near a lamp gets a soft halo in its colour, bright pixels roll off
 toward white instead of clipping, and bloom is on for the
