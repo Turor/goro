@@ -46,3 +46,13 @@ func TestParseSearchStoreAck2025(t *testing.T) {
 		t.Fatalf("%+v ok=%t err=%v", ack, ok, err)
 	}
 }
+
+func TestBuildEquipSwitchRemovePacket(t *testing.T) {
+	pkt := BuildEquipSwitchRemovePacket(9)
+	if len(pkt) != 4 || ID(pkt) != PacketCZEquipSwitchRemove {
+		t.Fatalf("remove packet = %x", pkt)
+	}
+	if binary.LittleEndian.Uint16(pkt[2:4]) != 9 {
+		t.Fatalf("remove index = %x", pkt)
+	}
+}

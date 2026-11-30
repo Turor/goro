@@ -110,7 +110,7 @@ func TestEquipmentWindowOpensCentered(t *testing.T) {
 }
 
 func TestEquipmentWindowHeightHasNoCartContentRow(t *testing.T) {
-	want := ROWindowTitleHeight + equipmentWindowPad*2 + equipmentPreviewImageH + equipmentRowH*3 + ROWindowFooterHeight
+	want := ROWindowTitleHeight + equipmentWindowPad*2 + equipmentPreviewImageH + equipmentRowH*4 + ROWindowFooterHeight
 	if equipmentWindowHeight != want {
 		t.Fatalf("equipment window height = %d, want content-fitting height %d", equipmentWindowHeight, want)
 	}

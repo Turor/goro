@@ -7,6 +7,7 @@ import (
 	"github.com/kivutar/goro/config"
 	"github.com/kivutar/goro/game/scene"
 	"github.com/kivutar/goro/glog"
+	"github.com/kivutar/goro/session"
 	gameui "github.com/kivutar/goro/ui"
 )
 
@@ -72,6 +73,11 @@ func (m *WorldMode) restoreUISettings(ctx client.Context) {
 		if s.CameraZoom > 0 {
 			m.camera.zoomTarget = scene.ClampCameraZoom(s.CameraZoom)
 			m.camera.zoom = m.camera.zoomTarget
+		}
+		if ctx.Session != nil && s.EquipLoadoutsJSON != "" {
+			es := session.DecodeEquipLoadouts(s.EquipLoadoutsJSON)
+			ctx.Session.EquipSwitch.Loadouts = es.Loadouts
+			ctx.Session.EquipSwitch.Selected = es.Selected
 		}
 		m.ui.characterWindow.SetCompact(s.BasicInfoCompact)
 		m.ui.basicMenu.SetCollapsed(s.BasicMenuCollapsed)
@@ -197,6 +203,7 @@ func (m *WorldMode) uiSettings() config.UISettings {
 		SkillTree:            u.skillWindow.TreeMode(),
 		ShortcutRows:         u.shortcutBar.VisibleRows(),
 		CameraZoom:           m.camera.targetZoom(),
+		EquipLoadoutsJSON:    p.EquipLoadoutsJSON,
 	}
 	for _, binding := range u.windowPositions(&settings) {
 		*binding.position = binding.window.SavedPosition()
@@ -230,6 +237,10 @@ func (m *WorldMode) saveUISettings(ctx client.Context, retry bool) {
 		}
 	}
 	next := m.uiSettings()
+	if ctx.Session != nil {
+		next.EquipLoadoutsJSON = session.EncodeEquipLoadouts(ctx.Session.EquipSwitch)
+		p.pending.EquipLoadoutsJSON = next.EquipLoadoutsJSON
+	}
 	if next.CameraZoom != p.zoomTarget {
 		p.zoomTarget = next.CameraZoom
 		p.zoomChanged = time.Now()

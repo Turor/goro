@@ -20,7 +20,7 @@ const (
 // paperdoll size.
 func gearWindowSize() (int, int) {
 	width := equipmentWindowWidth + equipmentWindowPad + gearStatsColumnWidth()
-	contentH := equipmentWindowContentH
+	contentH := equipmentWindowContentH + equipmentLoadoutH + equipmentWindowPad
 	if statsH := gearStatsContentHeight(); statsH > contentH {
 		contentH = statsH
 	}
@@ -202,5 +202,12 @@ func (w *EquipmentWindow) OpenIfClosed(ctx Context) {
 }
 
 func gearSnapshot(s *session.Session) string {
-	return equipmentSnapshot(s) + "\n" + statsWindowSnapshot(s)
+	return equipmentSnapshot(s) + "\n" + statsWindowSnapshot(s) + "\n" + session.EncodeEquipLoadouts(sessionEquipSwitch(s))
+}
+
+func sessionEquipSwitch(s *session.Session) session.EquipSwitch {
+	if s == nil {
+		return session.EquipSwitch{}
+	}
+	return s.EquipSwitch
 }

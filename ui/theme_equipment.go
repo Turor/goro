@@ -25,11 +25,13 @@ var (
 	equipmentCenterColH     int
 	equipmentWindowContentH int
 	equipmentWindowHeight   int
+	equipmentLoadoutH       = 20
+	equipmentShadowRows     = 2
 )
 
 func recomputeEquipmentWindowMetrics() {
 	equipmentCenterColH = equipmentPreviewImageH + equipmentRowH
-	equipmentWindowContentH = equipmentCenterColH + equipmentRowH*2 + equipmentWindowPad*2
+	equipmentWindowContentH = equipmentCenterColH + equipmentRowH*(1+equipmentShadowRows) + equipmentWindowPad*2
 	equipmentWindowHeight = ROWindowTitleHeight + equipmentWindowContentH + ROWindowFooterHeight
 }
 
@@ -42,6 +44,8 @@ func init() {
 	s.Int("right_column_width", &equipmentRightColW, 48, 360, "right equipment column width")
 	s.Int("row_height", &equipmentRowH, 16, 72, "equipment slot row height")
 	s.Int("preview_height", &equipmentPreviewImageH, 40, 360, "character preview height")
+	s.Int("loadout_height", &equipmentLoadoutH, 16, 48, "gear loadout bar height")
+	s.Int("shadow_rows", &equipmentShadowRows, 1, 4, "shadow socket rows under the costume strip")
 	s.Int("footer_check_width", &equipmentFooterCheckW, 40, 360, "show equip checkbox width")
 	s.Int("footer_check_height", &equipmentFooterCheckH, 12, 64, "show equip checkbox height")
 	s.Float("icon_pad", &equipmentIconPad, 0, 16, "equipment slot icon inset")
