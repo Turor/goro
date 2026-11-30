@@ -27,8 +27,9 @@ const (
 )
 
 // shadowClearColorFormat is the throwaway color attachment that makes the
-// Vulkan backend begin the shadow pass. It is not sampled.
-const shadowClearColorFormat = gputypes.TextureFormatRGBA8Unorm
+// Vulkan backend begin the shadow pass. It is not sampled; one byte per texel
+// keeps its per-frame clear cheap.
+const shadowClearColorFormat = gputypes.TextureFormatR8Unorm
 
 func (r *gpuRenderer) initEnhancedResources() error {
 	var err error
