@@ -438,3 +438,32 @@ func TestCharacterPortraitReloadsWhenAppearanceChanges(t *testing.T) {
 		t.Fatalf("job change calls = %d, want 4", assets.calls)
 	}
 }
+
+func TestCharacterPortraitReloadsWhenUpscalingToggles(t *testing.T) {
+	window := &CharacterWindow{}
+	assets := &countingPortrait{}
+	sess := &session.Session{
+		Selected: session.Character{ID: 1, Name: "Kgap02", Job: 0, Hair: 1},
+		Vitals:   session.Vitals{HP: 50, MaxHP: 100, SP: 10, MaxSP: 20},
+	}
+	ctx := Context{Session: sess, ScreenW: 1280, ScreenH: 720}
+	window.Update(ctx, assets)
+	window.Update(ctx, assets)
+	if assets.calls != 1 {
+		t.Fatalf("initial load calls = %d, want 1", assets.calls)
+	}
+	ctx.Config.Render.TextureUpscaling = true
+	window.Update(ctx, assets)
+	if assets.calls != 2 {
+		t.Fatalf("upscaling toggle calls = %d, want 2", assets.calls)
+	}
+	window.Update(ctx, assets)
+	if assets.calls != 2 {
+		t.Fatalf("unchanged upscaling reloaded the portrait (%d calls)", assets.calls)
+	}
+	ctx.Config.Render.TextureUpscaling = false
+	window.Update(ctx, assets)
+	if assets.calls != 3 {
+		t.Fatalf("upscaling off calls = %d, want 3", assets.calls)
+	}
+}

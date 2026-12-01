@@ -23,17 +23,29 @@ const PortraitFacingDirection = 4
 // the rider's head and headgear, so the rider torso stays visible and the
 // mount is clipped by the bottom of the frame.
 func CharacterBustPortrait(manager *res.Manager, character session.Character, sex byte, admin bool, size int) image.Image {
+	return CharacterBustPortraitScaled(manager, character, sex, admin, size, false)
+}
+
+// CharacterBustPortraitScaled is CharacterBustPortrait with optional 2x xBR
+// upscaling of the composed sprite, matching in-world characters when the
+// texture-upscaling setting is on.
+func CharacterBustPortraitScaled(manager *res.Manager, character session.Character, sex byte, admin bool, size int, upscale bool) image.Image {
 	if manager == nil || size <= 0 {
 		return nil
 	}
 	view, _ := LoadPlayer(manager, character, sex, admin)
-	return BustPortraitImage(view, size)
+	return BustPortraitImageScaled(view, size, upscale)
 }
 
 // BustPortraitImage renders a facing idle paperdoll cropped as a
 // head-and-shoulders portrait. The first idle frame is used so a cached still
 // does not change from animation.
 func BustPortraitImage(view *Humanoid, size int) image.Image {
+	return BustPortraitImageScaled(view, size, false)
+}
+
+// BustPortraitImageScaled is BustPortraitImage with optional 2x xBR upscaling.
+func BustPortraitImageScaled(view *Humanoid, size int, upscale bool) image.Image {
 	if view == nil || size <= 0 {
 		return nil
 	}
@@ -48,6 +60,17 @@ func BustPortraitImage(view *Humanoid, size int) image.Image {
 		return nil
 	}
 	head := humanoidHeadBoundsInBillboard(view, state, billboard)
+	if upscale {
+		original := billboard
+		billboard = UpscaleBillboardStill(billboard)
+		sx, sy := BillboardUpscaleFactors(original, billboard)
+		head = image.Rect(
+			int(float64(head.Min.X)*sx+0.5),
+			int(float64(head.Min.Y)*sy+0.5),
+			int(float64(head.Max.X)*sx+0.5),
+			int(float64(head.Max.Y)*sy+0.5),
+		)
+	}
 	return scene.FitSpriteBust(billboard.Image, billboard.AnchorX, billboard.AnchorY, head, size, scene.BustPortraitInset)
 }
 

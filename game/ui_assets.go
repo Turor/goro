@@ -178,7 +178,7 @@ func (m *WorldMode) drawEquipmentPreview(screen previewRenderTarget, ctx client.
 			m.actorSystem.PlayerView = loaded
 		}
 	}
-	m.drawHumanoidPreview(screen, view, x, y, width, height)
+	m.drawHumanoidPreview(screen, view, x, y, width, height, textureUpscalingEnabled(ctx))
 }
 
 func (m *WorldMode) drawEquipmentPreviewForCharacter(screen previewRenderTarget, ctx client.Context, character session.Character, sex byte, x, y, width, height int) {
@@ -186,10 +186,10 @@ func (m *WorldMode) drawEquipmentPreviewForCharacter(screen previewRenderTarget,
 		return
 	}
 	view, _ := sprites.LoadPlayer(ctx.Resources, character, sex, false)
-	m.drawHumanoidPreview(screen, view, x, y, width, height)
+	m.drawHumanoidPreview(screen, view, x, y, width, height, textureUpscalingEnabled(ctx))
 }
 
-func (m *WorldMode) drawHumanoidPreview(screen previewRenderTarget, view *sprites.Humanoid, x, y, width, height int) {
+func (m *WorldMode) drawHumanoidPreview(screen previewRenderTarget, view *sprites.Humanoid, x, y, width, height int, upscale bool) {
 	state := sprites.State{
 		ActionFamily: scene.SpriteActionIdle,
 		Direction:    4,
@@ -197,6 +197,9 @@ func (m *WorldMode) drawHumanoidPreview(screen previewRenderTarget, view *sprite
 	billboard, ok := sprites.HumanoidBillboard(view, state, time.Now())
 	if !ok || billboard == nil || billboard.Image == nil {
 		return
+	}
+	if upscale {
+		billboard = sprites.UpscaleBillboardStill(billboard)
 	}
 	drawBillboardPreview(screen, billboard, x, y, width, height)
 }
@@ -282,6 +285,13 @@ func (m *WorldMode) EquipmentPreviewImageForCharacter(ctx client.Context, charac
 	return img.RGBA()
 }
 
+func textureUpscalingEnabled(ctx client.Context) bool {
+	if ctx.Runtime != nil {
+		return ctx.Runtime.TextureUpscaling()
+	}
+	return ctx.Config.Render.TextureUpscaling
+}
+
 func (m *WorldMode) CharacterPortraitImage(ctx client.Context, width, height int) image.Image {
 	if ctx.Resources == nil || ctx.Session == nil || width <= 0 || height <= 0 {
 		return nil
@@ -292,26 +302,27 @@ func (m *WorldMode) CharacterPortraitImage(ctx client.Context, width, height int
 	}
 	character := actors.LocalPlayerVisualCharacter(ctx)
 	admin := actors.LocalPlayerIsAdmin(ctx)
-	key := characterBustCacheKey(ctx.Resources, character, ctx.Session.Sex, admin, size)
+	upscale := textureUpscalingEnabled(ctx)
+	key := characterBustCacheKey(ctx.Resources, character, ctx.Session.Sex, admin, size, upscale)
 	if m.imageCache == nil {
 		m.imageCache = make(map[string]image.Image)
 	}
 	if cached := m.imageCache[key]; cached != nil {
 		return cached
 	}
-	preview := sprites.CharacterBustPortrait(ctx.Resources, character, ctx.Session.Sex, admin, size)
+	preview := sprites.CharacterBustPortraitScaled(ctx.Resources, character, ctx.Session.Sex, admin, size, upscale)
 	if preview != nil {
 		m.imageCache[key] = preview
 	}
 	return preview
 }
 
-func characterBustCacheKey(manager *res.Manager, character session.Character, sex byte, admin bool, size int) string {
+func characterBustCacheKey(manager *res.Manager, character session.Character, sex byte, admin bool, size int, upscale bool) string {
 	palette := int(character.HeadPal)
 	if palette == 0 {
 		palette = int(character.HairColor)
 	}
-	return fmt.Sprintf("__char_bust_%p_%d_%d_%d_%t_%d_%d_%d_%d_%d_%d_%d_%d",
+	return fmt.Sprintf("__char_bust_%p_%d_%d_%d_%t_%d_%d_%d_%d_%d_%d_%d_%d_%t",
 		manager,
 		character.Job,
 		character.Hair,
@@ -325,5 +336,6 @@ func characterBustCacheKey(manager *res.Manager, character session.Character, se
 		character.HeadMid,
 		character.HeadLow,
 		size,
+		upscale,
 	)
 }

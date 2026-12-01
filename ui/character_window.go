@@ -359,7 +359,7 @@ func characterPortraitAppearanceKey(ctx Context) string {
 	if palette == 0 {
 		palette = int(character.HairColor)
 	}
-	return fmt.Sprintf("job=%d;hair=%d;pal=%d;body=%d;top=%d;mid=%d;low=%d;wp=%d;sh=%d;sex=%d;fx=%d",
+	return fmt.Sprintf("job=%d;hair=%d;pal=%d;body=%d;top=%d;mid=%d;low=%d;wp=%d;sh=%d;sex=%d;fx=%d;up=%t",
 		character.Job,
 		character.Hair,
 		palette,
@@ -371,6 +371,7 @@ func characterPortraitAppearanceKey(ctx Context) string {
 		character.Shield,
 		ctx.Session.Sex,
 		effect,
+		settingsTextureUpscaling(ctx),
 	)
 }
 
