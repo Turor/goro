@@ -82,3 +82,12 @@ func (i *Image) modified() {
 	i.mipmaps = nil
 	i.version++
 }
+
+// MarkModified notes that the image's pixels changed outside the usual
+// draw paths, so GPU copies and mipmaps are rebuilt.
+func (i *Image) MarkModified() {
+	if i == nil {
+		return
+	}
+	i.modified()
+}

@@ -11,6 +11,7 @@ import (
 type System struct {
 	lightStats          LightStats
 	pointLights         []render.PointLight
+	pointLightRSWCount  int
 	pointLightsRSW      *res.RSW
 	pointLightsGND      *res.GND
 	lightDebugLines     []string

@@ -39,21 +39,25 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 		Unbaked:   enhanced && lighting.Unbaked(),
 	}
 	now := time.Now()
+	lampFactor := float32(1)
 	if enhanced {
 		sun.LightmapGlow = lightmapGlow()
-		if sun.LightmapGlow > 0 {
-			sun.GlowMap = m.spriteGlowMap(gnd, rsw)
-		}
 		day := sceneLightingFromRSW(rsw)
 		indoor := !starlightOutdoor(day)
-		sky := EnhancedSky(rsw, m.skyPhase(rsw, now, indoor), m.StarlightNight)
+		phase := m.skyPhase(rsw, now, indoor)
+		sky := EnhancedSky(rsw, phase, m.StarlightNight)
 		sun = applySky(sun, sky)
+		lampFactor = modelLampNightFactor(rsw, phase, indoor)
+		if sun.LightmapGlow > 0 {
+			sun.GlowMap = m.spriteGlowMap(gnd, rsw, lampFactor)
+		}
 	}
 	intensity := float32(pointLightIntensity) * mapLampScale(rsw, m.lampNightMix(rsw, now))
 	if enhanced && sun.Starlight {
 		intensity *= starlightLampBoost
 	}
-	raw := withIntensity(m.mapPointLights(gnd, rsw), intensity)
+	rswLights, modelLamps := m.mapPointLightSets(gnd, rsw)
+	raw := assembleFrameLights(rswLights, modelLamps, intensity, lampFactor)
 	var viewProj [16]float32
 	for i, value := range projection.ViewProjection {
 		viewProj[i] = float32(value)
@@ -87,13 +91,14 @@ func (m *System) LastLightStats() LightStats {
 // Colors are the file's 0-1 floats; ranges use the position scale.
 func (m *System) mapPointLights(gnd *res.GND, rsw *res.RSW) []render.PointLight {
 	if rsw == nil || gnd == nil {
-		m.pointLights, m.pointLightsRSW, m.pointLightsGND = nil, nil, nil
+		m.pointLights, m.pointLightRSWCount, m.pointLightsRSW, m.pointLightsGND = nil, 0, nil, nil
 		return nil
 	}
 	if m.pointLightsRSW == rsw && m.pointLightsGND == gnd {
 		return m.pointLights
 	}
 	lights := rswMapPointLights(gnd, rsw)
+	m.pointLightRSWCount = len(lights)
 	lights = append(lights, modelLampLights(gnd, rsw, lights)...)
 	m.pointLights, m.pointLightsRSW, m.pointLightsGND = lights, rsw, gnd
 	return lights
