@@ -220,3 +220,45 @@ func rgbaPix(img image.Image) []byte {
 	}
 	return out.Pix
 }
+
+func TestBustPortraitRealDataUpscaleChangesTheImage(t *testing.T) {
+	manager := testutil.RealDataManager(t)
+	character := session.Character{Job: 0, Hair: 1, HeadPal: 1, HeadTop: bustViewHat, HeadMid: bustViewSunglasses, HeadLow: bustViewFlower}
+	plain := CharacterBustPortraitScaled(manager, character, 1, false, 72, false)
+	up := CharacterBustPortraitScaled(manager, character, 1, false, 72, true)
+	if plain == nil || up == nil {
+		t.Fatal("expected both busts")
+	}
+	if plain.Bounds() != up.Bounds() {
+		t.Fatalf("bounds plain=%v up=%v", plain.Bounds(), up.Bounds())
+	}
+	if bytes.Equal(rgbaPix(plain), rgbaPix(up)) {
+		t.Fatal("xBR upscaling did not change the paperdoll bust")
+	}
+}
+
+func TestWriteBustPortraitUpscaleShots(t *testing.T) {
+	dir := os.Getenv("GORO_SHOT_DIR")
+	if dir == "" {
+		t.Skip("set GORO_SHOT_DIR to write HP paperdoll upscale shots")
+	}
+	manager := testutil.RealDataManager(t)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plain := session.Character{Job: 0, Hair: 1, HeadPal: 1}
+	geared := session.Character{Job: 0, Hair: 1, HeadPal: 1, HeadTop: bustViewHat, HeadMid: bustViewSunglasses, HeadLow: bustViewFlower}
+	writeScaledBustShot(t, manager, filepath.Join(dir, "no-headgear-upscale-off.png"), plain, false)
+	writeScaledBustShot(t, manager, filepath.Join(dir, "no-headgear-upscale-on.png"), plain, true)
+	writeScaledBustShot(t, manager, filepath.Join(dir, "top-mid-low-upscale-off.png"), geared, false)
+	writeScaledBustShot(t, manager, filepath.Join(dir, "top-mid-low-upscale-on.png"), geared, true)
+}
+
+func writeScaledBustShot(t *testing.T, manager *res.Manager, path string, character session.Character, upscale bool) {
+	t.Helper()
+	img := CharacterBustPortraitScaled(manager, character, 1, false, 256, upscale)
+	if img == nil || !imageHasOpaque(img) {
+		t.Fatalf("bust shot upscale=%t top=%d mid=%d low=%d is empty", upscale, character.HeadTop, character.HeadMid, character.HeadLow)
+	}
+	writePNG(t, path, img)
+}

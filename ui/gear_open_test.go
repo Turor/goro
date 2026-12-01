@@ -89,5 +89,33 @@ type countingPreview struct {
 
 func (c *countingPreview) EquipmentPreviewImage(Context, int, int) image.Image {
 	c.calls++
-	return nil
+	return image.NewRGBA(image.Rect(0, 0, 8, 8))
+}
+
+func TestGearPreviewReloadsWhenUpscalingToggles(t *testing.T) {
+	window := &EquipmentWindow{}
+	assets := &countingPreview{}
+	itemInfo := &ItemWindows{}
+	cart := &CartWindow{}
+	ctx := Context{Session: &session.Session{}, ScreenW: 1280, ScreenH: 720}
+	window.Toggle(ctx)
+	window.Update(ctx, itemInfo, cart, assets)
+	window.Update(ctx, itemInfo, cart, assets)
+	if assets.calls != 1 {
+		t.Fatalf("initial load calls = %d, want 1", assets.calls)
+	}
+	window.Update(ctx, itemInfo, cart, assets)
+	if assets.calls != 1 {
+		t.Fatalf("unchanged upscaling reloaded the preview (%d calls)", assets.calls)
+	}
+	ctx.Config.Render.TextureUpscaling = true
+	window.Update(ctx, itemInfo, cart, assets)
+	if assets.calls != 2 {
+		t.Fatalf("upscaling toggle calls = %d, want 2", assets.calls)
+	}
+	ctx.Config.Render.TextureUpscaling = false
+	window.Update(ctx, itemInfo, cart, assets)
+	if assets.calls != 3 {
+		t.Fatalf("upscaling off calls = %d, want 3", assets.calls)
+	}
 }

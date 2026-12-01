@@ -20,20 +20,21 @@ import (
 
 type EquipmentWindow struct {
 	Window
-	snapshot      string
-	itemInfo      *ItemWindows
-	cart          *CartWindow
-	hasCart       bool
-	hasPeco       bool
-	preview       image.Image
-	deferPreview  bool
-	tooltip       tooltipState
-	statTab       int
-	leftTab       int
-	lastClickItem uint16
-	lastClickAt   time.Time
-	icons         map[equipmentItemIconKey]image.Image
-	iconMiss      map[equipmentItemIconKey]struct{}
+	snapshot       string
+	itemInfo       *ItemWindows
+	cart           *CartWindow
+	hasCart        bool
+	hasPeco        bool
+	preview        image.Image
+	previewUpscale bool
+	deferPreview   bool
+	tooltip        tooltipState
+	statTab        int
+	leftTab        int
+	lastClickItem  uint16
+	lastClickAt    time.Time
+	icons          map[equipmentItemIconKey]image.Image
+	iconMiss       map[equipmentItemIconKey]struct{}
 }
 
 type equipmentItemIconKey struct {
@@ -104,7 +105,8 @@ func (w *EquipmentWindow) Update(ctx Context, itemInfo *ItemWindows, cart *CartW
 		return false
 	}
 	snapshot := gearSnapshot(ctx.Session)
-	needsPreview := w.preview == nil && assets != nil && !w.deferPreview
+	upscale := settingsTextureUpscaling(ctx)
+	needsPreview := assets != nil && !w.deferPreview && (w.preview == nil || upscale != w.previewUpscale)
 	w.deferPreview = false
 	hasCart := inventoryBagHasCart(ctx)
 	hasPeco := equipmentHasPeco(ctx)
@@ -120,6 +122,7 @@ func (w *EquipmentWindow) Update(ctx Context, itemInfo *ItemWindows, cart *CartW
 		// the sprite there is the open hitch.
 		if needsPreview {
 			w.preview = assets.EquipmentPreviewImage(ctx, equipmentCenterColW, equipmentPreviewImageH)
+			w.previewUpscale = upscale
 		}
 		w.SetContent(w.widgetTree(ctx, itemInfo, cart))
 	}
@@ -145,6 +148,7 @@ func (w *EquipmentWindow) Rebind(ctx Context, itemInfo *ItemWindows, cart *CartW
 	w.hasPeco = equipmentHasPeco(ctx)
 	if assets != nil && !w.deferPreview {
 		w.preview = assets.EquipmentPreviewImage(ctx, equipmentCenterColW, equipmentPreviewImageH)
+		w.previewUpscale = settingsTextureUpscaling(ctx)
 	}
 	w.SetSize(gearWindowSize())
 	w.SetContent(w.widgetTree(ctx, itemInfo, cart))

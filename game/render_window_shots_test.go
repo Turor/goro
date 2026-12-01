@@ -135,7 +135,13 @@ func (shotAssets) CharacterPortraitImage(ctx client.Context, width, height int) 
 		size = height
 	}
 	character := actors.LocalPlayerVisualCharacter(ctx)
-	return sprites.CharacterBustPortrait(ctx.Resources, character, ctx.Session.Sex, actors.LocalPlayerIsAdmin(ctx), size)
+	upscale := false
+	if ctx.Runtime != nil {
+		upscale = ctx.Runtime.TextureUpscaling()
+	} else {
+		upscale = ctx.Config.Render.TextureUpscaling
+	}
+	return sprites.CharacterBustPortraitScaled(ctx.Resources, character, ctx.Session.Sex, actors.LocalPlayerIsAdmin(ctx), size, upscale)
 }
 
 func shotPlayerPreview(ctx client.Context, width, height int) image.Image {
@@ -156,6 +162,13 @@ func shotCharacterPreview(ctx client.Context, character session.Character, sex b
 	billboard, ok := sprites.HumanoidBillboard(view, sprites.State{ActionFamily: scene.SpriteActionIdle, Direction: 4}, time.Now())
 	if !ok || billboard == nil || billboard.Image == nil {
 		return nil
+	}
+	upscale := ctx.Config.Render.TextureUpscaling
+	if ctx.Runtime != nil {
+		upscale = ctx.Runtime.TextureUpscaling()
+	}
+	if upscale {
+		billboard = sprites.UpscaleBillboardStill(billboard)
 	}
 	img := render.NewImage(width, height)
 	drawShotBillboard(img, billboard, width, height)
