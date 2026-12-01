@@ -23,16 +23,21 @@ match_cliffs: true
 # t448u: every crossing at least max(6, min floor gap) wide (city side never edited)
 widen_crossings: true
 seam_cut: true
+# t465u: whole-map height offsets so maps sharing water meet at one level
+water_align: true
 # per-seam fallback (t450u): seams whose cut measured worse than the
 # straight line (cliff pairs, residual step, slope, kink, cells, corridor);
 # water counts first (t453u): a cut with fewer level-mismatch and shore
 # columns is kept unless it breaks a cliff pair or a corridor
 seam_cut_skip:
   - gef_fild05/gef_fild04
+  - gef_fild06/gef_fild05
   - moc_fild01/pay_fild04
-  - moc_fild02/moc_fild01
+  - pay_fild02/pay_fild01
   - pay_fild06/pay_fild03
   - pay_fild07/pay_fild10
+  - pay_fild13/pay_fild08
+  - pay_fild15/pay_fild02
 # t447u: Britoniah comes back as shipped (terrain, models, castle portals); only its seam strip changes
 vanilla: [gef_fild13]
 entries:

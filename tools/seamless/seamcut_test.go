@@ -80,3 +80,35 @@ func TestBlendSeamL(t *testing.T) {
 		t.Fatalf("range %d %d", lo, hi)
 	}
 }
+
+// two fields sharing a lake meet at one level; a city next to them stays put
+func TestAlignWaterSolve(t *testing.T) {
+	lv := func(v float64) *float64 { return &v }
+	mk := func(n, class string, level float64) *MapInfo {
+		m := &MapInfo{Name: n, Class: class, W: 20, H: 20, WaterLevel: lv(level)}
+		m.Height = make([]float32, 400)
+		m.Walk = make([]byte, 400)
+		m.Water = make([]byte, 400)
+		for i := range m.Water {
+			m.Water[i] = 1
+		}
+		return m
+	}
+	w := &World{Maps: map[string]*MapInfo{"a": mk("a", "field", -2), "b": mk("b", "field", -5), "c": mk("c", "town", -1)},
+		Pos: map[string]Pt{"a": {0, 0}, "b": {10, 0}, "c": {20, 0}}}
+	z := map[string]float64{"a": 0, "b": 0, "c": 0}
+	pairs := map[[2]string]bool{pairKey("a", "b"): true, pairKey("b", "c"): true}
+	r := alignWater(w, z, pairs, nil)
+	if z["c"] != 0 {
+		t.Fatalf("city moved: %v", z)
+	}
+	if d := math.Abs((z["a"] - 2) - (z["b"] - 5)); d > 0.01 {
+		t.Fatalf("a/b levels differ by %.3f: %v", d, z)
+	}
+	if d := math.Abs((z["b"] - 5) - (z["c"] - 1)); d > 0.01 {
+		t.Fatalf("b/c levels differ by %.3f: %v", d, z)
+	}
+	if r.MaxLeft > 0.01 || len(r.Offsets) != 2 {
+		t.Fatalf("report %+v", r)
+	}
+}
