@@ -118,6 +118,23 @@ func (f *Frame) EnhancedLighting() bool {
 	return f != nil && f.enhancedLight
 }
 
+// SetEnhancedLighting records the lighting model for this frame even when the
+// map is still loading and no sun has been published yet. BeginFrame clears it.
+func (f *Frame) SetEnhancedLighting(enabled bool) {
+	if f == nil {
+		return
+	}
+	f.enhancedLight = enabled
+}
+
+// MapSunLight is the sun published by SetMapLighting for this frame.
+func (f *Frame) MapSunLight() SunLight {
+	if f == nil {
+		return SunLight{}
+	}
+	return f.sunLight
+}
+
 // SetShadowQuality records the Enhanced shadow quality for this frame
 // (off, low, or high). Lamp shadow cards use it to decide how many
 // nearby lights cast a character card.

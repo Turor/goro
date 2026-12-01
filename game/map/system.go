@@ -73,6 +73,10 @@ func (m *System) SetUnbakedLighting(enabled bool) {
 	m.InvalidateLighting()
 }
 
+func (m *System) UnbakedLighting() bool {
+	return m != nil && m.unbakedLighting
+}
+
 func (m *System) InvalidateLighting() {
 	m.gndMeshCache = nil
 	m.rsmMeshCache = make(map[int][]retainedWorldMesh)
