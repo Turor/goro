@@ -172,3 +172,11 @@ crossing has issues) and the focus groups from `plan.yaml`.
 `godot --path viewer -- --shots <dir>` renders one PNG per group (needs a
 display; `xvfb-run` works), plus every height preset for groups whose name
 ends in `-height`.
+
+## Hand sculpting in Blender (`blender/`)
+
+`plan -sculpt-dump <file.npz>` writes the finished world for
+`blender/export_blend.py` (one .blend, one vertex per cell sample);
+`blender/import_blend.py` turns a sculpted .blend into
+`overrides/sculpt-*.npz`, which `plan.yaml` `sculpt:` applies (`sculpt.go`,
+report in `<out>/sculpt-report.md`). See `blender/README.md`.

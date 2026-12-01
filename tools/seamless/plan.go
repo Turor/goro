@@ -41,7 +41,10 @@ type PlanFile struct {
 	// Tiling is "portal" (default) or "drawn_edge" (t473u).
 	Tiling string `yaml:"tiling,omitempty"`
 	// Vanilla lists maps kept as shipped outside their seam strips (t447u).
-	Vanilla []string    `yaml:"vanilla"`
+	Vanilla []string `yaml:"vanilla"`
+	// Sculpt lists hand-sculpt overrides (sculpt.go, relative to this
+	// file), applied in order after the seam sync (t471u).
+	Sculpt  []string    `yaml:"sculpt"`
 	Entries []PlanEntry `yaml:"entries"`
 	Focus   []PlanFocus `yaml:"focus"`
 }
