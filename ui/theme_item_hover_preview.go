@@ -23,27 +23,13 @@ func init() {
 	s.Int("gap", &itemHoverPreviewGap, 0, 64, "gap between the description and the window; 0 is flush")
 }
 
-// itemHoverPreviewRect docks the description flush against the owner
-// window: immediately to the right if it fits, otherwise to the left.
-// Vertically it lines up with the owner's top and is clamped on screen.
-func itemHoverPreviewRect(screenW, screenH, w, h int, owner image.Rectangle) image.Rectangle {
-	margin := windowScreenMargin
+// itemHoverPreviewRect anchors the pane's top-left corner to the owner
+// window's top-right corner, plus the configured gap. It is not flipped
+// to the left and is not clamped to the screen, so it may sit partly
+// off-screen when the owner is at the right or bottom edge.
+func itemHoverPreviewRect(w, h int, owner image.Rectangle) image.Rectangle {
 	gap := itemHoverPreviewGap
-	y := clampWindowInt(owner.Min.Y, margin, maxInt(margin, screenH-h-margin))
-	right := image.Rect(owner.Max.X+gap, y, owner.Max.X+gap+w, y+h)
-	left := image.Rect(owner.Min.X-gap-w, y, owner.Min.X-gap, y+h)
-	if right.Min.X >= margin && right.Max.X <= screenW-margin {
-		return right
-	}
-	if left.Min.X >= margin && left.Max.X <= screenW-margin {
-		return left
-	}
-	spaceRight := (screenW - margin) - (owner.Max.X + gap)
-	spaceLeft := (owner.Min.X - gap) - margin
 	x := owner.Max.X + gap
-	if spaceLeft > spaceRight {
-		x = owner.Min.X - gap - w
-	}
-	x = clampWindowInt(x, margin, maxInt(margin, screenW-w-margin))
+	y := owner.Min.Y
 	return image.Rect(x, y, x+w, y+h)
 }

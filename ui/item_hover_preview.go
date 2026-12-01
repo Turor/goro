@@ -9,7 +9,7 @@ import (
 
 // ItemHoverRequest is what a window with an item grid reports every update:
 // the item under the pointer (zero when none) and the window's own rectangle,
-// which the docked description pane sits flush against. Cancel closes an
+// which the docked description pane is anchored to. Cancel closes an
 // unpinned pane at once, e.g. on a drag. Unpin also releases a right-click
 // pin, used when the inventory closes or its tab or search changes.
 type ItemHoverRequest struct {
@@ -26,8 +26,9 @@ type ItemHoverRequest struct {
 // itemHoverPreview is the item description pane docked to the inventory
 // (or cart). It is absent when nothing is hovered and nothing is pinned:
 // not drawn, no empty frame, and it takes no input. Hovering an item
-// shows it after a short rest; it follows the owner window as that window
-// moves or is resized, and it is rebuilt only when the shown item changes.
+// shows it after a short rest; its top-left stays on the owner window's
+// top-right as that window moves or is resized, and it is rebuilt only
+// when the shown item changes.
 // Leaving the item hides the pane unless it was pinned with a right-click.
 // While pinned, hovering other items does not replace the description;
 // right-clicking another item pins that one instead. Right-clicking the
@@ -220,8 +221,7 @@ func (p *itemHoverPreview) follow(ctx Context, r ItemHoverRequest) {
 }
 
 func (p *itemHoverPreview) position(ctx Context, width, height int) image.Rectangle {
-	screenW, screenH := ctx.ScreenSize()
-	return itemHoverPreviewRect(screenW, screenH, width, height, p.window)
+	return itemHoverPreviewRect(width, height, p.window)
 }
 
 func (w *ItemWindows) pinned(item session.InventoryItem) bool {

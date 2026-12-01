@@ -36,11 +36,9 @@ func assertHoverPaneDocked(t *testing.T, pane, owner image.Rectangle) {
 	if pane.Overlaps(owner) {
 		t.Fatalf("pane %v covers the window %v", pane, owner)
 	}
-	gap := itemHoverPreviewGap
-	flushRight := pane.Min.X == owner.Max.X+gap
-	flushLeft := pane.Max.X == owner.Min.X-gap
-	if !flushRight && !flushLeft {
-		t.Fatalf("pane %v is not flush to the window %v", pane, owner)
+	want := itemHoverPreviewRect(pane.Dx(), pane.Dy(), owner)
+	if pane.Min != want.Min {
+		t.Fatalf("pane top-left %v, want owner top-right %v (pane=%v owner=%v)", pane.Min, want.Min, pane, owner)
 	}
 }
 
@@ -197,7 +195,7 @@ func TestItemHoverPaneFollowsMovedWindow(t *testing.T) {
 	}
 }
 
-func TestItemHoverPaneFlipsWhenTheRightSideIsBlocked(t *testing.T) {
+func TestItemHoverPaneStaysAnchoredWhenOffScreen(t *testing.T) {
 	fx := newInventoryHoverPreviewFixture(t)
 	width, height := fx.window.currentSize(inventoryBagWidth, inventoryBagHeight)
 	fx.window.SetSize(width, height)
@@ -208,8 +206,8 @@ func TestItemHoverPaneFlipsWhenTheRightSideIsBlocked(t *testing.T) {
 	pane := fx.items.HoverRect()
 	owner := fx.bagRect()
 	assertHoverPaneDocked(t, pane, owner)
-	if pane.Max.X != owner.Min.X-itemHoverPreviewGap {
-		t.Fatalf("pane %v was not flipped to the left of %v", pane, owner)
+	if pane.Max.X <= inventoryBenchW {
+		t.Fatalf("pane %v should extend past the right edge of the %d-wide screen", pane, inventoryBenchW)
 	}
 }
 

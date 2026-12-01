@@ -242,42 +242,40 @@ func TestItemHoverOwnersDoNotCloseEachOther(t *testing.T) {
 	}
 }
 
-func TestItemHoverPreviewRectStaysClearAndOnScreen(t *testing.T) {
-	const sw, sh, w, h = 1920, 1080, 340, 260
-	screen := image.Rect(0, 0, sw, sh)
+func TestItemHoverPreviewRectAnchorsTopLeftToOwnerTopRight(t *testing.T) {
+	const w, h = 340, 260
 	for _, tc := range []struct {
 		name  string
 		owner image.Rectangle
-		left  bool
 	}{
-		{"bag left", image.Rect(20, 300, 300, 560), false},
-		{"bag middle", image.Rect(800, 300, 1080, 560), false},
-		{"bag right edge", image.Rect(1620, 300, 1900, 560), true},
-		{"bag top", image.Rect(20, 0, 300, 260), false},
-		{"bag bottom", image.Rect(20, 820, 300, 1080), false},
-		{"cart right", image.Rect(1640, 118, 1916, 300), true},
+		{"bag left", image.Rect(20, 300, 300, 560)},
+		{"bag middle", image.Rect(800, 300, 1080, 560)},
+		{"bag right edge", image.Rect(1620, 300, 1900, 560)},
+		{"bag top", image.Rect(20, 0, 300, 260)},
+		{"bag bottom", image.Rect(20, 820, 300, 1080)},
+		{"cart right", image.Rect(1640, 118, 1916, 300)},
 	} {
-		r := itemHoverPreviewRect(sw, sh, w, h, tc.owner)
-		if !r.In(screen) {
-			t.Errorf("%s: %v off screen", tc.name, r)
+		r := itemHoverPreviewRect(w, h, tc.owner)
+		wantX := tc.owner.Max.X + itemHoverPreviewGap
+		wantY := tc.owner.Min.Y
+		if r.Min.X != wantX || r.Min.Y != wantY {
+			t.Errorf("%s: top-left %v, want (%d,%d)", tc.name, r.Min, wantX, wantY)
+		}
+		if r.Dx() != w || r.Dy() != h {
+			t.Errorf("%s: size %d,%d, want %d,%d", tc.name, r.Dx(), r.Dy(), w, h)
 		}
 		if r.Overlaps(tc.owner) {
 			t.Errorf("%s: %v covers the window %v", tc.name, r, tc.owner)
 		}
-		gap := itemHoverPreviewGap
-		if tc.left {
-			if r.Max.X != tc.owner.Min.X-gap {
-				t.Errorf("%s: want flush left, pane=%v owner=%v", tc.name, r, tc.owner)
-			}
-		} else if r.Min.X != tc.owner.Max.X+gap {
-			t.Errorf("%s: want flush right, pane=%v owner=%v", tc.name, r, tc.owner)
-		}
 	}
-	// A window as wide as the screen leaves no side free: the description
-	// still stays on screen.
-	r := itemHoverPreviewRect(800, 600, w, h, image.Rect(0, 100, 800, 300))
-	if !r.In(image.Rect(0, 0, 800, 600)) {
-		t.Fatalf("narrow screen: %v off screen", r)
+	// A window at the right edge still anchors to its top-right, even
+	// when that places the pane off-screen.
+	r := itemHoverPreviewRect(w, h, image.Rect(0, 100, 800, 300))
+	if r.Min != image.Pt(800+itemHoverPreviewGap, 100) {
+		t.Fatalf("wide owner: top-left %v, want (800,100)", r.Min)
+	}
+	if r.In(image.Rect(0, 0, 800, 600)) {
+		t.Fatalf("wide owner: expected the pane to extend off-screen, got %v", r)
 	}
 }
 
