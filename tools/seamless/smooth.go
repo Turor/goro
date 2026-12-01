@@ -48,9 +48,10 @@ type SeamProfile struct {
 type blendSeam struct {
 	a, b   string
 	crossX bool
-	line   int // A owns s <= line
-	s0, s1 int // overlap band on the cross axis
-	t0, t1 int // overlap span along the line
+	line   int         // A owns s <= line (the straight cut)
+	cut    map[int]int // per-column cut (t -> line) of a correspondence-driven seam cut, nil: straight
+	s0, s1 int         // overlap band on the cross axis
+	t0, t1 int         // overlap span along the line
 }
 
 func rectOf(w *World, n string) Rect {
@@ -89,7 +90,30 @@ func pairSeam(w *World, a, b string) (blendSeam, bool) {
 	case fb && !fa:
 		g.line = min(g.s1, g.s0-1+cityEdge)
 	}
+	if w.Cuts != nil {
+		g.cut = w.Cuts[pairKey(g.a, g.b)]
+	}
 	return g, true
+}
+
+// L is the cut at column t: A owns s <= L(t).
+func (g blendSeam) L(t int) int {
+	if g.cut != nil {
+		t = max(g.t0, min(g.t1, t))
+		if v, ok := g.cut[t]; ok {
+			return v
+		}
+	}
+	return g.line
+}
+
+// lineRange is the lowest and highest cut row.
+func (g blendSeam) lineRange() (int, int) {
+	lo, hi := g.line, g.line
+	for _, v := range g.cut {
+		lo, hi = min(lo, v), max(hi, v)
+	}
+	return lo, hi
 }
 
 // cellAt returns map n's local index of world (s, t) in frame g.
@@ -129,7 +153,7 @@ func (g blendSeam) walk(w *World, n string, s, t int) bool {
 
 // owner is the height of the one surface at (s, t): A up to the line, B past it.
 func (g blendSeam) owner(w *World, z map[string]float64, s, t int) (float64, bool) {
-	if s <= g.line {
+	if s <= g.L(t) {
 		if v, ok := g.h(w, z, g.a, s, t); ok {
 			return v, true
 		}
@@ -182,8 +206,9 @@ func (g blendSeam) profile(w *World, z map[string]float64) SeamProfile {
 	var p SeamProfile
 	var sum float64
 	for t := g.t0; t <= g.t1; t++ {
-		ha, okA := g.h(w, z, g.a, g.line, t)
-		hb, okB := g.h(w, z, g.b, g.line+1, t)
+		line := g.L(t)
+		ha, okA := g.h(w, z, g.a, line, t)
+		hb, okB := g.h(w, z, g.b, line+1, t)
 		if !okA || !okB {
 			continue
 		}
@@ -193,16 +218,16 @@ func (g blendSeam) profile(w *World, z map[string]float64) SeamProfile {
 		if j > p.MaxStep {
 			p.MaxStep, p.StepAt = j, t
 		}
-		if g.walk(w, g.a, g.line, t) && g.walk(w, g.b, g.line+1, t) {
+		if g.walk(w, g.a, line, t) && g.walk(w, g.b, line+1, t) {
 			p.WalkStep = math.Max(p.WalkStep, j)
 		}
-		ha2, ok2 := g.h(w, z, g.a, g.line-2, t)
-		hb2, ok3 := g.h(w, z, g.b, g.line+3, t)
+		ha2, ok2 := g.h(w, z, g.a, line-2, t)
+		hb2, ok3 := g.h(w, z, g.b, line+3, t)
 		if ok2 && ok3 {
 			p.MaxKink = math.Max(p.MaxKink, math.Abs((ha-ha2)/2-(hb2-hb)/2))
 		}
-		prev, okp := g.owner(w, z, g.line-3, t)
-		for s := g.line - 2; s <= g.line+4; s++ {
+		prev, okp := g.owner(w, z, line-3, t)
+		for s := line - 2; s <= line+4; s++ {
 			v, ok := g.owner(w, z, s, t)
 			if ok && okp && math.Abs(v-prev) > p.MaxSlope {
 				p.MaxSlope, p.SlopeAt = math.Abs(v-prev), [2]int{s, t}
@@ -225,16 +250,17 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 	have := make([]bool, n)
 	for k := 0; k < n; k++ {
 		t := g.t0 + k
-		ha, okA := g.h(w, z, g.a, g.line, t)
-		hb, okB := g.h(w, z, g.b, g.line+1, t)
+		line := g.L(t)
+		ha, okA := g.h(w, z, g.a, line, t)
+		hb, okB := g.h(w, z, g.b, line+1, t)
 		if !okA || !okB {
 			continue
 		}
 		var e float64 // slope the ground already has across the line
-		if ha2, ok := g.h(w, z, g.a, g.line-2, t); ok {
+		if ha2, ok := g.h(w, z, g.a, line-2, t); ok {
 			e += (ha - ha2) / 2
 		}
-		if hb2, ok := g.h(w, z, g.b, g.line+3, t); ok {
+		if hb2, ok := g.h(w, z, g.b, line+3, t); ok {
 			e += (hb2 - hb) / 2
 		}
 		e = math.Max(-1, math.Min(1, e/2))
@@ -316,18 +342,19 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 		m.Height[i] += float32(v)
 	}
 	for t := g.t0 - F; t <= g.t1+F; t++ {
-		for s := g.line - F; s <= g.line; s++ {
-			move(g.a, s, t, g.line-s, 1)
+		line := g.L(t)
+		for s := line - F; s <= line; s++ {
+			move(g.a, s, t, line-s, 1)
 		}
-		for s := g.line + 1; s <= g.line+1+F; s++ {
-			move(g.b, s, t, s-g.line-1, -1)
+		for s := line + 1; s <= line+1+F; s++ {
+			move(g.b, s, t, s-line-1, -1)
 		}
 	}
 	// one surface inside the overlap: each map carries the owner's heights
 	for t := g.t0; t <= g.t1; t++ {
 		for s := g.s0; s <= g.s1; s++ {
 			hidden, owner := g.a, g.b
-			if s <= g.line {
+			if s <= g.L(t) {
 				hidden, owner = g.b, g.a
 			}
 			i, ok := g.cellAt(w, hidden, s, t)
@@ -388,7 +415,8 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 // other map too. This removes the kink and short cliffs right at the seam
 // that the low-frequency correction keeps.
 func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
-	sLo, sHi := g.line-r, g.line+1+r
+	lmin, lmax := g.lineRange()
+	sLo, sHi := lmin-r, lmax+1+r
 	tLo, tHi := g.t0-r, g.t1+r // past the ends, on whichever map continues
 	ns, nt := sHi-sLo+1, tHi-tLo+1
 	c := make([]float64, ns*nt)
@@ -399,8 +427,8 @@ func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
 			c[k], ok[k] = g.owner(w, z, s, t)
 		}
 	}
-	wgt := func(s int) float64 {
-		d := math.Abs(float64(s) - (float64(g.line) + 0.5))
+	wgt := func(s, t int) float64 {
+		d := math.Abs(float64(s) - (float64(g.L(t)) + 0.5))
 		return 0.85 * (1 - smoothstep((d-0.5)/float64(r)))
 	}
 	nx := make([]float64, len(c))
@@ -427,7 +455,7 @@ func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
 						}
 					}
 				}
-				a := wgt(s)
+				a := wgt(s, t)
 				if out := max(g.t0-t, t-g.t1); out > 0 { // fade out past the ends of the line
 					a *= 1 - smoothstep(float64(out)/float64(r))
 				}
@@ -458,10 +486,10 @@ func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
 			ia, inA := g.cellAt(w, g.a, s, t)
 			ib, inB := g.cellAt(w, g.b, s, t)
 			both := inA && inB
-			if inA && (!both || s <= g.line || s <= g.s1) {
+			if inA && (!both || s <= g.L(t) || s <= g.s1) {
 				set(g.a, ia, c[k])
 			}
-			if inB && (!both || s > g.line || s >= g.s0) {
+			if inB && (!both || s > g.L(t) || s >= g.s0) {
 				set(g.b, ib, c[k])
 			}
 		}
@@ -491,8 +519,9 @@ func (g blendSeam) seal(w *World, z map[string]float64, r int) {
 		m.Height[i] += float32(dv)
 	}
 	for t := g.t0; t <= g.t1; t++ {
-		ha, okA := g.h(w, z, g.a, g.line, t)
-		hb, okB := g.h(w, z, g.b, g.line+1, t)
+		line := g.L(t)
+		ha, okA := g.h(w, z, g.a, line, t)
+		hb, okB := g.h(w, z, g.b, line+1, t)
 		if !okA || !okB || math.Abs(hb-ha) < 0.3 {
 			continue
 		}
@@ -500,8 +529,8 @@ func (g blendSeam) seal(w *World, z map[string]float64, r int) {
 		for d := 0; d < r; d++ {
 			f := 1 - smoothstep(float64(d)/float64(r))
 			for _, n := range []string{g.a, g.b} { // the owner's cell and the hidden copy under it
-				set(n, g.line-d, t, share[g.a]*step*f)
-				set(n, g.line+1+d, t, -share[g.b]*step*f)
+				set(n, line-d, t, share[g.a]*step*f)
+				set(n, line+1+d, t, -share[g.b]*step*f)
 			}
 		}
 	}
@@ -586,8 +615,9 @@ func smoothJoins(w *World, z map[string]float64, joins []valleyJoin, feather, ma
 		for _, n := range []string{g.a, g.b} {
 			m := w.Maps[n]
 			cnt, mx := 0, 0.0
-			lo := min(g.line-out[i].Feather, g.s0)
-			hi := max(g.line+1+out[i].Feather, g.s1)
+			lmin, lmax := g.lineRange()
+			lo := min(lmin-out[i].Feather, g.s0)
+			hi := max(lmax+1+out[i].Feather, g.s1)
 			for t := g.t0 - out[i].Feather; t <= g.t1+out[i].Feather; t++ {
 				for s := lo; s <= hi; s++ {
 					k, ok := g.cellAt(w, n, s, t)
@@ -630,6 +660,26 @@ func smoothRegions(p *PlanFile, res []PlanResult, before, w *World, z map[string
 		changed = changed || len(reg.Smooth) > 0
 	}
 	return changed
+}
+
+// smoothPairs is every pair smoothRegions blends.
+func smoothPairs(p *PlanFile, res []PlanResult, before, w *World, sides map[string]connSide) map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for i, e := range p.Entries {
+		if e.Type != "carve_region" || e.Smooth <= 0 || e.CheckOnly {
+			continue
+		}
+		ms := expandMaps(w, e.Maps)
+		if reg := res[i].Region; reg != nil {
+			ms = reg.Maps
+		}
+		for _, j := range regionJoins(e, ms, w, before, sides) {
+			for k := 0; k+1 < len(j.maps); k++ {
+				out[pairKey(j.maps[k], j.maps[k+1])] = true
+			}
+		}
+	}
+	return out
 }
 
 func isWater(m *MapInfo, i int) bool { return m.Water != nil && m.Water[i] != 0 }

@@ -27,6 +27,11 @@ type PlanFile struct {
 	MatchCliffs bool `yaml:"match_cliffs"`
 	// WidenCrossings opens every crossing to max(6, min floor gap) (t448u).
 	WidenCrossings bool `yaml:"widen_crossings"`
+	// SeamCut cuts every seam along the rows where the two maps' water,
+	// cliffs and heights correspond instead of the straight line (t450u);
+	// SeamCutSkip lists "a/b" pairs kept straight (per-seam fallback).
+	SeamCut     bool     `yaml:"seam_cut"`
+	SeamCutSkip []string `yaml:"seam_cut_skip"`
 	// Vanilla lists maps kept as shipped outside their seam strips (t447u).
 	Vanilla []string    `yaml:"vanilla"`
 	Entries []PlanEntry `yaml:"entries"`

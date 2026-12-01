@@ -133,6 +133,9 @@ type World struct {
 	Scores     []MapScore
 	Thresh     int
 	Edges      *EdgeFlatten // border walls flattened at load (report only)
+	// Cuts are the correspondence-driven seam cuts (t450u): per pair, the
+	// cut row of each column along the seam (A owns s <= cut)
+	Cuts map[[2]string]map[int]int
 }
 
 // Overlap is walkable space claimed by two maps once placed.
