@@ -90,10 +90,12 @@ type DrawnConflict struct {
 
 // DrawnMap is one map's detected authored rectangle.
 type DrawnMap struct {
-	Name           string   `json:"name"`
-	W, H           int      `json:"w"`
-	Drawn          DrawnBox `json:"drawn"`
-	DrawnW, DrawnH int      `json:"drawn_w"`
+	Name   string   `json:"name"`
+	W      int      `json:"w"`
+	H      int      `json:"h"`
+	Drawn  DrawnBox `json:"drawn"`
+	DrawnW int      `json:"drawn_w"`
+	DrawnH int      `json:"drawn_h"`
 }
 
 // DrawnPair is how one neighbour pair was placed under drawn_edge.
