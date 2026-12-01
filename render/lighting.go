@@ -248,6 +248,43 @@ func pointContribution(light PointLight, worldPos, normal [3]float32) [3]float32
 	return scale3(light.Color, light.Intensity*atten*ndotl)
 }
 
+// SpritePointGain matches SPRITE_POINT_GAIN in the lighting shader: it
+// scales the map-light intensity down so a painted sprite under a lamp is
+// visibly warmer without washing out.
+const SpritePointGain = float32(0.055)
+
+// SpritePointTerm is the Enhanced sprite point-light contribution, matching
+// sprite_point_term in the lighting shader: half-Lambert wrap plus an
+// upward lobe so overhead street lamps still light a horizontal cylinder.
+func SpritePointTerm(light PointLight, worldPos, normal [3]float32) [3]float32 {
+	if light.Range <= 0 || light.Intensity <= 0 {
+		return [3]float32{}
+	}
+	toLight := sub3(light.Position, worldPos)
+	d2 := dot3(toLight, toLight)
+	r2 := light.Range * light.Range
+	if d2 >= r2 || d2 <= 1e-12 {
+		return [3]float32{}
+	}
+	atten := 1 - d2/r2
+	if atten < 0 {
+		atten = 0
+	}
+	dir := normalize3(toLight)
+	unit := normalize3(normal)
+	wrap := float32(0.5) + 0.5*max32(dot3(unit, dir), 0)
+	overhead := max32(dir[1], 0)
+	lobe := wrap + (1-wrap)*overhead*0.7
+	return scale3(light.Color, light.Intensity*atten*atten*lobe*SpritePointGain)
+}
+
+func max32(a, b float32) float32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
 func clamp01(v float32) float32 {
 	if v < 0 || math.IsNaN(float64(v)) {
 		return 0

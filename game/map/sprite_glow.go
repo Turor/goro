@@ -8,26 +8,81 @@ import (
 	"github.com/kivutar/goro/res"
 )
 
-const spriteGlowTextureKey = "\x00goro:sprite-lightmap-glow"
+const (
+	spriteGlowTextureKey = "\x00goro:sprite-lightmap-glow"
+	spriteGlowBaseKey    = "\x00goro:sprite-lightmap-glow-base"
+	spriteGlowMixKey     = "\x00goro:sprite-lightmap-glow-mix"
+)
 
-// spriteGlowMap returns the map's sprite glow texture, built once per map
-// and released with the map's other images. Model lamps that have no nearby
-// RSW light add their colour so actors pick up a pool of light at their
-// feet in towns whose lightmaps never baked those lamps.
-func (m *System) spriteGlowMap(gnd *res.GND, rsw *res.RSW) *render.Image {
+// spriteGlowMap returns the map's sprite glow texture, released with the
+// map's other images. Model lamps that have no nearby RSW light add their
+// colour so actors pick up a pool of light at their feet in towns whose
+// lightmaps never baked those lamps. lampFactor (0 by day, 1 at night,
+// fading through dusk and dawn) scales only that model-lamp contribution;
+// the baked lightmap glow stays.
+func (m *System) spriteGlowMap(gnd *res.GND, rsw *res.RSW, lampFactor float32) *render.Image {
 	if gnd == nil || gnd.Width < 1 || gnd.Height < 1 {
 		return nil
 	}
+	base, lit := m.ensureSpriteGlow(gnd, rsw)
+	if lampFactor <= 0 || base == lit {
+		return base
+	}
+	if lampFactor >= 1 {
+		return lit
+	}
+	return m.blendSpriteGlow(base, lit, lampFactor)
+}
+
+func (m *System) ensureSpriteGlow(gnd *res.GND, rsw *res.RSW) (base, lit *render.Image) {
 	if m.Textures == nil {
 		m.Textures = map[string]*render.Image{}
 	}
-	if img, ok := m.Textures[spriteGlowTextureKey]; ok {
-		return img
+	if base, ok := m.Textures[spriteGlowBaseKey]; ok {
+		return base, m.Textures[spriteGlowTextureKey]
 	}
+	baseImg := buildSpriteGlowImage(gnd, nil)
+	base = m.Images.Own(render.NewImageFromImage(baseImg))
 	existing := rswMapPointLights(gnd, rsw)
-	img := m.Images.Own(render.NewImageFromImage(buildSpriteGlowImage(gnd, modelLampLights(gnd, rsw, existing))))
-	m.Textures[spriteGlowTextureKey] = img
-	return img
+	lamps := modelLampLights(gnd, rsw, existing)
+	if len(lamps) == 0 {
+		m.Textures[spriteGlowBaseKey] = base
+		m.Textures[spriteGlowTextureKey] = base
+		return base, base
+	}
+	lit = m.Images.Own(render.NewImageFromImage(buildSpriteGlowImage(gnd, lamps)))
+	m.Textures[spriteGlowBaseKey] = base
+	m.Textures[spriteGlowTextureKey] = lit
+	return base, lit
+}
+
+func (m *System) blendSpriteGlow(base, lit *render.Image, factor float32) *render.Image {
+	if base == nil {
+		return nil
+	}
+	src := base.RGBA()
+	litPix := lit.RGBA()
+	if src == nil || litPix == nil {
+		return base
+	}
+	mix, ok := m.Textures[spriteGlowMixKey]
+	if !ok || mix == nil || mix.Bounds() != base.Bounds() {
+		mix = m.Images.Own(render.NewImage(base.Bounds().Dx(), base.Bounds().Dy()))
+		m.Textures[spriteGlowMixKey] = mix
+	}
+	dst := mix.RGBA()
+	for i := 0; i < len(src.Pix) && i < len(litPix.Pix) && i < len(dst.Pix); i += 4 {
+		dst.Pix[i+0] = lerpByte(src.Pix[i+0], litPix.Pix[i+0], factor)
+		dst.Pix[i+1] = lerpByte(src.Pix[i+1], litPix.Pix[i+1], factor)
+		dst.Pix[i+2] = lerpByte(src.Pix[i+2], litPix.Pix[i+2], factor)
+		dst.Pix[i+3] = 255
+	}
+	mix.MarkModified()
+	return mix
+}
+
+func lerpByte(a, b uint8, t float32) uint8 {
+	return uint8(float32(a) + (float32(b)-float32(a))*t + 0.5)
 }
 
 // buildSpriteGlowImage holds one texel per GND cell: the mean colour of the
