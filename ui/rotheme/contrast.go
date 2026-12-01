@@ -93,6 +93,34 @@ func DescriptionContrastColor(fg color.RGBA) color.RGBA {
 	return ContrastColor(fg, DescriptionBackground())
 }
 
+// OverlayText is the fill colour for small numeric overlays drawn on icons
+// (hotbar amounts, skill levels, inventory stack counts, cooldown labels).
+// It starts from the theme body text and is shifted, if needed, to meet
+// MinTextContrast against the window body. Light themes therefore get a
+// dark numeral and dark themes get a light one.
+func OverlayText() color.RGBA {
+	c := ContrastColor(DescriptionText(), DescriptionBackground())
+	c.A = 255
+	return c
+}
+
+// OverlayOutline is a 1px stroke behind OverlayText so the numeral stays
+// readable over any icon art. A light fill gets a dark outline; a dark
+// fill gets a light outline. The pair always meets MinTextContrast.
+func OverlayOutline() color.RGBA {
+	fg := OverlayText()
+	if RelLuminance(fg) >= RelLuminance(DescriptionBackground()) {
+		return color.RGBA{A: 255} // theme:ok opaque black outline behind light numerals
+	}
+	return color.RGBA{R: 255, G: 255, B: 255, A: 255} // theme:ok opaque white outline behind dark numerals
+}
+
+// OverlayTextColor is OverlayText as a widget colour.
+func OverlayTextColor() widget.Color { return fromRGBA(OverlayText()) }
+
+// OverlayOutlineColor is OverlayOutline as a widget colour.
+func OverlayOutlineColor() widget.Color { return fromRGBA(OverlayOutline()) }
+
 // BuiltinThemeIDs lists the embedded themes in menu order.
 func BuiltinThemeIDs() []string {
 	out := make([]string, len(builtinThemes))

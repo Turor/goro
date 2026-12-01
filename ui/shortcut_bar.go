@@ -790,8 +790,9 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 		if item.Amount > 1 {
 			inset := bounds.Width() * float32(shortcutAmountInset) / float32(shortcutSlot)
 			bottom := bounds.Height() * float32(shortcutAmountBottom) / float32(shortcutSlot)
-			drawShortcutOutlinedText(canvas, fmt.Sprintf("%d", item.Amount),
-				geometry.NewRect(bounds.Min.X+inset, bounds.Max.Y-bottom, bounds.Width()-inset*2, labelH), widget.TextAlignRight)
+			drawSlotOverlayText(canvas, fmt.Sprintf("%d", item.Amount),
+				geometry.NewRect(bounds.Min.X+inset, bounds.Max.Y-bottom, bounds.Width()-inset*2, labelH),
+				slotOverlayFontFor(bounds.Height()), widget.TextAlignRight)
 		}
 	case shortcutSkill:
 		skill, _ := skillForShortcut(w.bar.ctx.Session, entry)
@@ -809,20 +810,11 @@ func (w *shortcutSlotButton) drawContent(canvas widget.Canvas, bounds geometry.R
 		if skill.Level > 0 && shortcutShowsSkillLevel(shortcutSkillMaxLevel(w.bar.ctx.Resources, skill)) {
 			labelX := bounds.Width() * float32(shortcutSkillLabelX) / float32(shortcutSlot)
 			labelInset := bounds.Width() * float32(shortcutSkillLabelInset) / float32(shortcutSlot)
-			drawShortcutOutlinedText(canvas, shortcutLevelLabel(skill.Level),
-				geometry.NewRect(bounds.Min.X+labelX, bounds.Min.Y, bounds.Width()-labelInset, labelH), widget.TextAlignLeft)
+			drawSlotOverlayText(canvas, shortcutLevelLabel(skill.Level),
+				geometry.NewRect(bounds.Min.X+labelX, bounds.Min.Y, bounds.Width()-labelInset, labelH),
+				slotOverlayFontFor(bounds.Height()), widget.TextAlignLeft)
 		}
 	}
-}
-
-// drawShortcutOutlinedText draws light text with a dark outline (skill level
-// and item amount) so it reads over any icon.
-func drawShortcutOutlinedText(canvas widget.Canvas, text string, rect geometry.Rect, align widget.TextAlign) {
-	for _, off := range shortcutLevelOffsets() {
-		shifted := geometry.NewRect(rect.Min.X+off[0], rect.Min.Y+off[1], rect.Width(), rect.Height())
-		rotheme.DrawText(canvas, text, shifted, rotheme.Default.Typography.TextSize, shortcutLevelOutlineCol, true, align)
-	}
-	rotheme.DrawText(canvas, text, rect, rotheme.Default.Typography.TextSize, shortcutLevelText, true, align)
 }
 
 // shortcutShowsSkillLevel hides the level on single-level skills.

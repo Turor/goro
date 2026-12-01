@@ -29,8 +29,8 @@ var (
 	shortcutGripMarkH               = 24
 	shortcutGripMarkRadius  float32 = 1
 	shortcutIconInset               = 1
-	shortcutLabelH                  = 12
-	shortcutAmountBottom            = 15
+	shortcutLabelH                  = 16
+	shortcutAmountBottom            = 18
 	shortcutAmountInset             = 3
 	shortcutSkillLabelX             = 3
 	shortcutSkillLabelInset         = 6
@@ -41,7 +41,14 @@ var (
 	shortcutScaleMin        float32 = 0.6
 	shortcutScaleMax        float32 = 2.5
 	shortcutLevelOutline            = 1
-	// The skill level is light text with a dark outline so it reads on any icon.
+	// slotOverlayFont is slightly larger than body text so stack counts
+	// and skill levels stay readable in a slot corner.
+	slotOverlayFont    float32 = 13
+	slotOverlayMinFont float32 = 8
+	slotOverlayOutline float32 = 1
+	// Kept as layout tokens so existing ui-layout.ini keys still parse.
+	// Draw uses rotheme.OverlayTextColor / OverlayOutlineColor instead:
+	// these used to follow @background and vanished on dark themes.
 	shortcutLevelText       = widget.RGBA8(255, 255, 255, 255)
 	shortcutLevelOutlineCol = widget.RGBA8(0, 0, 0, 220)
 )
@@ -70,8 +77,11 @@ func init() {
 	s.Float("scale_min", &shortcutScaleMin, 0.25, 1, "smallest corner-drag scale")
 	s.Float("scale_max", &shortcutScaleMax, 1, 6, "largest corner-drag scale")
 	s.Int("level_outline", &shortcutLevelOutline, 0, 4, "skill level and item amount outline width")
-	s.Color("level_text", &shortcutLevelText, "skill level and item amount text color")
-	s.Color("level_outline_color", &shortcutLevelOutlineCol, "skill level and item amount outline color")
+	s.Color("level_text", &shortcutLevelText, "skill level and item amount text color (unused; draw uses contrast colours)")
+	s.Color("level_outline_color", &shortcutLevelOutlineCol, "skill level and item amount outline color (unused; draw uses contrast colours)")
+	s.Float("overlay_font", &slotOverlayFont, 8, 24, "stack count and skill level font size at a 34px slot")
+	s.Float("overlay_min_font", &slotOverlayMinFont, 6, 16, "smallest stack count and skill level font size")
+	s.Float("overlay_outline", &slotOverlayOutline, 0, 4, "stack count and skill level outline width")
 }
 
 // shortcutCellHeight is one slot plus the hotkey strip under it.
@@ -187,13 +197,4 @@ func shortcutHintHeightAt(scale float32) float32 { return float32(shortcutHintH)
 
 func shortcutDragMoved(dx, dy int) bool {
 	return dx*dx+dy*dy > shortcutDragSlop*shortcutDragSlop
-}
-
-// shortcutLevelOffsets are the outline passes drawn behind the level text.
-func shortcutLevelOffsets() [][2]float32 {
-	d := float32(shortcutLevelOutline)
-	if d <= 0 {
-		return nil
-	}
-	return [][2]float32{{-d, 0}, {d, 0}, {0, -d}, {0, d}, {-d, -d}, {d, d}, {-d, d}, {d, -d}}
 }
