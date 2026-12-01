@@ -25,6 +25,8 @@ type PlanFile struct {
 	VoidGap   int  `yaml:"void_gap"`
 	// MatchCliffs joins the cliffs on both sides of every crossing (t427u).
 	MatchCliffs bool `yaml:"match_cliffs"`
+	// WidenCrossings opens every crossing to max(6, min floor gap) (t448u).
+	WidenCrossings bool `yaml:"widen_crossings"`
 	// Vanilla lists maps kept as shipped outside their seam strips (t447u).
 	Vanilla []string    `yaml:"vanilla"`
 	Entries []PlanEntry `yaml:"entries"`
@@ -72,15 +74,16 @@ type PlanEntry struct {
 	Crops        []CropSpec        `yaml:"crops,omitempty"`       // crop: cells taken out of a map
 	Field        *FieldSpec        `yaml:"field,omitempty"`       // new_field: a connector field placed by offset
 	Fill         *FillSpec         `yaml:"fill,omitempty"`        // fill_style: a void fill patch restyled
-	Guards       []GuardSpec       `yaml:"guards,omitempty"`      // walls: guarded entrances walled off
-	Decor        *DecorSpec        `yaml:"decor,omitempty"`       // decorate: models added along a map
-	Bridge       *BridgeSpec       `yaml:"bridge,omitempty"`      // bridge: a deck between two walkable areas
-	Design       *DesignSpec       `yaml:"design,omitempty"`      // design: a hand-shaped connector field
-	Sources      []string          `yaml:"sources,omitempty"`     // paint_style: source maps for maps' painting
-	Lake         bool              `yaml:"lake,omitempty"`        // new_map: a lake crossed by a bridge (Width deck)
-	Shore        int               `yaml:"shore,omitempty"`       // new_map lake: shore rows
-	From         *Pt               `yaml:"from,omitempty"`        // new_map: the channel's end on maps[1] (local) when the pair has no portal
-	To           *Pt               `yaml:"to,omitempty"`          // new_map: the channel's end on maps[2] (local)
+	Guards       []GuardSpec       `yaml:"guards,omitempty"`
+	Regrade      *RegradeSpec      `yaml:"regrade,omitempty"` // regrade: a field's floor re-graded between two neighbours (t449u)      // walls: guarded entrances walled off
+	Decor        *DecorSpec        `yaml:"decor,omitempty"`   // decorate: models added along a map
+	Bridge       *BridgeSpec       `yaml:"bridge,omitempty"`  // bridge: a deck between two walkable areas
+	Design       *DesignSpec       `yaml:"design,omitempty"`  // design: a hand-shaped connector field
+	Sources      []string          `yaml:"sources,omitempty"` // paint_style: source maps for maps' painting
+	Lake         bool              `yaml:"lake,omitempty"`    // new_map: a lake crossed by a bridge (Width deck)
+	Shore        int               `yaml:"shore,omitempty"`   // new_map lake: shore rows
+	From         *Pt               `yaml:"from,omitempty"`    // new_map: the channel's end on maps[1] (local) when the pair has no portal
+	To           *Pt               `yaml:"to,omitempty"`      // new_map: the channel's end on maps[2] (local)
 }
 
 // PaintStyle limits the painting of Targets to tiles from Sources.
@@ -140,7 +143,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true, "regrade": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)
@@ -658,6 +661,8 @@ func resolveOther(base *World, e PlanEntry, width int) PlanResult {
 			}
 		}
 		r.Detail = strings.Join(parts, "; ")
+	case "regrade":
+		r.Detail = "applied after placement (heights)"
 	case "keep_portal":
 		var ws []string
 		for _, wp := range base.Warps {

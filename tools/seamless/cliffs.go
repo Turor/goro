@@ -487,7 +487,16 @@ func cliffSeam(w *World, z map[string]float64, c *Crossing) CliffSeam {
 	// stop short of the border on one map), scored by pairs less a cost per
 	// row of the band, so the band stays as short as the walls allow
 	rowsA, rowsB := map[int]cliffRow{}, map[int]cliffRow{}
-	for _, d := range cliffDepths {
+	depthsA, depthsB := cliffDepths, cliffDepths
+	// a city is never edited (t455u): its profile row is its own edge row at
+	// the cut, so the band starts on the city's terrain and only the field moves
+	if fixedTerrain(w.Maps[g.a]) {
+		depthsA = []int{0}
+	}
+	if fixedTerrain(w.Maps[g.b]) {
+		depthsB = []int{0}
+	}
+	for _, d := range append(append([]int(nil), cliffDepths...), 0) {
 		if ra := g.row(w, z, g.a, g.line-d); hasRow(ra) {
 			rowsA[d] = ra
 		}
@@ -501,12 +510,12 @@ func cliffSeam(w *World, z map[string]float64, c *Crossing) CliffSeam {
 		sc                     float64
 	}
 	var cands []cand
-	for _, da := range cliffDepths {
+	for _, da := range depthsA {
 		ra, ok := rowsA[da]
 		if !ok {
 			continue
 		}
-		for _, db := range cliffDepths {
+		for _, db := range depthsB {
 			rb, ok := rowsB[db]
 			if !ok {
 				continue
@@ -616,7 +625,7 @@ func cliffMorph(w *World, z map[string]float64, g blendSeam, ra, rb cliffRow, pt
 					continue
 				}
 				m := w.Maps[n]
-				if isWater(m, i) || m.Road[i] {
+				if isWater(m, i) || m.Road[i] || fixedTerrain(m) {
 					continue
 				}
 				nh := float32(float64(m.Height[i]) + wt*(hm-z[n]-float64(m.Height[i])))
@@ -736,7 +745,7 @@ func cliffKeepPath(w *World, g blendSeam, path []Pt, sa, sb int) []cliffUndo {
 					continue
 				}
 				for _, n := range []string{g.a, g.b} {
-					if i, ok := g.cellAt(w, n, s, t); ok && w.Maps[n].Walk[i] == 0 {
+					if i, ok := g.cellAt(w, n, s, t); ok && w.Maps[n].Walk[i] == 0 && !fixedTerrain(w.Maps[n]) {
 						m := w.Maps[n]
 						undo = append(undo, cliffUndo{m, i, m.Height[i], 0, false})
 						m.Walk[i] = 1
@@ -817,7 +826,7 @@ func cliffHold(w *World, z map[string]float64, g blendSeam, pairs []CliffPair, s
 						continue
 					}
 					m := w.Maps[n]
-					if isWater(m, i) || m.Road[i] || m.Walk[i] != 0 {
+					if isWater(m, i) || m.Road[i] || m.Walk[i] != 0 || fixedTerrain(m) {
 						continue
 					}
 					if m.Smoothed == nil {
