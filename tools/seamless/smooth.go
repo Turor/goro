@@ -80,6 +80,15 @@ func pairSeam(w *World, a, b string) (blendSeam, bool) {
 	if g.line == g.s1 && g.s1 > g.s0 {
 		g.line--
 	}
+	// city terrain takes precedence (t455u): a city owns the overlap up to
+	// its blocked border band (cityEdge cells from its map edge), so the cut
+	// and every adjustment fall on the field side
+	switch fa, fb := fixedTerrain(w.Maps[g.a]), fixedTerrain(w.Maps[g.b]); {
+	case fa && !fb:
+		g.line = max(g.s0-1, g.s1-cityEdge)
+	case fb && !fa:
+		g.line = min(g.s1, g.s0-1+cityEdge)
+	}
 	return g, true
 }
 
@@ -130,6 +139,37 @@ func (g blendSeam) owner(w *World, z map[string]float64, s, t int) (float64, boo
 		return v, true
 	}
 	return g.h(w, z, g.a, s, t)
+}
+
+// cellFixed is a city cell the seam passes keep: everything but its border
+// band and the cells an explicit plan entry already carved (a road into
+// the city, which the seam smoothing may still settle).
+func cellFixed(m *MapInfo, i int) bool {
+	if !fixedTerrain(m) {
+		return false
+	}
+	if _, carved := m.Carved[i]; carved {
+		return false
+	}
+	x, y := i%m.W, i/m.W
+	return min(x, y, m.W-1-x, m.H-1-y) >= cityEdge
+}
+
+// cityEdge is the border band of a city map (cells from its edge) that a
+// field may cover: RO maps wall their last rows off, so it holds no content.
+const cityEdge = 8
+
+// shares is how much of a seam step each side takes: half each, or all of
+// it on the field when the other side is a city (t455u).
+func (g blendSeam) shares(w *World) map[string]float64 {
+	fa, fb := fixedTerrain(w.Maps[g.a]), fixedTerrain(w.Maps[g.b])
+	switch {
+	case fa && !fb:
+		return map[string]float64{g.a: 0, g.b: 1}
+	case fb && !fa:
+		return map[string]float64{g.a: 1, g.b: 0}
+	}
+	return map[string]float64{g.a: 0.5, g.b: 0.5}
 }
 
 func smoothstep(x float64) float64 {
@@ -254,6 +294,7 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 		}
 		return low[k], delta[k] - low[k], 1 - smoothstep(float64(out)/float64(F))
 	}
+	share := g.shares(w)
 	move := func(n string, s, t int, d int, sign float64) {
 		i, ok := g.cellAt(w, n, s, t)
 		if !ok {
@@ -261,7 +302,7 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 		}
 		lo, r, tw := at(t)
 		dd := float64(max(d, 0))
-		v := sign * 0.5 * tw * (lo*(1-smoothstep(dd/float64(F))) + r*(1-smoothstep(dd/float64(Fr))))
+		v := sign * share[n] * tw * (lo*(1-smoothstep(dd/float64(F))) + r*(1-smoothstep(dd/float64(Fr))))
 		if v == 0 {
 			return
 		}
@@ -305,9 +346,9 @@ func (g blendSeam) blend(w *World, z map[string]float64, feather, maxFeather int
 			// and one walkability: a cell either map can walk is walkable in
 			// both, so the owner's GAT keeps every crossing the overlap had
 			// and a path walks the surface the player stands on
-			if oi, ok := g.cellAt(w, owner, s, t); ok && m.Walk[i] != w.Maps[owner].Walk[oi] && (isWater(w.Maps[owner], oi) || isWater(m, i)) {
-				// water (a lake connector) is never walked: the hidden
-				// cell takes the owner's walkability
+			if oi, ok := g.cellAt(w, owner, s, t); ok && m.Walk[i] != w.Maps[owner].Walk[oi] && (isWater(w.Maps[owner], oi) || isWater(m, i) || fixedTerrain(w.Maps[owner])) {
+				// water (a lake connector) is never walked, and a city's
+				// walk is never changed: the hidden cell takes the owner's
 				if m.WalkOrig == nil {
 					m.WalkOrig = map[int]byte{}
 				}
@@ -397,6 +438,9 @@ func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
 	}
 	set := func(n string, i int, v float64) {
 		m := w.Maps[n]
+		if cellFixed(m, i) {
+			return
+		}
 		if m.Smoothed == nil {
 			m.Smoothed = map[int]float32{}
 		}
@@ -428,12 +472,16 @@ func (g blendSeam) relax(w *World, z map[string]float64, r, iters int) {
 // shared half each), fading out over r cells into each map; inside the
 // overlap the hidden map's cells follow the owner's.
 func (g blendSeam) seal(w *World, z map[string]float64, r int) {
+	share := g.shares(w)
 	set := func(n string, s, t int, dv float64) {
 		i, ok := g.cellAt(w, n, s, t)
 		if !ok || dv == 0 {
 			return
 		}
 		m := w.Maps[n]
+		if cellFixed(m, i) {
+			return
+		}
 		if m.Smoothed == nil {
 			m.Smoothed = map[int]float32{}
 		}
@@ -448,12 +496,12 @@ func (g blendSeam) seal(w *World, z map[string]float64, r int) {
 		if !okA || !okB || math.Abs(hb-ha) < 0.3 {
 			continue
 		}
-		half := (hb - ha) / 2
+		step := hb - ha
 		for d := 0; d < r; d++ {
 			f := 1 - smoothstep(float64(d)/float64(r))
 			for _, n := range []string{g.a, g.b} { // the owner's cell and the hidden copy under it
-				set(n, g.line-d, t, half*f)
-				set(n, g.line+1+d, t, -half*f)
+				set(n, g.line-d, t, share[g.a]*step*f)
+				set(n, g.line+1+d, t, -share[g.b]*step*f)
 			}
 		}
 	}
