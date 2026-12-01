@@ -194,16 +194,17 @@ func TestPlanRegionPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rep struct {
-		Entries     []PlanResult    `json:"entries"`
-		VoidsBefore *VoidStats      `json:"voids_before"`
-		VoidsAfter  *VoidStats      `json:"voids_after"`
-		Cliffs      *CliffReport    `json:"cliffs"`
-		Vanilla     []VanillaCheck  `json:"vanilla"`
-		Corridors   *CorridorReport `json:"corridors"`
-		SeamCuts    *SeamCutReport  `json:"seam_cuts"`
-		WaterAlign  *WaterAlign     `json:"water_align"`
-		Cities      []CityCheck     `json:"cities_changed"`
-		CityMaps    []string        `json:"cities"`
+		Entries      []PlanResult       `json:"entries"`
+		VoidsBefore  *VoidStats         `json:"voids_before"`
+		VoidsAfter   *VoidStats         `json:"voids_after"`
+		Cliffs       *CliffReport       `json:"cliffs"`
+		Vanilla      []VanillaCheck     `json:"vanilla"`
+		Corridors    *CorridorReport    `json:"corridors"`
+		SeamCuts     *SeamCutReport     `json:"seam_cuts"`
+		WaterAlign   *WaterAlign        `json:"water_align"`
+		ValleyCliffs *ValleyCliffReport `json:"valley_cliffs"`
+		Cities       []CityCheck        `json:"cities_changed"`
+		CityMaps     []string           `json:"cities"`
 	}
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		t.Fatal(err)
@@ -436,6 +437,23 @@ func TestPlanRegionPaths(t *testing.T) {
 		}
 		if sc := rep.SeamCuts; sc != nil && sc.MismatchC != 0 {
 			t.Errorf("water level mismatch columns left after alignment: %d", sc.MismatchC)
+		}
+	}
+	// t469u / t470u: generated valleys with walled entrances are joined
+	if vc := rep.ValleyCliffs; vc == nil {
+		t.Error("no valley cliff pass")
+	} else {
+		t.Logf("valley cliffs: %s", vc.summary())
+		for _, z := range vc.Zones {
+			t.Logf("  %s [%s] before=%s after=%s", z.Map, z.Kind, z.Before, z.After)
+			if z.Kind == "valley" && strings.HasPrefix(z.Before, "violation") && !strings.HasPrefix(z.After, "fixed") && !strings.HasPrefix(z.After, "already") {
+				t.Errorf("%s still open: %s", z.Map, z.After)
+			}
+		}
+	}
+	for _, e := range rep.Entries {
+		if e.ID == "P60" && e.Status != "ok" {
+			t.Errorf("P60 walled join: %s %s", e.Status, e.Detail)
 		}
 	}
 	// t455u: the seam passes never edit a city; only explicit entries

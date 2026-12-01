@@ -112,3 +112,64 @@ func TestAlignWaterSolve(t *testing.T) {
 		t.Fatalf("report %+v", r)
 	}
 }
+
+// t472u: neighbouring maps that both have a water plane, but do not share
+// wet cells in the overlap, still equalise; the city stays put.
+func TestAlignWaterPlanes(t *testing.T) {
+	lv := func(v float64) *float64 { return &v }
+	mk := func(n, class string, level, ground float64) *MapInfo {
+		m := &MapInfo{Name: n, Class: class, W: 20, H: 20, WaterLevel: lv(level)}
+		m.Height = make([]float32, 400)
+		m.Walk = make([]byte, 400)
+		for i := range m.Height {
+			m.Height[i] = float32(ground)
+			m.Walk[i] = 1
+		}
+		return m
+	}
+	// ground above the water plane: no wet overlap, but both have a plane
+	w := &World{Maps: map[string]*MapInfo{
+		"mjol": mk("mjol", "field", -20, 0),
+		"gef":  mk("gef", "field", -9, 0),
+		"town": mk("town", "town", -4, 0),
+	}, Pos: map[string]Pt{"mjol": {0, 0}, "gef": {10, 0}, "town": {20, 0}}}
+	z := map[string]float64{"mjol": 0, "gef": 0, "town": 0}
+	pairs := map[[2]string]bool{pairKey("mjol", "gef"): true, pairKey("gef", "town"): true}
+	r := alignWater(w, z, pairs, nil)
+	if z["town"] != 0 {
+		t.Fatalf("city moved: %v", z)
+	}
+	lm, _ := waterLevel(w, z, "mjol")
+	lg, _ := waterLevel(w, z, "gef")
+	if d := math.Abs(lm - lg); d > 0.05 {
+		t.Fatalf("planes still differ by %.3f (mjol %v gef %v z %v)", d, lm, lg, z)
+	}
+	if r.Offsets["mjol"] == 0 && r.Offsets["gef"] == 0 {
+		t.Fatalf("neither map moved: %+v", r)
+	}
+}
+
+// t472u: adjacency comes from the layout even when the pair was not in
+// the carve-region list (mjolnir_01 touches gef_fild04).
+func TestAlignWaterLayoutNeighbors(t *testing.T) {
+	lv := func(v float64) *float64 { return &v }
+	mk := func(n string, level float64) *MapInfo {
+		m := &MapInfo{Name: n, Class: "field", W: 20, H: 20, WaterLevel: lv(level)}
+		m.Height = make([]float32, 400)
+		m.Walk = make([]byte, 400)
+		for i := range m.Height {
+			m.Height[i] = 0
+			m.Walk[i] = 1
+		}
+		return m
+	}
+	w := &World{Maps: map[string]*MapInfo{"mjolnir_01": mk("mjolnir_01", -20), "gef_fild04": mk("gef_fild04", -9)},
+		Pos: map[string]Pt{"mjolnir_01": {0, 0}, "gef_fild04": {10, 0}}}
+	z := map[string]float64{"mjolnir_01": 0, "gef_fild04": 0}
+	r := alignWater(w, z, nil, nil)
+	lm, _ := waterLevel(w, z, "mjolnir_01")
+	lg, _ := waterLevel(w, z, "gef_fild04")
+	if d := math.Abs(lm - lg); d > 0.05 {
+		t.Fatalf("layout neighbours still differ by %.3f (mjol %v gef %v left %.2f)", d, lm, lg, r.MaxPlane)
+	}
+}

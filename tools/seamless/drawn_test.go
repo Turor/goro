@@ -1,0 +1,218 @@
+package main
+
+import "testing"
+
+// paddedField is a GAT with a flat unwalkable rim and authored terrain
+// inside it. rise cells on the east and west of the walkable deck are
+// unwalkable cliff faces (height differs from the pad).
+func paddedField(name string, w, h, padW, padE, padS, padN int, floor float32) *MapInfo {
+	m := box(name, w, h)
+	for i := range m.Walk {
+		m.Walk[i] = 0
+		m.Height[i] = 0 // pad fill
+	}
+	for y := padS; y < h-padN; y++ {
+		for x := padW; x < w-padE; x++ {
+			i := y*w + x
+			m.Height[i] = floor
+			// deck is walkable except a 2-cell cliff face on the east and west
+			if x == padW || x == w-padE-1 {
+				m.Height[i] = floor + 8
+				m.Walk[i] = 0
+			} else {
+				m.Walk[i] = 1
+			}
+		}
+	}
+	return m
+}
+
+func TestDetectDrawnBox(t *testing.T) {
+	m := paddedField("a", 80, 60, 8, 5, 3, 4, 6)
+	d := detectDrawnBox(m)
+	if d.West != 8 || d.East != 80-1-5 || d.South != 3 || d.North != 60-1-4 {
+		t.Fatalf("drawn %+v want W8 E74 S3 N55", d)
+	}
+	if d.PadW != 8 || d.PadE != 5 || d.PadS != 3 || d.PadN != 4 {
+		t.Fatalf("pad %+v", d)
+	}
+	// flatten-artifact cells on the GAT rim stay padding even if their
+	// (flattened) height now matches the interior.
+	m2 := paddedField("b", 40, 40, 4, 4, 4, 4, 2)
+	m2.Flattened = map[int]float32{}
+	for y := 0; y < 40; y++ {
+		for x := 0; x < 4; x++ {
+			i := y*40 + x
+			m2.Height[i] = 2
+			m2.Flattened[i] = 20
+		}
+	}
+	d2 := detectDrawnBox(m2)
+	if d2.West != 4 {
+		t.Fatalf("flattened rim counted as drawn: %+v", d2)
+	}
+}
+
+func TestDrawnEdgeAbutAndShift(t *testing.T) {
+	// A has 6 cells of east padding, B has 10 of west padding. A ridge
+	// (walkable deck interrupted by a high wall band) sits at y=20-29 on A
+	// and y=25-34 on B, so the correspondence shift should be -5.
+	a := paddedField("a", 100, 80, 2, 6, 2, 2, 4)
+	b := paddedField("b", 100, 80, 10, 2, 2, 2, 4)
+	for y := 20; y <= 29; y++ {
+		for x := 3; x <= 93; x++ {
+			if a.Walk[y*100+x] != 0 {
+				a.Height[y*100+x] = 12
+			}
+		}
+	}
+	for y := 25; y <= 34; y++ {
+		for x := 11; x <= 97; x++ {
+			if b.Walk[y*100+x] != 0 {
+				b.Height[y*100+x] = 12
+			}
+		}
+	}
+	// portals still sit near the GAT rim, both at y=50, so portal tiling
+	// would use Offset (97, 0) with pairWarps (A x=98, B x=1).
+	ws := pairWarps("a", "b", 0)
+	maps := map[string]*MapInfo{"a": a, "b": b}
+	portal := BuildWorldOpts(maps, ws, 10, "a", Options{Tiling: "portal"})
+	if portal.Pos["b"] != (Pt{97, 0}) && portal.Pairs[0].Offset != (Pt{97, 0}) {
+		t.Logf("portal offset %v posB %v (pairWarps convention)", portal.Pairs[0].Offset, portal.Pos["b"])
+	}
+	if portal.Pairs[0].Offset.X != 97 || portal.Pairs[0].Offset.Y != 0 {
+		t.Fatalf("portal offset %+v want (97,0)", portal.Pairs[0].Offset)
+	}
+
+	edge := BuildWorldOpts(maps, ws, 10, "a", Options{Tiling: "drawn_edge"})
+	off := edge.Pairs[0].Offset
+	// A drawn east = 100-1-6 = 93; B drawn west = 10; axial = 93+1-10 = 84
+	if off.X != 84 {
+		t.Fatalf("axial offset %v want 84 (abut drawn edges)", off)
+	}
+	// portals both at y=50 stay on the same world row (not the ridge shift)
+	if off.Y != 0 {
+		t.Fatalf("portal plane Y %v want 0", off)
+	}
+	if edge.Pos["b"] != off {
+		t.Fatalf("pos B %v want %v", edge.Pos["b"], off)
+	}
+	wa := edge.Pos["a"].Add(edge.Crossings[0].PortalA)
+	wb := edge.Pos["b"].Add(edge.Crossings[0].PortalB)
+	// A portal (98,50), B portal (1,50), posB (84,0) => world B (85,50)
+	// dist from (98,50) to (85,50) = 13, same Y
+	if edge.Crossings[0].PortalGap < 12.5 || edge.Crossings[0].PortalGap > 13.5 {
+		t.Fatalf("portal gap %.2f world A %v B %v, want 13", edge.Crossings[0].PortalGap, wa, wb)
+	}
+	if wa.Y != wb.Y {
+		t.Fatalf("portals not on the same Y: A %v B %v", wa, wb)
+	}
+	if len(edge.PortalGaps) != 1 || edge.PortalGaps[0].Dist != edge.Crossings[0].PortalGap {
+		t.Fatalf("gaps %+v", edge.PortalGaps)
+	}
+	if edge.DrawnPairs[0].Gap != 0 {
+		t.Fatalf("drawn gap %d want 0 (abut)", edge.DrawnPairs[0].Gap)
+	}
+}
+
+func TestDrawnEdgePortalPlane(t *testing.T) {
+	a := paddedField("a", 100, 80, 2, 6, 2, 2, 4)
+	b := paddedField("b", 100, 80, 10, 2, 2, 2, 4)
+	ws := []Warp{
+		{ID: 0, Src: "a", X: 98, Y: 50, Dst: "b", DX: 5, DY: 40},
+		{ID: 1, Src: "b", X: 1, Y: 40, Dst: "a", DX: 94, DY: 50},
+	}
+	w := BuildWorldOpts(map[string]*MapInfo{"a": a, "b": b}, ws, 10, "a", Options{Tiling: "drawn_edge"})
+	off := w.Pairs[0].Offset
+	if off != (Pt{84, 10}) {
+		t.Fatalf("offset %+v want (84,10) (abut + same Y row)", off)
+	}
+	wa := w.Pos["a"].Add(Pt{98, 50})
+	wb := w.Pos["b"].Add(Pt{1, 40})
+	if wa.Y != wb.Y || wa.Y != 50 {
+		t.Fatalf("shared row A %v B %v", wa, wb)
+	}
+}
+
+func TestDrawnEdgeLoopGap(t *testing.T) {
+	// a-b-d-c loop: a has 10 cells of east padding, b has 10 of west, so
+	// a-b abuts at offset 80 while c-d (no pad) abuts at 100. Relax must
+	// not overlap authored terrain; the leftover 20 cells of gap is a
+	// future transition zone, not generated here.
+	a := paddedField("a", 100, 100, 0, 10, 0, 0, 4)
+	b := paddedField("b", 100, 100, 10, 0, 0, 0, 4)
+	c := box("c", 100, 100)
+	d := box("d", 100, 100)
+	// paddedField with padW=0 treats the west cliff as the outer pad
+	// height; force a walkable authored column at the GAT rim so the
+	// west/south/north sides of a and the east of b count as drawn.
+	for _, m := range []*MapInfo{a, b} {
+		for y := 0; y < 100; y++ {
+			if a == m {
+				m.Walk[y*100+0] = 1
+				m.Height[y*100+0] = 4
+			}
+			if b == m {
+				m.Walk[y*100+99] = 1
+				m.Height[y*100+99] = 4
+			}
+			m.Walk[0*100+y] = 1
+			m.Height[0*100+y] = 4
+			m.Walk[99*100+y] = 1
+			m.Height[99*100+y] = 4
+		}
+	}
+	ws := []Warp{
+		{Src: "a", X: 98, Y: 50, Dst: "b", DX: 5, DY: 50}, {Src: "b", X: 1, Y: 50, Dst: "a", DX: 94, DY: 50},
+		{Src: "a", X: 50, Y: 98, Dst: "c", DX: 50, DY: 5}, {Src: "c", X: 50, Y: 1, Dst: "a", DX: 50, DY: 94},
+		{Src: "b", X: 50, Y: 98, Dst: "d", DX: 50, DY: 5}, {Src: "d", X: 50, Y: 1, Dst: "b", DX: 50, DY: 94},
+		{Src: "c", X: 98, Y: 50, Dst: "d", DX: 5, DY: 50}, {Src: "d", X: 1, Y: 50, Dst: "c", DX: 94, DY: 50},
+	}
+	for i := range ws {
+		ws[i].ID = i
+	}
+	w := BuildWorldOpts(map[string]*MapInfo{"a": a, "b": b, "c": c, "d": d}, ws, 10, "a", Options{Tiling: "drawn_edge"})
+	var gaps, trans, overlaps int
+	for _, p := range w.DrawnPairs {
+		if p.Gap < 0 {
+			overlaps++
+		}
+		if p.Transition > 0 {
+			trans += p.Transition
+		}
+		if (p.A == "a" && p.B == "b") || (p.A == "c" && p.B == "d") || (p.A == "a" && p.B == "c") || (p.A == "b" && p.B == "d") {
+			gaps += max(0, p.Gap)
+		}
+		t.Logf("%s-%s side %s off %v gap %d axis %.1f loop %v", p.A, p.B, p.SideA, p.Offset, p.Gap, p.AxisErr, p.Loop)
+	}
+	// tree edges abut (gap 0). The 20-cell shortfall lands on the loop
+	// edge as an overlap, reported as a conflict, not stretched into a
+	// multi-thousand-cell transition on some other seam.
+	if overlaps != 1 {
+		t.Fatalf("loop overlaps: %d want 1 (the closing edge)", overlaps)
+	}
+	if gaps != 0 {
+		t.Fatalf("tree-edge drawn gaps sum %d want 0 (abut)", gaps)
+	}
+	found := false
+	for _, c := range w.DrawnConflicts {
+		if c.Kind == "drawn overlap" && c.Residual == 20 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing 20-cell loop overlap conflict: %+v", w.DrawnConflicts)
+	}
+}
+
+func TestDrawnEdgeDefaultIsPortal(t *testing.T) {
+	maps := map[string]*MapInfo{"a": box("a", 100, 100), "b": box("b", 100, 100)}
+	w := BuildWorld(maps, pairWarps("a", "b", 0), 10, "a")
+	if w.Tiling != "portal" {
+		t.Fatalf("tiling %q", w.Tiling)
+	}
+	if w.Pairs[0].Offset != (Pt{97, 0}) {
+		t.Fatalf("offset %+v", w.Pairs[0].Offset)
+	}
+}
