@@ -31,6 +31,7 @@ type CharacterWindow struct {
 	title         state.Signal[string]
 	body          *characterInfoBody
 	portrait      image.Image
+	portraitKey   string
 	deferPortrait bool
 }
 
@@ -46,15 +47,18 @@ func (w *CharacterWindow) Update(ctx Context, assets AssetProvider) bool {
 	if !w.IsOpen() {
 		w.snapshot = characterWindowSnapshot(ctx.Session)
 		w.portrait = nil
+		w.portraitKey = ""
 		w.deferPortrait = true
 		w.SetAutoPosition(characterWindowX, characterWindowY)
 		w.Open(ctx, w.widgetTree(ctx))
 		w.bindLayoutReload()
 	}
-	needsPortrait := w.portrait == nil && assets != nil && !w.deferPortrait
+	appearance := characterPortraitAppearanceKey(ctx)
+	needsPortrait := assets != nil && !w.deferPortrait && (w.portrait == nil || appearance != w.portraitKey)
 	w.deferPortrait = false
 	if needsPortrait {
 		w.portrait = assets.CharacterPortraitImage(ctx, characterPortraitSize, characterPortraitSize)
+		w.portraitKey = appearance
 	}
 	nextSnapshot := characterWindowSnapshot(ctx.Session)
 	if nextSnapshot != w.snapshot || needsPortrait {
@@ -85,6 +89,7 @@ func (w *CharacterWindow) Rebind(ctx Context, assets AssetProvider) {
 	w.snapshot = characterWindowSnapshot(ctx.Session)
 	if assets != nil && !w.deferPortrait {
 		w.portrait = assets.CharacterPortraitImage(ctx, characterPortraitSize, characterPortraitSize)
+		w.portraitKey = characterPortraitAppearanceKey(ctx)
 	}
 	w.RebindContent(ctx, w.widgetTree(ctx))
 	w.bindLayoutReload()
@@ -335,6 +340,38 @@ func characterWindowData(s *session.Session) (session.Character, session.Vitals,
 		progress.JobLevel = int(character.JobLevel)
 	}
 	return character, vitals, progress, s.Inventory
+}
+
+func characterPortraitAppearanceKey(ctx Context) string {
+	if ctx.Session == nil {
+		return ""
+	}
+	character := selectedCharacter(ctx.Session)
+	effect := character.Option
+	if ctx.World != nil {
+		if ctx.World.Player.HasState {
+			effect = ctx.World.Player.EffectState
+		} else if ctx.World.Player.EffectState != 0 {
+			effect = ctx.World.Player.EffectState
+		}
+	}
+	palette := int(character.HeadPal)
+	if palette == 0 {
+		palette = int(character.HairColor)
+	}
+	return fmt.Sprintf("job=%d;hair=%d;pal=%d;body=%d;top=%d;mid=%d;low=%d;wp=%d;sh=%d;sex=%d;fx=%d",
+		character.Job,
+		character.Hair,
+		palette,
+		character.BodyPal,
+		character.HeadTop,
+		character.HeadMid,
+		character.HeadLow,
+		character.Weapon,
+		character.Shield,
+		ctx.Session.Sex,
+		effect,
+	)
 }
 
 func characterWindowSnapshot(s *session.Session) string {

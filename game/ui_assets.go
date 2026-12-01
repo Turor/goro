@@ -286,22 +286,44 @@ func (m *WorldMode) CharacterPortraitImage(ctx client.Context, width, height int
 	if ctx.Resources == nil || ctx.Session == nil || width <= 0 || height <= 0 {
 		return nil
 	}
-	character := ctx.Session.Selected
-	if character.ID == 0 && ctx.Session.CharID != 0 {
-		for _, candidate := range ctx.Session.Characters {
-			if candidate.ID == ctx.Session.CharID {
-				character = candidate
-				break
-			}
-		}
-	}
 	size := width
 	if height < size {
 		size = height
 	}
+	character := actors.LocalPlayerVisualCharacter(ctx)
+	admin := actors.LocalPlayerIsAdmin(ctx)
+	key := characterBustCacheKey(ctx.Resources, character, ctx.Session.Sex, admin, size)
+	if m.imageCache == nil {
+		m.imageCache = make(map[string]image.Image)
+	}
+	if cached := m.imageCache[key]; cached != nil {
+		return cached
+	}
+	preview := sprites.CharacterBustPortrait(ctx.Resources, character, ctx.Session.Sex, admin, size)
+	if preview != nil {
+		m.imageCache[key] = preview
+	}
+	return preview
+}
+
+func characterBustCacheKey(manager *res.Manager, character session.Character, sex byte, admin bool, size int) string {
 	palette := int(character.HeadPal)
 	if palette == 0 {
 		palette = int(character.HairColor)
 	}
-	return scene.HeadPortraitImage(ctx.Resources, int(character.Job), int(character.Hair), ctx.Session.Sex, palette, size)
+	return fmt.Sprintf("__char_bust_%p_%d_%d_%d_%t_%d_%d_%d_%d_%d_%d_%d_%d",
+		manager,
+		character.Job,
+		character.Hair,
+		sex,
+		admin,
+		character.BodyPal,
+		palette,
+		character.Weapon,
+		character.Shield,
+		character.HeadTop,
+		character.HeadMid,
+		character.HeadLow,
+		size,
+	)
 }

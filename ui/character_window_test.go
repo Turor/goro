@@ -403,3 +403,38 @@ func TestCharacterOpenDefersPortrait(t *testing.T) {
 		t.Fatal("second frame left the portrait empty")
 	}
 }
+
+func TestCharacterPortraitReloadsWhenAppearanceChanges(t *testing.T) {
+	window := &CharacterWindow{}
+	assets := &countingPortrait{}
+	sess := &session.Session{
+		Selected: session.Character{ID: 1, Name: "Kgap02", Job: 0, Hair: 1},
+		Vitals:   session.Vitals{HP: 50, MaxHP: 100, SP: 10, MaxSP: 20},
+	}
+	ctx := Context{Session: sess, ScreenW: 1280, ScreenH: 720}
+	window.Update(ctx, assets)
+	window.Update(ctx, assets)
+	if assets.calls != 1 {
+		t.Fatalf("initial load calls = %d, want 1", assets.calls)
+	}
+	sess.Vitals.HP = 40
+	window.Update(ctx, assets)
+	if assets.calls != 1 {
+		t.Fatalf("HP change reloaded the portrait (%d calls)", assets.calls)
+	}
+	sess.Selected.HeadTop = 16
+	window.Update(ctx, assets)
+	if assets.calls != 2 {
+		t.Fatalf("headgear change calls = %d, want 2", assets.calls)
+	}
+	sess.Selected.Hair = 2
+	window.Update(ctx, assets)
+	if assets.calls != 3 {
+		t.Fatalf("hair change calls = %d, want 3", assets.calls)
+	}
+	sess.Selected.Job = 1
+	window.Update(ctx, assets)
+	if assets.calls != 4 {
+		t.Fatalf("job change calls = %d, want 4", assets.calls)
+	}
+}

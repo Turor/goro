@@ -11,6 +11,10 @@ import (
 // Inset kept around the fitted head so the frame does not clip hair or chin.
 const headPortraitInset = 2
 
+// BustPortraitInset is the padding around a head-and-shoulders paperdoll
+// portrait so tall headgear is not clipped at the top of the frame.
+const BustPortraitInset = 2
+
 // HeadPortraitImage composes the player's head sprite into a square portrait.
 // Paths come from the exact job/head/sex/palette candidate lists, not a suffix walk.
 func HeadPortraitImage(manager *res.Manager, job, head int, sex byte, palette, size int) image.Image {
@@ -70,6 +74,87 @@ func FitSpritePortrait(src *render.Image, anchorX, anchorY float64, size, inset 
 	opts.Filter = render.FilterLinear
 	img.DrawImage(src, &opts)
 	return img.RGBA()
+}
+
+// FitSpriteBust scales a composed body-and-head sprite into a square
+// head-and-shoulders frame. Head and headgear (head bounds) are scaled to fit
+// fully inside the frame with inset and aligned to the top. The torso is drawn
+// below them and clipped by the bottom edge of the frame.
+func FitSpriteBust(src *render.Image, anchorX, anchorY float64, head image.Rectangle, size, inset int) image.Image {
+	if src == nil || src.RGBA() == nil || size <= 0 {
+		return nil
+	}
+	if inset < 0 {
+		inset = 0
+	}
+	if inset*2 >= size {
+		inset = 0
+	}
+	visible := VisibleImageBounds(src)
+	if visible.Empty() {
+		visible = src.Bounds()
+	}
+	if visible.Empty() {
+		return nil
+	}
+	if head.Empty() {
+		head = estimateBustHeadBounds(visible, anchorY)
+	} else {
+		head = head.Intersect(image.Rect(visible.Min.X, visible.Min.Y, visible.Max.X, visible.Max.Y))
+		if head.Empty() {
+			head = estimateBustHeadBounds(visible, anchorY)
+		}
+	}
+	headW, headH := float64(head.Dx()), float64(head.Dy())
+	if headW <= 0 || headH <= 0 {
+		return nil
+	}
+	avail := float64(size - inset*2)
+	if avail <= 0 {
+		return nil
+	}
+	// A little horizontal slack so shoulders near the head are not clipped as
+	// tightly as the hat. Do not expand to the full sprite width: a mount body
+	// is much wider than the rider and would shrink the face.
+	neededW := headW * 1.2
+	if visW := float64(visible.Dx()); visW > 0 && neededW > visW {
+		neededW = visW
+	}
+	scale := math.Min(avail/neededW, avail/headH)
+	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
+		return nil
+	}
+	headMinX := float64(head.Min.X) * scale
+	scaledHeadW := headW * scale
+	minTX := float64(inset) - headMinX
+	maxTX := float64(inset) + avail - scaledHeadW - headMinX
+	// Centre the ACT origin (body midline) horizontally when the leftover room allows it.
+	tx := float64(size)/2 - anchorX*scale
+	tx = clampFloat(tx, math.Min(minTX, maxTX), math.Max(minTX, maxTX))
+	// Sit the top of the head/headgear at the top inset so the torso hangs off the bottom.
+	ty := float64(inset) - float64(head.Min.Y)*scale
+	img := render.NewImage(size, size)
+	var opts render.DrawImageOptions
+	opts.GeoM.Scale(scale, scale)
+	opts.GeoM.Translate(tx, ty)
+	opts.Filter = render.FilterLinear
+	img.DrawImage(src, &opts)
+	return img.RGBA()
+}
+
+func estimateBustHeadBounds(visible image.Rectangle, anchorY float64) image.Rectangle {
+	top := float64(visible.Min.Y)
+	feet := anchorY
+	if feet <= top {
+		feet = float64(visible.Max.Y)
+	}
+	span := feet - top
+	headH := math.Max(16, span*0.42)
+	bottom := top + headH
+	if bottom > float64(visible.Max.Y) {
+		bottom = float64(visible.Max.Y)
+	}
+	return image.Rect(visible.Min.X, visible.Min.Y, visible.Max.X, int(math.Ceil(bottom)))
 }
 
 func portraitTranslation(visible image.Rectangle, anchorX, anchorY, scale float64, size, inset int) (float64, float64) {

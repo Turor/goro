@@ -16,6 +16,7 @@ import (
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/client"
 	"github.com/kivutar/goro/db"
+	"github.com/kivutar/goro/game/actors"
 	"github.com/kivutar/goro/game/scene"
 	"github.com/kivutar/goro/game/sprites"
 	"github.com/kivutar/goro/network"
@@ -129,16 +130,12 @@ func (shotAssets) CharacterPortraitImage(ctx client.Context, width, height int) 
 	if ctx.Resources == nil || ctx.Session == nil || width <= 0 || height <= 0 {
 		return nil
 	}
-	character := ctx.Session.Selected
-	palette := int(character.HeadPal)
-	if palette == 0 {
-		palette = int(character.HairColor)
-	}
 	size := width
 	if height < size {
 		size = height
 	}
-	return scene.HeadPortraitImage(ctx.Resources, int(character.Job), int(character.Hair), ctx.Session.Sex, palette, size)
+	character := actors.LocalPlayerVisualCharacter(ctx)
+	return sprites.CharacterBustPortrait(ctx.Resources, character, ctx.Session.Sex, actors.LocalPlayerIsAdmin(ctx), size)
 }
 
 func shotPlayerPreview(ctx client.Context, width, height int) image.Image {
