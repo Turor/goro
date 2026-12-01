@@ -445,7 +445,7 @@ func (w *World) solveDrawn(anchor string) {
 		}
 		return 1
 	}
-	type fedge struct{ pi, from, rank, seq int }
+	type fedge struct{ pi, rank, seq int }
 	walk := func(root string) {
 		comp := []string{root}
 		visited[root] = true
