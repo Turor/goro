@@ -81,15 +81,18 @@ type PlanReport struct {
 	EstCellsTotal  int             `json:"est_cells_total"`
 	Alternatives   []Alternative   `json:"alternatives,omitempty"`
 	// Voids between placed zones before and after the fill patches
-	VoidsBefore *VoidStats      `json:"voids_before,omitempty"`
-	VoidsAfter  *VoidStats      `json:"voids_after,omitempty"`
-	Cliffs      *CliffReport    `json:"cliffs,omitempty"`
-	Corridors   *CorridorReport `json:"corridors,omitempty"`
-	SeamCuts    *SeamCutReport  `json:"seam_cuts,omitempty"`
-	WaterAlign  *WaterAlign     `json:"water_align,omitempty"`
-	Vanilla     []VanillaCheck  `json:"vanilla,omitempty"`
-	Cities      []CityCheck     `json:"cities_changed"`
-	CityMaps    []string        `json:"cities"`
+	VoidsBefore  *VoidStats         `json:"voids_before,omitempty"`
+	VoidsAfter   *VoidStats         `json:"voids_after,omitempty"`
+	Cliffs       *CliffReport       `json:"cliffs,omitempty"`
+	Corridors    *CorridorReport    `json:"corridors,omitempty"`
+	SeamCuts     *SeamCutReport     `json:"seam_cuts,omitempty"`
+	WaterAlign   *WaterAlign        `json:"water_align,omitempty"`
+	ValleyCliffs *ValleyCliffReport `json:"valley_cliffs,omitempty"`
+	Tiling       string             `json:"tiling,omitempty"`
+	Drawn        *DrawnReport       `json:"drawn_tiling,omitempty"`
+	Vanilla      []VanillaCheck     `json:"vanilla,omitempty"`
+	Cities       []CityCheck        `json:"cities_changed"`
+	CityMaps     []string           `json:"cities"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -118,6 +121,7 @@ func runPlan(args []string) error {
 	width := fs.Int("width", 2600, "overview width in pixels")
 	heights := fs.String("heights", "mean", "height baseline for height entries and the viewer: mean or median (each map's walkable heights centred on world zero), anchored (seam solve pulled toward the mean planes) or solved (per-map seam solve)")
 	checkPaths := fs.Bool("check-paths", false, "fail when a carve_region join cannot be walked (A* over the joined maps' walkable cells)")
+	tilingFlag := fs.String("tiling", "", "placement scheme: portal (default) or drawn_edge; overrides plan.yaml")
 	fs.Parse(args)
 	if *heights != "mean" && *heights != "median" && *heights != "solved" && *heights != "anchored" {
 		return fmt.Errorf("-heights must be mean, median, anchored or solved")
@@ -125,6 +129,13 @@ func runPlan(args []string) error {
 	p, err := LoadPlan(*planPath)
 	if err != nil {
 		return err
+	}
+	if *tilingFlag != "" {
+		tl, err := resolveTiling(*tilingFlag)
+		if err != nil {
+			return err
+		}
+		p.Tiling = tl
 	}
 	c.vanilla = map[string]bool{}
 	for _, n := range p.Vanilla {
@@ -154,7 +165,10 @@ func runPlan(args []string) error {
 		}
 	}
 	keep := p.keepPairs()
-	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep})
+	opts := func(links []Link) Options {
+		return Options{Keep: keep, Links: links, Tiling: p.Tiling}
+	}
+	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(nil))
 	var res []PlanResult
 	var links []Link
 	var newMaps []*MapInfo
@@ -218,7 +232,7 @@ func runPlan(args []string) error {
 				for _, nm := range seqMaps {
 					all[nm.Name] = nm
 				}
-				b = BuildWorldOpts(all, warps, c.thresh, c.anchor, Options{Keep: keep, Links: seqLinks})
+				b = BuildWorldOpts(all, warps, c.thresh, c.anchor, opts(seqLinks))
 			}
 			r, nms, nl, sd = resolveNewMaps(before, b, e)
 			seqMaps = append(seqMaps, nms...)
@@ -251,7 +265,7 @@ func runPlan(args []string) error {
 	}
 	var withoutNew *Metrics
 	if len(newMaps) > 0 {
-		m := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links}).metrics()
+		m := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links)).metrics()
 		withoutNew = &m
 		all := map[string]*MapInfo{}
 		for k, v := range maps {
@@ -269,7 +283,7 @@ func runPlan(args []string) error {
 		}
 		links = append(kept, newLinks...)
 	}
-	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
+	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
 	// height baseline: per-map constant offsets (server and client apply the
 	// same one); new maps carry world heights and get 0
 	isNew := map[string]bool{}
@@ -345,7 +359,7 @@ func runPlan(args []string) error {
 		}
 	}
 	if carved {
-		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
 		hw = *after
 		hw.Z = zb
 	}
@@ -366,7 +380,7 @@ func runPlan(args []string) error {
 				settleLake(m)
 			}
 		}
-		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
 		hw = *after
 		hw.Z = zb
 		hw.Cuts = cuts
@@ -388,6 +402,32 @@ func runPlan(args []string) error {
 		cw := widenCrossings(&hw, zb, gaps)
 		corr = &cw
 		fmt.Println("corridors: " + cw.summary())
+	}
+	// t469u / t470u: generated valleys keep flanking cliffs continuous,
+	// and optional walled joins on already-placed edges
+	var vcliffs *ValleyCliffReport
+	if p.ValleyCliffs {
+		vr := applyValleyCliffs(&hw, zb, isNew, newSide)
+		for i, e := range p.Entries {
+			if e.Type != "walled_join" || e.WalledJoin == nil {
+				continue
+			}
+			z, err := applyWalledJoin(&hw, zb, *e.WalledJoin)
+			if err != nil {
+				res[i].Status, res[i].Detail = "unresolved", err.Error()
+			} else {
+				res[i].Status, res[i].Detail = "ok", z.After
+				res[i].Feature = z
+				vr.Zones = append(vr.Zones, z)
+				if z.Cont {
+					vr.Fixed++
+				} else {
+					vr.Failed++
+				}
+			}
+		}
+		vcliffs = &vr
+		fmt.Println("valley cliffs: " + vr.summary())
 	}
 	// re-assert crops over the seam blend, then the models and walls
 	applyCrops(p, res, &hw, false)
@@ -441,7 +481,7 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Tiling: p.Tiling, Drawn: after.drawnReport(), Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -499,7 +539,7 @@ func runPlan(args []string) error {
 				alt[i].Offset = *r.BestOffset
 			}
 		}
-		aw := BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: alt})
+		aw := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(alt))
 		rep.Alternatives = append(rep.Alternatives, Alternative{r.ID, *r.BestOffset, aw.metrics()})
 		for _, f := range p.Focus {
 			if hasAll(f.Maps, r.Maps) {
@@ -644,6 +684,12 @@ func (r PlanReport) markdown() string {
 	}
 	if r.WaterAlign != nil {
 		b.WriteString(r.WaterAlign.markdown() + "\n")
+	}
+	if r.ValleyCliffs != nil {
+		b.WriteString(r.ValleyCliffs.markdown() + "\n")
+	}
+	if r.Drawn != nil {
+		b.WriteString(r.Drawn.markdown() + "\n")
 	}
 	if r.SeamCuts != nil {
 		b.WriteString(r.SeamCuts.markdown() + "\n")

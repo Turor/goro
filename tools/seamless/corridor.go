@@ -35,6 +35,25 @@ const (
 // precedence over fields (t455u), and the fill is not a map.
 func fixedTerrain(m *MapInfo) bool { return m.Class == "town" }
 
+// sameComponent is true when a and b sit in the same layout component.
+// Maps with no component (unit tests, or both unindexed) are treated as
+// together; a map parked at the origin in another component is not a
+// neighbour of the main overworld even if the rectangles overlap.
+func sameComponent(w *World, a, b string) bool {
+	if w == nil || w.Component == nil {
+		return true
+	}
+	ia, oka := w.Component[a]
+	ib, okb := w.Component[b]
+	if !oka && !okb {
+		return true
+	}
+	if !oka || !okb {
+		return false
+	}
+	return ia == ib
+}
+
 // CorridorSeam is one crossing.
 type CorridorSeam struct {
 	Seam       string    `json:"seam"`

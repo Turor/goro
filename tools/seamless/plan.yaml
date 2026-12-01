@@ -25,6 +25,16 @@ widen_crossings: true
 seam_cut: true
 # t465u: whole-map height offsets so maps sharing water meet at one level
 water_align: true
+# t469u / t470u: generated valleys keep flanking entrance cliffs continuous
+valley_cliffs: true
+# t473u / t474u / t475u: portal (default) places maps so matched portals
+# share a cell. drawn_edge places maps so authored terrain does not overlap
+# (preferred: drawn edges abut) while east-west portals stay on the same
+# world Y row and north-south portals stay on the same world X column.
+# Loops may leave a gap between drawn edges; transition zones to fill those
+# gaps are not generated until a layout is chosen. Alternate run uses
+# -tiling drawn_edge.
+tiling: portal
 # per-seam fallback (t450u): seams whose cut measured worse than the
 # straight line (cliff pairs, residual step, slope, kink, cells, corridor);
 # water counts first (t453u): a cut with fewer level-mismatch and shore
@@ -490,7 +500,7 @@ entries:
     decor:
       map: pay_arche_south
       style: village
-      count: 30
+      count: 15
       path: 6
       models:
         - {name: "페이욘\\뉴민가1.rsm", w: 11, d: 9, h: 10, weight: 3, kind: house}
@@ -548,6 +558,20 @@ entries:
     type: paint_style
     maps: [pay_arche_south, pay_fild15]
     sources: [payon, pay_arche, pay_fild02, pay_fild06, pay_fild03, pay_fild01]
+  - id: P60
+    request: "We should also add another pay_gld connect with those same cliffs connecting to pay_fild04 in the southeast corner (t469u)"
+    type: walled_join
+    maps: [pay_gld, pay_fild04]
+    walled_join: {a: pay_fild04, b: pay_gld, align: south, length: 80, width: 14}
+    notes: >-
+      pay_fild04 sits west of pay_gld and the two maps abut along x (east of 04,
+      west of pay_gld) after P38 cleared their overlap; there is no gap for a new
+      field. The southern 80 cells of that shared edge (the south-east corner of
+      pay_fild04) get a 14-cell walkable corridor with cliff walls on both sides,
+      matching the moc_fild25 treatment. No server portal exists here: this is a
+      visual/terrain connection only; walking it in the game would need a warp or
+      GAT change, which is not applied.
+
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
