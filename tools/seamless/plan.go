@@ -32,6 +32,9 @@ type PlanFile struct {
 	// SeamCutSkip lists "a/b" pairs kept straight (per-seam fallback).
 	SeamCut     bool     `yaml:"seam_cut"`
 	SeamCutSkip []string `yaml:"seam_cut_skip"`
+	// WaterAlign moves whole maps up or down so maps sharing a body of
+	// water show it at one level (t465u)
+	WaterAlign bool `yaml:"water_align"`
 	// Vanilla lists maps kept as shipped outside their seam strips (t447u).
 	Vanilla []string    `yaml:"vanilla"`
 	Entries []PlanEntry `yaml:"entries"`

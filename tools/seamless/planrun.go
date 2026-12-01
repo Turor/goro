@@ -86,6 +86,7 @@ type PlanReport struct {
 	Cliffs      *CliffReport    `json:"cliffs,omitempty"`
 	Corridors   *CorridorReport `json:"corridors,omitempty"`
 	SeamCuts    *SeamCutReport  `json:"seam_cuts,omitempty"`
+	WaterAlign  *WaterAlign     `json:"water_align,omitempty"`
 	Vanilla     []VanillaCheck  `json:"vanilla,omitempty"`
 	Cities      []CityCheck     `json:"cities_changed"`
 	CityMaps    []string        `json:"cities"`
@@ -282,6 +283,13 @@ func runPlan(args []string) error {
 			zb[n] = 0
 		}
 	}
+	// t465u: whole-map offsets so maps sharing water meet at one level
+	var walign *WaterAlign
+	if p.WaterAlign && os.Getenv("SEAMLESS_WATER_ALIGN") != "off" {
+		wa := alignWater(after, zb, smoothPairs(p, res, before, after, newSide), isNew)
+		walign = &wa
+		fmt.Println("water align: " + wa.summary())
+	}
 	hw := *after
 	hw.Z = zb
 	for _, nm := range newMaps {
@@ -433,7 +441,7 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -633,6 +641,9 @@ func (r PlanReport) markdown() string {
 	fmt.Fprintf(&b, "\nEstimated cells to edit in total: %d\n\n", r.EstCellsTotal)
 	if r.Cliffs != nil {
 		b.WriteString(r.Cliffs.markdown())
+	}
+	if r.WaterAlign != nil {
+		b.WriteString(r.WaterAlign.markdown() + "\n")
 	}
 	if r.SeamCuts != nil {
 		b.WriteString(r.SeamCuts.markdown() + "\n")

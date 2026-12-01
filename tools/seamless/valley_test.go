@@ -201,6 +201,7 @@ func TestPlanRegionPaths(t *testing.T) {
 		Vanilla     []VanillaCheck  `json:"vanilla"`
 		Corridors   *CorridorReport `json:"corridors"`
 		SeamCuts    *SeamCutReport  `json:"seam_cuts"`
+		WaterAlign  *WaterAlign     `json:"water_align"`
 		Cities      []CityCheck     `json:"cities_changed"`
 		CityMaps    []string        `json:"cities"`
 	}
@@ -413,6 +414,28 @@ func TestPlanRegionPaths(t *testing.T) {
 			if r.Adopted && r.Water != nil && 10*r.Water.MismatchC+r.Water.ShoreC+r.Water.FloodC > 10*r.Water.MismatchS+r.Water.ShoreS+r.Water.FloodS {
 				t.Errorf("seam %s/%s: cut has more water mismatch than the line: %+v", r.A, r.B, *r.Water)
 			}
+		}
+	}
+	// t465u: maps sharing water meet at one level; cities never move
+	if wa := rep.WaterAlign; wa == nil || len(wa.Edges) == 0 {
+		t.Errorf("no water alignment: %+v", wa)
+	} else {
+		t.Logf("water align: %s", wa.summary())
+		if wa.MaxLeft > 0.05 {
+			t.Errorf("water levels still differ by %.2f", wa.MaxLeft)
+		}
+		for n := range wa.Offsets {
+			if cityClass[n] || n == "gef_fild13" {
+				t.Errorf("fixed map %s moved by %.2f", n, wa.Offsets[n])
+			}
+		}
+		for _, want := range []string{"gef_fild07", "gef_fild05", "gef_fild04"} {
+			if _, ok := wa.Offsets[want]; !ok {
+				t.Errorf("Geffen river map %s not aligned", want)
+			}
+		}
+		if sc := rep.SeamCuts; sc != nil && sc.MismatchC != 0 {
+			t.Errorf("water level mismatch columns left after alignment: %d", sc.MismatchC)
 		}
 	}
 	// t455u: the seam passes never edit a city; only explicit entries
