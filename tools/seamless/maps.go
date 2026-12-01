@@ -103,6 +103,9 @@ type MapInfo struct {
 	// Flattened holds the stored height of every cell FlattenEdges moved
 	// (index -> original), so raw views can restore them.
 	Flattened map[int]float32 `json:"-"`
+	// FullDrawn makes the whole map count as authored terrain (drawn-edge
+	// connector fields: their flat flanks are the valley's own ground)
+	FullDrawn bool `json:"-"`
 	// Carved holds the stored height of every blocked cell a valley made
 	// walkable (index -> original height).
 	Carved map[int]float32 `json:"-"`

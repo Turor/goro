@@ -433,6 +433,42 @@ func sampleEntrance(w *World, z map[string]float64, field, gen string) (ValleyEn
 	}
 	fr := rectOf(w, field)
 	midT := (g.t0 + g.t1) / 2
+	// t483u: a field wider than its corridor can have its overlap centre
+	// out of entrance()'s reach of the road: aim at the generated field's own
+	// widest walkable run instead (only when the centre would miss it)
+	if gm := w.Maps[gen]; gm != nil && gm.Walk != nil && field != gen {
+		sg := g.s0 - 3
+		if g.a != gen {
+			sg = g.s1 + 3
+		}
+		gr := rectOf(w, gen)
+		if g.crossX {
+			sg = max(gr.X0, min(gr.X1, sg))
+		} else {
+			sg = max(gr.Y0, min(gr.Y1, sg))
+		}
+		grow := g.row(w, z, gen, sg)
+		if grow.entrance(midT) == midT {
+			bi, bl := -1, 0
+			for i := 0; i < len(grow.wk); {
+				if !grow.wk[i] {
+					i++
+					continue
+				}
+				j := i
+				for j+1 < len(grow.wk) && grow.wk[j+1] {
+					j++
+				}
+				if j-i+1 > bl {
+					bi, bl = i, j-i+1
+				}
+				i = j + 1
+			}
+			if bl >= 3 && bl < 60 {
+				midT = g.t0 + bi + bl/2
+			}
+		}
+	}
 	var row cliffRow
 	var hs []float64
 	found := false
@@ -568,6 +604,35 @@ func stubEntrance(w *World, z map[string]float64, field, gen string) (ValleyEnd,
 	return e, true
 }
 
+// valleyAxis is the line the floor and wall interpolation runs along: from
+// the middle of a's map to the middle of b's, except for a drawn connector
+// (t483u), whose floor grades from a's seam to b's seam so the road meets
+// each neighbour at the neighbour's own height.
+func valleyAxis(w *World, n string, a, b ValleyEnd) (Pt, Pt) {
+	pa, pb := w.Pos[a.Map], w.Pos[b.Map]
+	ca := Pt{pa.X + w.Maps[a.Map].W/2, pa.Y + w.Maps[a.Map].H/2}
+	cb := ca
+	if a.Map != b.Map && w.Maps[b.Map] != nil {
+		cb = Pt{pb.X + w.Maps[b.Map].W/2, pb.Y + w.Maps[b.Map].H/2}
+	}
+	if m := w.Maps[n]; m != nil && m.FullDrawn && a.Map != b.Map {
+		r := rectOf(w, n)
+		cx, cy := (r.X0+r.X1)/2, (r.Y0+r.Y1)/2
+		if abs(cb.Y-ca.Y) >= abs(cb.X-ca.X) {
+			ca, cb = Pt{cx, r.Y0}, Pt{cx, r.Y1}
+			if pa.Y > pb.Y {
+				ca, cb = cb, ca
+			}
+		} else {
+			ca, cb = Pt{r.X0, cy}, Pt{r.X1, cy}
+			if pa.X > pb.X {
+				ca, cb = cb, ca
+			}
+		}
+	}
+	return ca, cb
+}
+
 // paintFloorStrip keeps an 8-cell (or width) walkable deck at the graded
 // floor height between two ends, so raising banks cannot close the road.
 func paintFloorStrip(w *World, z map[string]float64, n string, a, b ValleyEnd, width int) int {
@@ -584,11 +649,7 @@ func paintFloorStrip(w *World, z map[string]float64, n string, a, b ValleyEnd, w
 	}
 	half := width / 2
 	p0 := w.Pos[n]
-	ca := Pt{w.Pos[a.Map].X + w.Maps[a.Map].W/2, w.Pos[a.Map].Y + w.Maps[a.Map].H/2}
-	cb := ca
-	if a.Map != b.Map && w.Maps[b.Map] != nil {
-		cb = Pt{w.Pos[b.Map].X + w.Maps[b.Map].W/2, w.Pos[b.Map].Y + w.Maps[b.Map].H/2}
-	}
+	ca, cb := valleyAxis(w, n, a, b)
 	dx, dy := cb.X-ca.X, cb.Y-ca.Y
 	den := float64(max(1, dx*dx+dy*dy))
 	changed := 0
@@ -703,10 +764,7 @@ func applyThrough(w *World, z map[string]float64, n string, a, b ValleyEnd) (int
 	lrise := clampRise(math.Max(a.LRise, b.LRise))
 	rrise := clampRise(math.Max(a.RRise, b.RRise))
 	// parameterise cells of G by how far they sit from A toward B
-	pa := w.Pos[a.Map]
-	pb := w.Pos[b.Map]
-	ca := Pt{pa.X + w.Maps[a.Map].W/2, pa.Y + w.Maps[a.Map].H/2}
-	cb := Pt{pb.X + w.Maps[b.Map].W/2, pb.Y + w.Maps[b.Map].H/2}
+	ca, cb := valleyAxis(w, n, a, b)
 	dx, dy := cb.X-ca.X, cb.Y-ca.Y
 	den := float64(dx*dx + dy*dy)
 	if den < 1 {
@@ -829,8 +887,7 @@ func stitchOverlap(w *World, z map[string]float64, gen string, end, a, b ValleyE
 			} else {
 				wx, wy = t, s
 			}
-			ca := Pt{w.Pos[a.Map].X + w.Maps[a.Map].W/2, w.Pos[a.Map].Y + w.Maps[a.Map].H/2}
-			cb := Pt{w.Pos[b.Map].X + w.Maps[b.Map].W/2, w.Pos[b.Map].Y + w.Maps[b.Map].H/2}
+			ca, cb := valleyAxis(w, gen, a, b)
 			dx, dy := cb.X-ca.X, cb.Y-ca.Y
 			den := float64(max(1, dx*dx+dy*dy))
 			tf := math.Max(0, math.Min(1, float64((wx-ca.X)*dx+(wy-ca.Y)*dy)/den))

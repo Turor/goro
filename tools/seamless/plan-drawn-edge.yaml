@@ -201,30 +201,11 @@ entries:
   - id: P24
     request: "A lot of the War of Emperium maps are missing (Payon, Prontera, Yuno, Aldebaran)"
     type: reclassify
-    maps: [prt_gld, pay_gld, alde_gld, gef_fild13, sch_gld, aru_gld, te_prt_gld, te_alde_gld]
+    maps: [pay_gld, alde_gld, gef_fild13, sch_gld, aru_gld, te_prt_gld, te_alde_gld]
     notes: >-
       the guild fields matched no class rule ("_gld"), so they were "other" and their edge portals
       stayed portals; built-in class defaults now mark them fields. Castles (prtg_cas01.. etc.) stay
       interiors; te_* WoE:TE copies of the same ground stay portal-only (variant).
-  - id: P25
-    request: "Adding Prontera guild castles means connecting fields for prontera 00 and 04, 05 and mjolnir 09, prontera field 02 and 06, and geffen field 13 and geffen field 09"
-    type: new_maps
-    maps: [prt_fild12, prt_fild13, prt_fild14, prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02, gef_fild09]
-    connectors:
-      - {name: prt_fild12, near: prt_fild04, far: prt_fild00, side: N, style: "Prontera meadow (prt_fild00/04 grass), the west road carried north with a gentle rise"}
-      - {name: prt_fild13, near: prt_fild05, far: mjolnir_09, side: N, style: "foothills: Prontera grass blending into Mjolnir rock, switchback road up to mjolnir_09"}
-      - {name: prt_fild14, near: prt_fild06, far: prt_fild02, side: N, style: "Prontera plains with the north-east road and a stream, guild-field approach toward prt_gld"}
-      # t415u: gef_fild13 (and its t403u east extension gef_fild13_east) left the seamless plan (P48)
-    # t415u: pinned to the shift the search found with gef_fild13 in the cut (before P48 dropped it), so the
-    # layout around Geffen and the Prontera connectors does not move
-    search: {dx: [-180, -180], dy: [320, 320], step: 20}
-    align: {a: prontera, b: prt_gld, offset: {x: -3, y: 332}, weight: 0, why: "the real entrance: Prontera north gate 156,360 -> prt_castle -> prt_gld 159,28"}
-    seam_overlap: 10
-    notes: >-
-      the four pairs cut the world in two (Prontera, its south and west fields and Izlude vs Mjolnir,
-      prt_fild00-03, prt_gld, Geffen north and beyond): their portals leave the seam solve and the north
-      side moves as one block by the searched shift; each connector fills the gap on its pair. Names are
-      proposals (prt_fild12-14, gef_fild15 are unused).
   - id: P26
     request: "All the dimensional rift Morroc zones should be added to the world map (rift field moc_fild21)"
     type: reclassify
@@ -306,8 +287,8 @@ entries:
       # t410u: "Payon field 12 should be a bridge across the lake connecting the two zones" - the field is a
       # lake (one water level, shores sloping from both maps' edges), the channel an 8-cell walkable bridge deck
       - {name: pay_fild12, near: pay_fild01, far: payon, side: N, valley: true, lake: true, width: 8, shore: 10, style: "lake crossed by a Payon wooden bridge from pay_fild01's north road to Payon's south gate"}
-      - {name: pay_fild13, near: pay_fild07, far: pay_fild08, side: N, valley: true, style: "longer pine valley between pay_fild07 and pay_fild08"}
-      - {name: pay_fild14, near: pay_fild10, far: pay_fild09, side: N, valley: true, style: "longer pine valley between pay_fild10 and pay_fild09"}
+      - {name: pay_fild13, near: pay_fild07, far: pay_fild08, side: N, valley: true, drawn: true, style: "longer pine valley between pay_fild07 and pay_fild08"}
+      - {name: pay_fild14, near: pay_fild10, far: pay_fild09, side: N, valley: true, drawn: true, style: "longer pine valley between pay_fild10 and pay_fild09"}
     search: {dx: [0, 160], dy: [20, 260], step: 10}
     seam_overlap: 10
     notes: >-
@@ -409,18 +390,6 @@ entries:
     smooth_max: 32
     notes: >-
       every Aldebaran join (both extensions, alde_gld) gets a channel and the terrain blend of P39 and is walked with A*
-  - id: P45
-    request: "We need a fild that connects prt_04 and mjolnir_09 adjacent to prt_12 and prt_13. Paint 12,13,and this new field with an intelligent prontera zone making sure the entrances are well connected (t416u); Create an inspired zone for prontera 14 to connect prontera 06 to prontera 02 (t417u)"
-    type: carve_region
-    maps: [prt_fild04, prt_fild00, prt_fild05, mjolnir_09, prt_fild06, prt_fild02]
-    width: 7
-    roads: true
-    wind: 2.5
-    smooth: 12
-    smooth_max: 24
-    notes: >-
-      the Prontera connector fields prt_fild12-14 get a road from one portal to the other (carved where
-      blocked, painted as road), prt_fild14's winds around its pond and hills (P50); every join is walked
   - id: P46
     request: "morroc field 7 needs to have its lower left corner, the part that overlaps with the ruins cut off, same with the northern edge (t413u)"
     type: crop
@@ -449,30 +418,11 @@ entries:
   - id: P49
     request: "The void fill bordering gef, and gef fil 00, and prt fild 00 and prt fild 12 and gef fild 01 and gef fild 09 should be water, but a mountain near geffen (t415u)"
     type: fill_style
-    maps: [geffen, gef_fild09, prt_fild12]
+    maps: [geffen, gef_fild09]
     # with gef_fild13 gone the ground south of Geffen is no longer an enclosed void, so the patch is made
     # from the uncovered cells of the rectangle the t409u fill (void_g0_4) used, in gef_fild09's frame
-    fill: {match: [geffen, gef_fild09, prt_fild12], style: water, shore: 4, mountain_near: geffen, mountain_radius: 70, mountain_height: 34,
+    fill: {match: [geffen, gef_fild09], style: water, shore: 4, mountain_near: geffen, mountain_radius: 70, mountain_height: 34,
            region: {map: gef_fild09, rect: [-43, 398, 698, 794]}}
-  - id: P50
-    request: "Create an inspired zone for prontera 14 to connect prontera 06 to prontera 02 (t417u)"
-    type: design
-    maps: [prt_fild14]
-    design:
-      map: prt_fild14
-      hills: 7
-      pond: true
-      trees: 70
-      tree_models:
-        - {name: "나무잡초꽃\\나무01.rsm", w: 3, d: 3, h: 11, kind: tree}
-        - {name: "나무잡초꽃\\나무02.rsm", w: 3, d: 3, h: 9, kind: tree}
-        - {name: "나무잡초꽃\\덤불02.rsm", w: 2, d: 2, h: 2, kind: tree}
-      ruins:
-        - {name: "프론테라\\성_기둥.rsm", w: 1.5, d: 1.5, h: 8, kind: ruin}
-    notes: >-
-      Prontera plains with rolling hills faded in away from both seams, a pond on the west side, tree
-      clusters off the road, a ring of broken castle pillars on a rise, and a road (P45, wind 2.5) winding
-      from prt_fild06's north road to prt_fild02's south road
   - id: P51
     request: "The fill texture that borders it should be water and then a intelligently drawn mountain plateau (t414u)"
     type: fill_style
@@ -538,22 +488,6 @@ entries:
     maps: [pay_fild13, pay_fild14]
     sources: [pay_fild07, pay_fild08, pay_fild09, pay_fild10, payon]
     notes: moc_fild24/25 keep the default (nearest neighbour map's tiles), so the desert runs into forest along them
-  - id: P57
-    request: "Paint 12,13,and this new field with an intelligent prontera zone (t416u)"
-    type: paint_style
-    maps: [prt_fild12, prt_fild13, prt_fild14, prt_fild15]
-    sources: [prt_fild00, prt_fild01, prt_fild02, prt_fild04, prt_fild05, prt_fild06, prt_fild08]
-  - id: P58
-    request: "We need a fild that connects prt_04 and mjolnir_09 adjacent to prt_12 and prt_13 (t416u)"
-    type: fill_style
-    maps: [prt_fild15, mjolnir_09, prt_fild04, prt_fild12, prt_fild13]
-    fill:
-      match: [mjolnir_09, prt_fild04, prt_fild12, prt_fild13]
-      style: meadow
-      name: prt_fild15
-      road_width: 7
-      trees: 40
-      roads: [{map: prt_fild04}, {map: mjolnir_09}, {map: prt_fild12}, {map: prt_fild13}]
   - id: P59
     request: "Payon village and the pay_fild02 - pay_fild06 field painted from Payon (t419u, t420u)"
     type: paint_style
@@ -573,6 +507,16 @@ entries:
       visual/terrain connection only; walking it in the game would need a warp or
       GAT change, which is not applied.
 
+  - id: P63
+    request: "The prontera guild castle should be pulled out of the current layout alongside the maps made to accommodate it (prt_fild12-15). prt_gld should still exist but only be accessible by portal (t483u)"
+    type: drop
+    maps: [prt_gld]
+    notes: >-
+      prt_gld (the Prontera guild field) leaves the seamless plan: it is not placed, and its warps (the castle
+      portals and prt_fild01's exit) stay classic portals. The connector fields that only existed to make room
+      for it (prt_fild12, prt_fild13, prt_fild14 and the prt_fild15 fill; P25, P45, P50, P57, P58) are removed with
+      it, so Prontera's fields (prt_fild00/04, 05/mjolnir_09, 02/06) meet by their own seams again.
+
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}
@@ -587,8 +531,7 @@ focus:
   - {name: morroc-height, title: "Morroc raised to moc_fild20's plane (P23)", maps: [morocc, moc_fild07, moc_fild12, moc_fild19, moc_ruins, moc_fild20, moc_fild11, cmd_fild08, prt_fild10, prt_fild11, moc_fild23, moc_fild16], margin: 60}
   - {name: glast-heim, title: "Glast Heim (glast_01) beside gef_fild06 after the class fix", maps: [glast_01, gef_fild06, gef_fild07, gef_fild04], margin: 60}
   - {name: aldebaran, title: "Aldebaran grown south and north (P42-P44): alde_gld clear of mjolnir_12 and yuno_fild12", maps: [aldebaran, aldebaran_south, aldebaran_north, alde_gld, mjolnir_12, yuno_fild01, yuno_fild12, mjolnir_11, mjolnir_10], margin: 40}
-  - {name: woe-fields, title: "War of Emperium fields: prt_gld, pay_gld, alde_gld, sch_gld, aru_gld", maps: [prt_gld, prt_fild01, pay_gld, payon, moc_fild02, alde_gld, aldebaran, sch_gld, yuno, aru_gld, ve_fild02], margin: 60}
-  - {name: prt-connectors, title: "Connector fields prt_fild12/13/14, gef_fild15 make room for prt_gld (P25)", maps: [prt_fild12, prt_fild13, prt_fild14, prt_fild00, prt_fild04, prt_fild05, mjolnir_09, prt_fild02, prt_fild06, gef_fild09, prt_gld, prt_fild01, prontera], margin: 60}
+  - {name: woe-fields, title: "War of Emperium fields: pay_gld, alde_gld, sch_gld, aru_gld (prt_gld is portal-only since t483u)", maps: [pay_gld, payon, moc_fild02, alde_gld, aldebaran, sch_gld, yuno, aru_gld, ve_fild02], margin: 60}
   - {name: rift, title: "Dimensional rift moc_fild20/22: teleport-only sheet since t407u (P01b P27)", maps: [moc_fild20, moc_fild22], margin: 60}
   - {name: dimensional-gap, title: "Dimensional Gap dali/dali02 as the walkable hub joining mid_camp (Splendide) and El Dicastes (P31, P33-P35)", maps: [dali, dali02, mid_camp, dic_fild02, dicastes01, spl_fild02], margin: 60}
   - {name: new-world, title: "Rift side: Splendide, Manuk, mid_camp, Mora, El Dicastes (P28-P30)", maps: [mid_camp, spl_fild02, man_fild01, splendide, manuk, mora, bif_fild02, dicastes01, dic_fild01], margin: 60}

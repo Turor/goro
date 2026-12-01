@@ -120,6 +120,9 @@ func detectDrawnBox(m *MapInfo) DrawnBox {
 		return DrawnBox{}
 	}
 	west, east, south, north := 0, m.W-1, 0, m.H-1
+	if m.FullDrawn {
+		return DrawnBox{West: west, East: east, South: south, North: north}
+	}
 	padW := linePadHeight(m, true, 0)
 	padE := linePadHeight(m, true, m.W-1)
 	padS := linePadHeight(m, false, 0)
@@ -430,29 +433,57 @@ func (w *World) solveDrawn(anchor string) {
 	w.Pos = map[string]Pt{}
 	visited := map[string]bool{}
 	var comps [][]string
+	// Tree edges are picked by rank, then discovery order: seams that touch a
+	// town come first (towns are never edited or extended, so a loop residual
+	// left on one can only be closed by the field's extension and breaks the
+	// walk), the rest keep the breadth-first order.
+	rank := func(p *Pair) int {
+		for _, n := range []string{p.A, p.B} {
+			if m := w.Maps[n]; m != nil && m.Class == "town" {
+				return 0
+			}
+		}
+		return 1
+	}
+	type fedge struct{ pi, from, rank, seq int }
 	walk := func(root string) {
 		comp := []string{root}
 		visited[root] = true
 		w.Pos[root] = Pt{}
-		q := []string{root}
-		for len(q) > 0 {
-			n := q[0]
-			q = q[1:]
+		var front []fedge
+		seq := 0
+		push := func(n string) {
 			for _, pi := range adj[n] {
-				p := w.Pairs[pi]
-				o, d := p.B, p.Offset
-				if n == p.B {
-					o, d = p.A, Pt{-p.Offset.X, -p.Offset.Y}
-				}
-				if visited[o] {
-					continue
-				}
-				visited[o] = true
-				p.TreeEdge = true
-				w.Pos[o] = w.Pos[n].Add(d)
-				comp = append(comp, o)
-				q = append(q, o)
+				front = append(front, fedge{pi: pi, rank: rank(w.Pairs[pi]), seq: seq})
+				seq++
 			}
+		}
+		push(root)
+		for len(front) > 0 {
+			bi := 0
+			for i, f := range front {
+				if f.rank < front[bi].rank || (f.rank == front[bi].rank && f.seq < front[bi].seq) {
+					bi = i
+				}
+			}
+			f := front[bi]
+			front = append(front[:bi], front[bi+1:]...)
+			p := w.Pairs[f.pi]
+			var n, o string
+			var d Pt
+			switch {
+			case visited[p.A] && !visited[p.B]:
+				n, o, d = p.A, p.B, p.Offset
+			case visited[p.B] && !visited[p.A]:
+				n, o, d = p.B, p.A, Pt{-p.Offset.X, -p.Offset.Y}
+			default:
+				continue
+			}
+			visited[o] = true
+			p.TreeEdge = true
+			w.Pos[o] = w.Pos[n].Add(d)
+			comp = append(comp, o)
+			push(o)
 		}
 		sort.Strings(comp)
 		comps = append(comps, comp)
