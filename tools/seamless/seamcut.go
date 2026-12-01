@@ -134,10 +134,70 @@ func waterLevel(w *World, z map[string]float64, n string) (float64, bool) {
 	if m.PondLevel != nil {
 		return z[n] + *m.PondLevel, true
 	}
-	if m.WaterLevel == nil {
+	if m.WaterLevel == nil || !hasVisibleWater(m) {
 		return 0, false
 	}
 	return z[n] + *m.WaterLevel, true
+}
+
+// hasVisibleWater is true when the map actually shows water, or its water
+// plane sits close enough to the ground that aligning it would not lift
+// the floor into the sky. A leftover GND/RSW plane tens of cells below
+// the terrain (mjolnir_04) is ignored.
+const phantomPlane = 30.0
+
+func hasVisibleWater(m *MapInfo) bool {
+	if m == nil {
+		return false
+	}
+	wet := 0
+	minH := math.Inf(1)
+	n := 0
+	if m.Water != nil {
+		for i, v := range m.Water {
+			if v != 0 {
+				wet++
+				if wet >= 20 {
+					return true
+				}
+			}
+			if i < len(m.Height) {
+				h := float64(m.Height[i])
+				if h < minH {
+					minH = h
+				}
+				n++
+				if m.WaterLevel != nil && h < *m.WaterLevel-0.2 {
+					wet++
+					if wet >= 20 {
+						return true
+					}
+				}
+			}
+		}
+	} else if len(m.Height) > 0 {
+		for _, h := range m.Height {
+			hf := float64(h)
+			if hf < minH {
+				minH = hf
+			}
+			n++
+			if m.WaterLevel != nil && hf < *m.WaterLevel-0.2 {
+				wet++
+				if wet >= 20 {
+					return true
+				}
+			}
+		}
+	}
+	if m.WaterLevel == nil {
+		return wet >= 20
+	}
+	if n == 0 {
+		return false
+	}
+	// the plane meets or nearly meets the ground
+	return minH <= *m.WaterLevel+phantomPlane
 }
 
 // wet is the water the client draws on a cell: GAT water or ground under

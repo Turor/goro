@@ -63,6 +63,7 @@ type floorPlane struct {
 	n         int
 	rise      float64
 	med       float64
+	r2        float64
 }
 
 // applyFloorFixes flattens unintended map-wide floor tilts and drops dry
@@ -83,23 +84,21 @@ func applyFloorFixes(w *World, z map[string]float64) FloorReport {
 		}
 		dry := !hasWaterPlane(m)
 		neigh, ok := neighbourSeamFloor(w, z, n)
-		if pl.rise >= floorTiltMin {
+		if pl.rise >= floorTiltMin && pl.r2 >= 0.80 {
 			flattenFloor(m, pl)
 			f := FloorFix{Map: n, Kind: "flatten", TiltX: round2(pl.ax * float64(m.W-1)), TiltY: round2(pl.ay * float64(m.H-1)), Rise: round2(pl.rise),
-				Detail: fmt.Sprintf("removed a map-wide floor tilt of %.1f (x %.1f, y %.1f); floor stays flat at %.1f", pl.rise, pl.ax*float64(m.W-1), pl.ay*float64(m.H-1), pl.med)}
+				Detail: fmt.Sprintf("removed a planar floor tilt of %.1f (R² %.2f; x %.1f, y %.1f); floor stays flat at %.1f", pl.rise, pl.r2, pl.ax*float64(m.W-1), pl.ay*float64(m.H-1), pl.med)}
 			if ok {
 				f.Seam = round2(neigh)
 				f.Detail += fmt.Sprintf("; north/east-style seams sit at %.1f", neigh)
 			}
 			rep.Fixes = append(rep.Fixes, f)
 			rep.Flattened++
-			// after flattening, a dry (or just flattened) map may still sit
-			// off its neighbours; the dry pass below handles no-water maps
-		} else if !dry {
-			// keep a short audit of near-tilts for the report
-			if pl.rise >= floorTiltMin/2 {
-				rep.Skipped = append(rep.Skipped, FloorFix{Map: n, Kind: "tilt_ok", Rise: round2(pl.rise), Detail: "floor tilt under the flatten threshold"})
-			}
+		} else if pl.rise >= floorTiltMin {
+			rep.Skipped = append(rep.Skipped, FloorFix{Map: n, Kind: "tilt_authored", Rise: round2(pl.rise), TiltX: round2(pl.ax * float64(m.W-1)), TiltY: round2(pl.ay * float64(m.H-1)),
+				Detail: fmt.Sprintf("floor rise %.1f but R² %.2f is below 0.80, left as authored relief", pl.rise, pl.r2)})
+		} else if !dry && pl.rise >= floorTiltMin/2 {
+			rep.Skipped = append(rep.Skipped, FloorFix{Map: n, Kind: "tilt_ok", Rise: round2(pl.rise), Detail: "floor tilt under the flatten threshold"})
 		}
 		if dry && ok {
 			// LS offset: move the map so its edge floor meets the neighbours
@@ -119,25 +118,7 @@ func applyFloorFixes(w *World, z map[string]float64) FloorReport {
 	return rep
 }
 
-func hasWaterPlane(m *MapInfo) bool {
-	if m == nil || m.WaterLevel == nil {
-		// still treat as wet if many water cells are marked
-		if m == nil || m.Water == nil {
-			return false
-		}
-		n := 0
-		for _, v := range m.Water {
-			if v != 0 {
-				n++
-				if n >= 20 {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	return true
-}
+func hasWaterPlane(m *MapInfo) bool { return hasVisibleWater(m) }
 
 func isFloorCell(m *MapInfo, x, y int, z, med, band float64) bool {
 	if !m.walk(x, y) {
@@ -212,6 +193,20 @@ func fitFloorPlane(m *MapInfo, z float64) floorPlane {
 	rx := math.Abs(ax * float64(max(1, m.W-1)))
 	ry := math.Abs(ay * float64(max(1, m.H-1)))
 	pl.rise = math.Hypot(rx, ry)
+	var ssRes, ssTot, mean float64
+	for _, z := range zs {
+		mean += z
+	}
+	mean /= float64(len(zs))
+	for i, z := range zs {
+		pred := ax*xs[i] + ay*ys[i] + c
+		d, t := z-pred, z-mean
+		ssRes += d * d
+		ssTot += t * t
+	}
+	if ssTot > 1e-9 {
+		pl.r2 = 1 - ssRes/ssTot
+	}
 	return pl
 }
 
