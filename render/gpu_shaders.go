@@ -352,28 +352,37 @@ fn enhanced_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixe
 	return lit_color(base, ambient + lighting.sun_color.rgb * sun_ndotl(normal) * visibility, points);
 }
 
-// SPRITE_FLOOR is the least light a sprite gets, as a fraction of white
+// SPRITE_FLOOR is the least light a lit sprite gets, as a fraction of white
 // tinted by the ambient colour: sprites are flat paintings and should read
 // close to Classic in full light and stay readable in caves.
+// SPRITE_SHADOW_FLOOR is the floor when the sprite stands in an object's
+// shadow, low enough that the character visibly darkens.
 const SPRITE_FLOOR: f32 = 0.72;
+const SPRITE_SHADOW_FLOOR: f32 = 0.48;
 
 // sprite_light is the Korangar entity model (debug.z): the sprite is an
 // upright cylinder facing the camera. The sun wraps around it (half
 // Lambert) so a lit character is near its painted colours, as in Classic.
-// It takes the sun shadow at a point lifted off the ground and moved toward
-// the sun, so neither its feet nor its own cast shadow darken it.
-fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+// It samples the sun or moon shadow at the feet and along the billboard,
+// both moved toward the light so the sprite's own caster card does not
+// darken it. The darker of the two samples is used so a character standing
+// in a building's shadow darkens as a whole, and a shadow falling across
+// the body still shows on that part of the sprite.
+fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel: vec2<f32>, feet: vec3<f32>) -> vec3<f32> {
 	let ambient = vec3<f32>(lighting.shadow_params.z, lighting.shadow_params.w, lighting.sun_color.w);
 	let ray = lighting.sun_dir.xyz;
 	var toward_sun = vec3<f32>(0.0, 1.0, 0.0);
 	if (length(ray) > 0.000001) {
 		toward_sun = -normalize(ray);
 	}
-	let visibility = shadow_visibility(world_pos + vec3<f32>(0.0, 0.35, 0.0) + toward_sun * 0.6, vec3<f32>(0.0));
+	let feet_vis = shadow_visibility(feet + vec3<f32>(0.0, 0.2, 0.0) + toward_sun * 0.6, vec3<f32>(0.0));
+	let body_vis = shadow_visibility(world_pos + toward_sun * 0.6, vec3<f32>(0.0));
+	let visibility = min(feet_vis, body_vis);
 	let wrap = 0.5 + 0.5 * sun_ndotl(normal);
 	let lit = ambient + lighting.sun_color.rgb * wrap * visibility;
 	let tint = ambient / max(max(max(ambient.r, ambient.g), ambient.b), 0.000001);
-	let floor_light = select(vec3<f32>(SPRITE_FLOOR), tint * SPRITE_FLOOR, max(max(ambient.r, ambient.g), ambient.b) > 0.000001);
+	let floor_amt = mix(SPRITE_SHADOW_FLOOR, SPRITE_FLOOR, visibility);
+	let floor_light = select(vec3<f32>(floor_amt), tint * floor_amt, max(max(ambient.r, ambient.g), ambient.b) > 0.000001);
 	let points = tile_point_term(world_pos, pixel, normal);
 	return lit_color(base, max(lit, floor_light), points);
 }
@@ -408,7 +417,7 @@ fn sprite_lightmap_glow(feet: vec3<f32>) -> vec3<f32> {
 // billboard_light picks the sprite lighting model.
 fn billboard_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, sprite_normal: vec3<f32>, sprite_pos: vec3<f32>, pixel: vec2<f32>, feet: vec3<f32>) -> vec3<f32> {
 	if (lighting.debug.z > 0.5) {
-		return sprite_light(base, sprite_normal, sprite_pos, pixel) + sprite_lightmap_glow(feet);
+		return sprite_light(base, sprite_normal, world_pos, pixel, feet) + sprite_lightmap_glow(feet);
 	}
 	return enhanced_light(base, normal, world_pos, pixel, false);
 }

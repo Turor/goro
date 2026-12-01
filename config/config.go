@@ -222,6 +222,7 @@ type RenderConfig struct {
 	FXAA               bool
 	EnhancedLighting   bool
 	StarlightNight     bool
+	ShadowQuality      string
 	VSync              bool
 	MaxFPS             int
 	FPS                bool
@@ -320,6 +321,7 @@ type UserSettings struct {
 	FXAA             bool
 	EnhancedLighting bool
 	StarlightNight   bool
+	ShadowQuality    string
 	BGMVolume        float64
 	SFXVolume        float64
 	NoShift          bool
@@ -399,6 +401,7 @@ func (cfg Config) SaveUserSettings(settings UserSettings) (string, error) {
 			"fxaa":              formatINIValueBool(settings.FXAA),
 			"enhanced_lighting": formatINIValueBool(settings.EnhancedLighting),
 			"starlight_night":   formatINIValueBool(settings.StarlightNight),
+			"shadow_quality":    settings.ShadowQuality,
 			"vsync":             formatINIValueBool(settings.VSync),
 			"max_fps":           strconv.Itoa(settings.MaxFPS),
 			"fps":               formatINIValueBool(settings.FPS),
@@ -491,6 +494,7 @@ func defaultConfig() Config {
 			Anisotropy:         8,
 			SmoothSprites:      true,
 			StarlightNight:     true,
+			ShadowQuality:      "high",
 			AsyncUI:            true,
 			VSync:              true,
 			MaxFPS:             DefaultMaxFPS,
@@ -627,6 +631,7 @@ func parseCLI(cfg *Config, args []string) error {
 	fs.BoolVar(&cfg.Render.FXAA, "fxaa", cfg.Render.FXAA, "enable FXAA on the resolved world color")
 	fs.BoolVar(&cfg.Render.EnhancedLighting, "enhanced-lighting", cfg.Render.EnhancedLighting, "shade the world from the map sun, tiled point lights, and a directional shadow")
 	fs.BoolVar(&cfg.Render.StarlightNight, "starlight-night", cfg.Render.StarlightNight, "with enhanced lighting, draw night as cool moonlight instead of a dim tint")
+	fs.StringVar(&cfg.Render.ShadowQuality, "shadow-quality", cfg.Render.ShadowQuality, "enhanced shadow quality: off, low, or high")
 	// Enhanced always uses the Korangar lighting model now; the old switch is accepted and ignored.
 	fs.Bool("korangar-lighting", false, "deprecated: enhanced lighting always uses the Korangar model")
 	fs.BoolVar(&cfg.Render.Bloom, "bloom", cfg.Render.Bloom, "enable subtle bloom for bright world pixels")
@@ -812,6 +817,13 @@ func applyConfigValue(cfg *Config, section, key, value string) error {
 		return setBool(value, &cfg.Render.EnhancedLighting)
 	case "render.starlightnight":
 		return setBool(value, &cfg.Render.StarlightNight)
+	case "render.shadowquality":
+		quality, ok := parseShadowQuality(value)
+		if !ok {
+			return fmt.Errorf("shadow quality must be off, low, or high")
+		}
+		cfg.Render.ShadowQuality = quality
+		return nil
 	case "render.korangarlighting":
 		// Removed: enhanced lighting always uses the Korangar model.
 		return nil
@@ -1152,4 +1164,17 @@ func resolveDataDir(value string) string {
 		return "."
 	}
 	return wd
+}
+
+func parseShadowQuality(value string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "high":
+		return "high", true
+	case "low":
+		return "low", true
+	case "off":
+		return "off", true
+	default:
+		return "high", false
+	}
 }

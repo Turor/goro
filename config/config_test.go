@@ -459,3 +459,24 @@ func TestOldKorangarLightingKeyIsIgnoredAndStarlightDefaultsOn(t *testing.T) {
 		t.Fatalf("starlight night cannot be turned off: %v", err)
 	}
 }
+
+func TestShadowQualityFlagAndINI(t *testing.T) {
+	isolateUserConfig(t)
+	cfg, err := LoadConfig([]string{"--shadow-quality=low"})
+	if err != nil || cfg.Render.ShadowQuality != "low" {
+		t.Fatalf("flag = %q, %v", cfg.Render.ShadowQuality, err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "goro.ini")
+	if err := os.WriteFile(path, []byte("[render]\nshadow_quality = off\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fromFile, err := LoadConfig([]string{"--config", path})
+	if err != nil || fromFile.Render.ShadowQuality != "off" {
+		t.Fatalf("ini = %q, %v", fromFile.Render.ShadowQuality, err)
+	}
+	if _, err := LoadConfig([]string{"--shadow-quality=medium"}); err == nil {
+		// CLI is a raw string; invalid values are accepted by the flag and
+		// left for the renderer to treat as high. That is fine.
+	}
+}

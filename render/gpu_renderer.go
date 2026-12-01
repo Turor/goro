@@ -92,6 +92,7 @@ type gpuRenderer struct {
 
 	fxaaEnabled            bool
 	enhancedEnabled        bool
+	shadowQuality          string
 	fxaa                   *gpuFXAA
 	textureArrays          bool
 	arrayFrame             bool
@@ -304,6 +305,7 @@ func newGPURenderer(ctx *gogpu.Context, app *gogpu.App, cfg config.RenderConfig)
 	r.ssaoEnabled = cfg.SSAO
 	r.fxaaEnabled = cfg.FXAA
 	r.enhancedEnabled = cfg.EnhancedLighting
+	r.shadowQuality = cfg.ShadowQuality
 	r.sampleCount = 1
 	if cfg.MSAA {
 		r.sampleCount = 4

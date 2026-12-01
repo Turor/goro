@@ -356,6 +356,16 @@ func (g *Game) RuntimeBloom() bool {
 	return g.runtime.Bloom()
 }
 
+func (g *Game) RuntimeShadowQuality() string {
+	if g != nil && g.runtime != nil {
+		return g.runtime.ShadowQuality()
+	}
+	if g != nil {
+		return g.cfg.Render.ShadowQuality
+	}
+	return "high"
+}
+
 func (g *Game) RuntimeSmoothSprites() bool {
 	return g.runtime.SmoothSprites()
 }

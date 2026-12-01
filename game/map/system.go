@@ -43,6 +43,8 @@ type System struct {
 	unbakedLighting     bool
 	// StarlightNight draws Enhanced nights as cool moonlight (starlight.go).
 	StarlightNight bool
+	skyClock       SkyClock
+	skyRSW         *res.RSW
 	waterRetain    *waterRetainCache
 }
 

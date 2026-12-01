@@ -76,6 +76,8 @@ type RuntimeSettings interface {
 	SetEnhancedLighting(bool)
 	StarlightNight() bool
 	SetStarlightNight(bool)
+	ShadowQuality() string
+	SetShadowQuality(string)
 }
 
 func (c Context) ScriptPath() string {

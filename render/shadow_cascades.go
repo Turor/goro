@@ -30,17 +30,53 @@ var ShadowCascadeExtents = [ShadowCascadeCount]float32{10, 28, 64}
 type ShadowCascades struct {
 	ViewProj   [ShadowCascadeCount][16]float32
 	TexelWorld [ShadowCascadeCount]float32
+	// Count is how many cascades to draw and sample this frame (0, 1, or 3).
+	Count int
 }
 
 // DirectionalShadowCascades fits the cascades around center for a sun whose
 // downward ray is direction.
 func DirectionalShadowCascades(center, direction [3]float32) ShadowCascades {
+	return DirectionalShadowCascadesFor(center, direction, ShadowQualityHigh)
+}
+
+// DirectionalShadowCascadesFor fits the cascades for a shadow quality:
+// off returns a zero Count, low one mid-range map, high the three splits.
+func DirectionalShadowCascadesFor(center, direction [3]float32, quality string) ShadowCascades {
 	var out ShadowCascades
+	n := ShadowCascadeCountFor(quality)
+	out.Count = n
+	if n <= 0 {
+		return out
+	}
+	if n == 1 {
+		out.ViewProj[0] = shadowCascadeMatrix(center, direction, ShadowLowExtent, shadowDepthReach, shadowCascadeSize)
+		out.TexelWorld[0] = 2 * ShadowLowExtent / shadowCascadeSize
+		return out
+	}
 	for i, extent := range ShadowCascadeExtents {
 		out.ViewProj[i] = shadowCascadeMatrix(center, direction, extent, shadowDepthReach, shadowCascadeSize)
 		out.TexelWorld[i] = 2 * extent / shadowCascadeSize
 	}
 	return out
+}
+
+// ActiveCount is how many cascades this set should draw and sample.
+func (c ShadowCascades) ActiveCount() int {
+	if c.Count < 0 {
+		return 0
+	}
+	if c.Count == 0 {
+		// Older callers left Count unset after filling all three maps.
+		if c.TexelWorld[0] == 0 && c.ViewProj[0] == ([16]float32{}) {
+			return 0
+		}
+		return ShadowCascadeCount
+	}
+	if c.Count > ShadowCascadeCount {
+		return ShadowCascadeCount
+	}
+	return c.Count
 }
 
 // shadowCascadeMatrix is an orthographic sun matrix of half width extent

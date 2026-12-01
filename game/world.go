@@ -1533,8 +1533,12 @@ func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
 	ctx.World.UnbakedLighting = enhanced
 	m.mapScene.SetUnbakedLighting(enhanced)
 	m.mapScene.StarlightNight = starlight
+	quality := ctx.Config.Render.ShadowQuality
+	if ctx.Runtime != nil {
+		quality = ctx.Runtime.ShadowQuality()
+	}
 	screen.SetLightDebug(ctx.Session != nil && ctx.Session.LightDebug)
-	m.mapScene.SubmitMapLighting(screen, ctx.World.GND, ctx.World.RSW, projection, enhanced)
+	m.mapScene.SubmitMapLighting(screen, ctx.World.GND, ctx.World.RSW, projection, enhanced, quality)
 	vertexFog := scene.SceneFog{}
 
 	if ctx.World.GND != nil {
