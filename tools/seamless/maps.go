@@ -136,6 +136,10 @@ type MapInfo struct {
 	Decor []Decor `json:"-"`
 	// PondLevel is the local water level of a designed field's pond
 	PondLevel *float64 `json:"-"`
+	// WaterLevel is the map's water plane (GND, else RSW; cells, up
+	// positive) and WaterType its texture set, when the map has one
+	WaterLevel *float64 `json:"-"`
+	WaterType  int      `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {
@@ -272,9 +276,19 @@ func loadCells(a *Archive, mi *MapInfo) error {
 			mi.BBox.Y1 = max(mi.BBox.Y1, y)
 		}
 	}
+	if raw, err := a.Read("data/" + mi.Name + ".gnd"); err == nil {
+		if g, err := res.ParseGND(raw); err == nil && g.Water.Present {
+			lvl := float64(g.Water.Level)
+			mi.WaterLevel, mi.WaterType = &lvl, int(g.Water.Type)
+		}
+	}
 	if raw, err := a.Read("data/" + mi.Name + ".rsw"); err == nil {
 		if rsw, err := res.ParseRSW(raw); err == nil {
 			mi.Models = len(rsw.Models)
+			if mi.WaterLevel == nil {
+				lvl := float64(rsw.Water.Level)
+				mi.WaterLevel, mi.WaterType = &lvl, int(rsw.Water.Type)
+			}
 		}
 	}
 	return nil

@@ -200,6 +200,7 @@ func TestPlanRegionPaths(t *testing.T) {
 		Cliffs      *CliffReport    `json:"cliffs"`
 		Vanilla     []VanillaCheck  `json:"vanilla"`
 		Corridors   *CorridorReport `json:"corridors"`
+		SeamCuts    *SeamCutReport  `json:"seam_cuts"`
 		Cities      []CityCheck     `json:"cities_changed"`
 		CityMaps    []string        `json:"cities"`
 	}
@@ -394,6 +395,24 @@ func TestPlanRegionPaths(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%s: no crossing width result", s)
+		}
+	}
+	// t450u/t453u: seams take a correspondence cut where it is better;
+	// cities keep the straight line and water never gets worse
+	if sc := rep.SeamCuts; sc == nil || sc.Adopted == 0 {
+		t.Errorf("no seam cut adopted: %+v", sc)
+	} else {
+		t.Logf("seam cuts: %s", sc.summary())
+		if sc.MismatchC > sc.MismatchS {
+			t.Errorf("seam cuts raise water level mismatches %d -> %d", sc.MismatchS, sc.MismatchC)
+		}
+		for _, r := range sc.Results {
+			if r.Adopted && (cityClass[r.A] || cityClass[r.B]) {
+				t.Errorf("city seam %s/%s cut off its line", r.A, r.B)
+			}
+			if r.Adopted && r.Water != nil && 10*r.Water.MismatchC+r.Water.ShoreC > 10*r.Water.MismatchS+r.Water.ShoreS {
+				t.Errorf("seam %s/%s: cut has more water mismatch than the line: %+v", r.A, r.B, *r.Water)
+			}
 		}
 	}
 	// t455u: the seam passes never edit a city; only explicit entries

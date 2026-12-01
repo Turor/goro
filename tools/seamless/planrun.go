@@ -85,6 +85,7 @@ type PlanReport struct {
 	VoidsAfter  *VoidStats      `json:"voids_after,omitempty"`
 	Cliffs      *CliffReport    `json:"cliffs,omitempty"`
 	Corridors   *CorridorReport `json:"corridors,omitempty"`
+	SeamCuts    *SeamCutReport  `json:"seam_cuts,omitempty"`
 	Vanilla     []VanillaCheck  `json:"vanilla,omitempty"`
 	Cities      []CityCheck     `json:"cities_changed"`
 	CityMaps    []string        `json:"cities"`
@@ -340,6 +341,16 @@ func runPlan(args []string) error {
 		hw = *after
 		hw.Z = zb
 	}
+	// t450u: correspondence-driven seam cuts, on the carved terrain before
+	// the blend (SEAMLESS_CUT=off runs the straight lines for comparison)
+	var cuts map[[2]string]map[int]int
+	var cutRep *SeamCutReport
+	if p.SeamCut && os.Getenv("SEAMLESS_CUT") != "off" {
+		c, cr := seamCuts(&hw, zb, smoothPairs(p, res, before, &hw, newSide), p.SeamCutSkip)
+		cuts, cutRep = c, &cr
+		hw.Cuts = cuts
+		fmt.Println("seam cuts: " + cr.summary())
+	}
 	// terrain blend across every carve_region seam (heights only)
 	if smoothRegions(p, res, before, &hw, zb, newSide) {
 		for _, n := range sortedKeys(hw.Maps) {
@@ -350,6 +361,7 @@ func runPlan(args []string) error {
 		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, Options{Keep: keep, Links: links})
 		hw = *after
 		hw.Z = zb
+		hw.Cuts = cuts
 	}
 	// t427u: join the cliffs on both sides of every crossing
 	var cliffs *CliffReport
@@ -418,7 +430,7 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -618,6 +630,9 @@ func (r PlanReport) markdown() string {
 	fmt.Fprintf(&b, "\nEstimated cells to edit in total: %d\n\n", r.EstCellsTotal)
 	if r.Cliffs != nil {
 		b.WriteString(r.Cliffs.markdown())
+	}
+	if r.SeamCuts != nil {
+		b.WriteString(r.SeamCuts.markdown() + "\n")
 	}
 	if r.Corridors != nil {
 		b.WriteString(r.Corridors.markdown())
