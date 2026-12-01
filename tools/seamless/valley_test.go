@@ -171,6 +171,8 @@ const (
 	smoothMaxWalkStep = 1.0 // same where both sides are walkable
 	smoothMaxSlope    = 2.0 // steepest cell-to-cell rise within 3 cells of the line
 	smoothMaxKink     = 1.2 // slope difference across the line
+	smoothCitySlope   = 3.5 // a city seam: the city's own slope at the cut is kept (t455u)
+	smoothCityKink    = 2.0
 	pathMaxStep       = 3.0 // steepest step on any A* join path
 )
 
@@ -192,14 +194,21 @@ func TestPlanRegionPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rep struct {
-		Entries     []PlanResult   `json:"entries"`
-		VoidsBefore *VoidStats     `json:"voids_before"`
-		VoidsAfter  *VoidStats     `json:"voids_after"`
-		Cliffs      *CliffReport   `json:"cliffs"`
-		Vanilla     []VanillaCheck `json:"vanilla"`
+		Entries     []PlanResult    `json:"entries"`
+		VoidsBefore *VoidStats      `json:"voids_before"`
+		VoidsAfter  *VoidStats      `json:"voids_after"`
+		Cliffs      *CliffReport    `json:"cliffs"`
+		Vanilla     []VanillaCheck  `json:"vanilla"`
+		Corridors   *CorridorReport `json:"corridors"`
+		Cities      []CityCheck     `json:"cities_changed"`
+		CityMaps    []string        `json:"cities"`
 	}
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		t.Fatal(err)
+	}
+	cityClass := map[string]bool{}
+	for _, n := range rep.CityMaps {
+		cityClass[n] = true
 	}
 	// t409u: no black voids between placed zones
 	if rep.VoidsBefore == nil || rep.VoidsAfter == nil {
@@ -264,7 +273,13 @@ func TestPlanRegionPaths(t *testing.T) {
 		for _, sm := range e.Region.Smooth {
 			a := sm.After
 			t.Logf("%s seam %s/%s: step %.2f -> %.2f, slope %.2f -> %.2f, kink %.2f -> %.2f", e.ID, sm.A, sm.B, sm.Before.MaxStep, a.MaxStep, sm.Before.MaxSlope, a.MaxSlope, sm.Before.MaxKink, a.MaxKink)
-			if a.MaxStep > smoothMaxStep || a.WalkStep > smoothMaxWalkStep || a.MaxSlope > smoothMaxSlope || a.MaxKink > smoothMaxKink {
+			slope, kink := smoothMaxSlope, smoothMaxKink
+			if cityClass[sm.A] || cityClass[sm.B] {
+				// t455u: the city side keeps its own slope at the cut, so
+				// only the field bends to meet it
+				slope, kink = smoothCitySlope, smoothCityKink
+			}
+			if a.MaxStep > smoothMaxStep || a.WalkStep > smoothMaxWalkStep || a.MaxSlope > slope || a.MaxKink > kink {
 				t.Errorf("%s: seam %s/%s not smooth: %+v", e.ID, sm.A, sm.B, a)
 			}
 		}
@@ -351,5 +366,59 @@ func TestPlanRegionPaths(t *testing.T) {
 	}
 	for s := range want {
 		t.Errorf("%s: no cliff result", s)
+	}
+	// t448u: every crossing at least max(6, min floor gap) wide, unless a
+	// city side holds it narrow, the opening was put back, or the crossing
+	// has no A* path between its arrivals in the first place
+	if rep.Corridors == nil {
+		t.Fatal("plan has no crossing widths")
+	}
+	t.Logf("corridors: %s", rep.Corridors.summary())
+	for _, cs := range rep.Corridors.Results {
+		if cs.After+corrTol < float64(cs.Want) && cs.Skip == "" && cs.Cells == 0 {
+			t.Errorf("%s: %.2f wide, want %d, and nothing was opened", cs.Seam, cs.After, cs.Want)
+		}
+		if cs.PathBefore.Found && (!cs.Path.Found || cs.Path.MaxStep > math.Max(cs.PathBefore.MaxStep, corrStep)+0.01) {
+			t.Errorf("%s: widening broke the walk %+v", cs.Seam, cs.Path)
+		}
+	}
+	for _, s := range []string{"pay_fild02 / pay_fild03", "pay_fild03 / pay_fild07", "gef_fild07 / gef_fild13"} {
+		found := false
+		for _, cs := range rep.Corridors.Results {
+			if cs.Seam == s {
+				found = true
+				if cs.After+corrTol < float64(cs.Want) {
+					t.Errorf("%s: %.2f wide, want %d", s, cs.After, cs.Want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no crossing width result", s)
+		}
+	}
+	// t455u: the seam passes never edit a city; only explicit entries
+	// (P39 Payon roads, P41 Geffen walls and paths, P42-P44 Aldebaran) may
+	cityOK := map[string]bool{"payon": true, "pay_arche": true, "geffen": true, "aldebaran": true}
+	for _, cc := range rep.Cities {
+		if !cityOK[cc.Map] {
+			t.Errorf("city %s changed: %+v", cc.Map, cc)
+		}
+	}
+	// t449u/t454u: moc_fild12 starts at Morroc's south edge, ends with its
+	// south cliffs on moc_fild18's lower tier, and no longer climbs south
+	var rg *RegradeResult
+	for _, e := range rep.Entries {
+		if e.ID == "P62" {
+			b, _ := json.Marshal(e.Feature)
+			rg = &RegradeResult{}
+			_ = json.Unmarshal(b, rg)
+		}
+	}
+	if rg == nil || rg.Skip != "" {
+		t.Fatalf("P62 regrade missing: %+v", rg)
+	}
+	t.Logf("P62: %+v", *rg)
+	if math.Abs(rg.CliffAfter-rg.SouthTier) > 0.5 || rg.ClimbAfter > 1 || rg.ClimbBefore < 20 {
+		t.Errorf("moc_fild12 regrade: %+v", *rg)
 	}
 }

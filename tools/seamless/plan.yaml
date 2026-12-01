@@ -20,6 +20,8 @@ fill_voids: true
 void_gap: 64
 # t427u: pair and join the cliffs that run toward every crossing on both maps
 match_cliffs: true
+# t448u: every crossing at least max(6, min floor gap) wide (city side never edited)
+widen_crossings: true
 # t447u: Britoniah comes back as shipped (terrain, models, castle portals); only its seam strip changes
 vanilla: [gef_fild13]
 entries:
@@ -59,7 +61,7 @@ entries:
     type: keep_portal
     maps: [gef_fild13, gef_fild09]
     notes: >-
-      t447u: the valley link is gone; gef_fild13 (vanilla Britoniah) sits at its gef_fild07 portal (P61) as a
+      t447u: the valley link is gone; gef_fild13 (vanilla Britoniah) sits at its gef_fild07 portal as a
       plain crossing. Its other field portal, gef_fild09 23,56 <-> gef_fild13 380,56, stays a classic portal
       (out of the seam solve) so gef_fild13 is placed by gef_fild07 alone.
   - id: P06
@@ -162,6 +164,13 @@ entries:
     match: {morocc: moc_fild20}
     # moc_fild20 is teleport-only (P01b): Morroc meets its plane at the old east-gate placement (moc005)
     match_at: {moc_fild20: {x: 263, y: 30}}
+  - id: P62
+    request: "Morroc fild 12 shouldn't be sloping upwards towards the south (t449u); its northern edge should start at the same vertical height as Morroc's southern edge (t454u)"
+    type: regrade
+    maps: [moc_fild12]
+    # the field's floor runs straight from Morroc's south edge (fixed: cities are never edited, t455u)
+    # to the moc_fild18 seam, where moc_fild12's south cliffs meet moc_fild18's lower north cliff tier
+    regrade: {north: morocc, south: moc_fild18, south_tier: lower}
   - id: P24
     request: "A lot of the War of Emperium maps are missing (Payon, Prontera, Yuno, Aldebaran)"
     type: reclassify
@@ -409,7 +418,7 @@ entries:
     type: drop
     maps: [gef_fild13_east]
     notes: >-
-      t447u: gef_fild13 itself is back (P61); only the t403u east extension stays out
+      t447u: gef_fild13 itself is back (vanilla, crossed from gef_fild07); only the t403u east extension stays out
   - id: P49
     request: "The void fill bordering gef, and gef fil 00, and prt fild 00 and prt fild 12 and gef fild 01 and gef fild 09 should be water, but a mountain near geffen (t415u)"
     type: fill_style

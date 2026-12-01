@@ -81,10 +81,13 @@ type PlanReport struct {
 	EstCellsTotal  int             `json:"est_cells_total"`
 	Alternatives   []Alternative   `json:"alternatives,omitempty"`
 	// Voids between placed zones before and after the fill patches
-	VoidsBefore *VoidStats     `json:"voids_before,omitempty"`
-	VoidsAfter  *VoidStats     `json:"voids_after,omitempty"`
-	Cliffs      *CliffReport   `json:"cliffs,omitempty"`
-	Vanilla     []VanillaCheck `json:"vanilla,omitempty"`
+	VoidsBefore *VoidStats      `json:"voids_before,omitempty"`
+	VoidsAfter  *VoidStats      `json:"voids_after,omitempty"`
+	Cliffs      *CliffReport    `json:"cliffs,omitempty"`
+	Corridors   *CorridorReport `json:"corridors,omitempty"`
+	Vanilla     []VanillaCheck  `json:"vanilla,omitempty"`
+	Cities      []CityCheck     `json:"cities_changed"`
+	CityMaps    []string        `json:"cities"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -131,6 +134,12 @@ func runPlan(args []string) error {
 	}
 	defer a.Close()
 	vorig := snapVanilla(maps)
+	corig := snapCities(maps)
+	if os.Getenv("SEAMLESS_DUMP0") != "" {
+		os.Setenv("SEAMLESS_DUMP", os.Getenv("SEAMLESS_DUMP0"))
+		dumpMaps(&World{Maps: maps, Pos: map[string]Pt{}}, map[string]float64{})
+		os.Setenv("SEAMLESS_DUMP", "")
+	}
 	before := BuildWorld(maps, warps, c.thresh, c.anchor)
 	// t415u: dropped maps leave the seamless plan (their warps stay portals)
 	maps, warps, dropRes := applyDrops(p, maps, warps)
@@ -314,6 +323,9 @@ func runPlan(args []string) error {
 			}
 		}
 	}
+	dumpMaps(&hw, zb)
+	// t449u: fields re-graded between two neighbours, before any seam edit
+	applyRegrades(p, res, &hw, zb)
 	// t413u crops and t417u designed fields come before the carves
 	applyCrops(p, res, &hw, true)
 	applyDesigns(p, res, &hw, newSide)
@@ -341,10 +353,21 @@ func runPlan(args []string) error {
 	}
 	// t427u: join the cliffs on both sides of every crossing
 	var cliffs *CliffReport
+	var gaps map[gapKey][2]int
+	if p.WidenCrossings {
+		gaps = measureGaps(&hw)
+	}
 	if p.MatchCliffs {
 		cr := matchCliffs(&hw, zb)
 		cliffs = &cr
 		fmt.Println("cliffs: " + cr.summary())
+	}
+	// t448u: every crossing at least max(6, min floor gap) wide
+	var corr *CorridorReport
+	if p.WidenCrossings {
+		cw := widenCrossings(&hw, zb, gaps)
+		corr = &cw
+		fmt.Println("corridors: " + cw.summary())
 	}
 	// re-assert crops over the seam blend, then the models and walls
 	applyCrops(p, res, &hw, false)
@@ -395,7 +418,7 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -504,7 +527,17 @@ func runPlan(args []string) error {
 		}
 		fmt.Printf("voids: %d cells between zones (%d in holes, %d in gaps between joined maps) -> %d after %d fill patches\n", vs.Cells, vs.HoleCells, vs.GapCells, va.Cells, vs.Patches)
 	}
-	if len(vorig) > 0 {
+	if v := os.Getenv("SEAMLESS_DUMP_END"); v != "" {
+		os.Setenv("SEAMLESS_DUMP", v)
+		dumpMaps(ew, zb)
+	}
+	rep.Cities = checkCities(ew, corig)
+	rep.CityMaps = sortedKeys(corig)
+	fmt.Printf("cities: %d of %d with visible cells changed\n", len(rep.Cities), len(corig))
+	for _, cc := range rep.Cities {
+		fmt.Printf("  city %s: %d cells changed (%d walk, max height change %.2f, deepest %d in)\n", cc.Map, cc.Changed, cc.Walk, cc.MaxShift, cc.MaxDepth)
+	}
+	if len(vorig) > 0 || len(corig) > 0 {
 		rep.Vanilla = checkVanilla(ew, zb, vorig, warps)
 		for _, vc := range rep.Vanilla {
 			fmt.Printf("vanilla %s: %d cells changed (deepest %d cells in, max height change %.2f), crossings %v\n", vc.Map, vc.Changed, vc.MaxDepth, vc.MaxShift, vc.Neighbour)
@@ -585,6 +618,9 @@ func (r PlanReport) markdown() string {
 	fmt.Fprintf(&b, "\nEstimated cells to edit in total: %d\n\n", r.EstCellsTotal)
 	if r.Cliffs != nil {
 		b.WriteString(r.Cliffs.markdown())
+	}
+	if r.Corridors != nil {
+		b.WriteString(r.Corridors.markdown())
 	}
 	b.WriteString("## Before / after\n\n| metric | before | after |\n|---|---|---|\n")
 	row := func(n string, x, y any) { fmt.Fprintf(&b, "| %s | %v | %v |\n", n, x, y) }
