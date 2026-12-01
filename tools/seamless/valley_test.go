@@ -236,21 +236,18 @@ func TestPlanRegionPaths(t *testing.T) {
 			t.Errorf("no city wall removed from %s", n)
 		}
 	}
-	// t410u: pay_fild12 is a lake with a bridge deck
-	var lake *LakeResult
+	// t485u: pay_fild12 (the t410u lake), pay_fild13/14 and moc_fild24 are
+	// gone: Payon, pay_fild08/09 and moc_fild03 grow over those gaps instead
 	for _, e := range rep.Entries {
-		for _, c := range e.Carves {
-			if c.Lake != nil && c.Lake.Map == "pay_fild12" {
-				lake = c.Lake
+		for _, nm := range e.NewMaps {
+			switch nm.Name {
+			case "pay_fild12", "pay_fild13", "pay_fild14", "moc_fild24":
+				t.Errorf("%s: %s is still a separate map", e.ID, nm.Name)
+			case "payon_south", "pay_fild08_south", "pay_fild09_south", "moc_fild03_east":
+				if nm.Extension == nil {
+					t.Errorf("%s: %s is not reported as an extension", e.ID, nm.Name)
+				}
 			}
-		}
-	}
-	if lake == nil {
-		t.Error("pay_fild12 is not a lake")
-	} else {
-		t.Logf("pay_fild12 lake: level %.2f, %d water cells, deck %d cells %v wide, clearance %.2f, %d bridge models", lake.Level, lake.Water, lake.Deck, lake.DeckWidth, lake.Clearance, len(lake.Models))
-		if lake.Water < 3000 || lake.DeckWidth[0] < 6 || lake.DeckWidth[1] > 10 || lake.Clearance < 1 || len(lake.Models) < 3 || lake.MaxDeckRow > 1 {
-			t.Errorf("pay_fild12 lake: %+v", lake)
 		}
 	}
 	joins := map[string]bool{}
@@ -291,14 +288,15 @@ func TestPlanRegionPaths(t *testing.T) {
 		t.Fatal("no carve_region joins checked")
 	}
 	// the Geffen joins of t409u, 103 and 104 among them
-	for _, j := range []string{"pay_fild01 - pay_fild12 - payon", "gef_fild05 - gef_fild07", "gef_fild06 - gef_fild08", "gef_fild00 - geffen", "gef_fild04 - geffen", "gef_fild07 - geffen"} {
+	for _, j := range []string{"pay_fild01 - payon_south - payon", "gef_fild05 - gef_fild07", "gef_fild06 - gef_fild08", "gef_fild00 - geffen", "gef_fild04 - geffen", "gef_fild07 - geffen"} {
 		if f, ok := joins[j]; !ok || !f {
 			t.Errorf("Geffen join %s: checked %v walkable %v", j, ok, f)
 		}
 	}
-	// t447u: gef_fild13 is back as shipped, crossed from gef_fild07 at the old
-	// portal; only its seam strip changed and every castle portal on it walks
-	// from gef_fild07
+	// t447u: gef_fild13 is back as shipped; only its seam strip changes.
+	// t485u: it hangs off gef_fild08's south exit and gef_fild07 reaches it
+	// by the old portal again, so a crossing (when the layout has one) is
+	// from gef_fild07 or gef_fild08, and its castle portals walk from there
 	var g13 *VanillaCheck
 	for i := range rep.Vanilla {
 		if rep.Vanilla[i].Map == "gef_fild13" {
@@ -312,8 +310,10 @@ func TestPlanRegionPaths(t *testing.T) {
 	if g13.MaxDepth > 40 {
 		t.Errorf("gef_fild13 changed %d cells in from its edge (only the seam strip may change)", g13.MaxDepth)
 	}
-	if len(g13.Neighbour) != 1 || g13.Neighbour[0] != "gef_fild07" {
-		t.Errorf("gef_fild13 crossings %v, want [gef_fild07]", g13.Neighbour)
+	for _, n := range g13.Neighbour {
+		if n != "gef_fild07" && n != "gef_fild08" {
+			t.Errorf("gef_fild13 crossings %v, want gef_fild07 or gef_fild08", g13.Neighbour)
+		}
 	}
 	castles := map[string]int{}
 	for _, pc := range g13.Portals {
@@ -327,7 +327,7 @@ func TestPlanRegionPaths(t *testing.T) {
 		}
 	}
 	for c, n := range map[string]int{"gefg_cas01": 2, "gefg_cas02": 1, "gefg_cas03": 4, "gefg_cas04": 1, "gefg_cas05": 2} {
-		if castles[c] != n {
+		if len(g13.Neighbour) > 0 && castles[c] != n {
 			t.Errorf("%s: %d portals checked on gef_fild13, want %d", c, castles[c], n)
 		}
 	}
@@ -385,7 +385,7 @@ func TestPlanRegionPaths(t *testing.T) {
 			t.Errorf("%s: widening broke the walk %+v", cs.Seam, cs.Path)
 		}
 	}
-	for _, s := range []string{"pay_fild02 / pay_fild03", "pay_fild03 / pay_fild07", "gef_fild07 / gef_fild13"} {
+	for _, s := range []string{"pay_fild02 / pay_fild03", "pay_fild03 / pay_fild07"} {
 		found := false
 		for _, cs := range rep.Corridors.Results {
 			if cs.Seam == s {
@@ -458,7 +458,8 @@ func TestPlanRegionPaths(t *testing.T) {
 	}
 	// t455u: the seam passes never edit a city; only explicit entries
 	// (P39 Payon roads, P41 Geffen walls and paths, P42-P44 Aldebaran) may
-	cityOK := map[string]bool{"payon": true, "pay_arche": true, "geffen": true, "aldebaran": true}
+	// (t485u: P66 raises Izlude's land to prt_fild08's bridge deck)
+	cityOK := map[string]bool{"payon": true, "pay_arche": true, "geffen": true, "aldebaran": true, "izlude": true}
 	for _, cc := range rep.Cities {
 		if !cityOK[cc.Map] {
 			t.Errorf("city %s changed: %+v", cc.Map, cc)

@@ -91,6 +91,7 @@ type PlanEntry struct {
 	Field        *FieldSpec        `yaml:"field,omitempty"`       // new_field: a connector field placed by offset
 	Fill         *FillSpec         `yaml:"fill,omitempty"`        // fill_style: a void fill patch restyled
 	Guards       []GuardSpec       `yaml:"guards,omitempty"`
+	Level        *LevelSpec        `yaml:"level,omitempty"`       // level: re-seat a map's floor, offset or land against neighbours (t485u)
 	Regrade      *RegradeSpec      `yaml:"regrade,omitempty"`     // regrade: a field's floor re-graded between two neighbours (t449u)      // walls: guarded entrances walled off
 	Decor        *DecorSpec        `yaml:"decor,omitempty"`       // decorate: models added along a map
 	WalledJoin   *WalledJoinSpec   `yaml:"walled_join,omitempty"` // walled_join: corridor + cliffs on an existing edge
@@ -160,7 +161,7 @@ type PlanFocus struct {
 // two maps have no portal pair yet).
 var linkTypes = map[string]bool{"link": true, "extend_path": true, "valley": true, "plateau": true, "beach": true, "walkable_overlap": true}
 
-var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true, "regrade": true, "walled_join": true}
+var planTypes = map[string]bool{"keep_portal": true, "merge": true, "bridge_move": true, "portal_move": true, "extend_plain": true, "reclassify": true, "height_offset": true, "new_map": true, "new_maps": true, "carve_region": true, "remove_walls": true, "drop": true, "crop": true, "new_field": true, "fill_style": true, "walls": true, "decorate": true, "bridge": true, "design": true, "paint_style": true, "regrade": true, "walled_join": true, "level": true}
 
 func LoadPlan(path string) (*PlanFile, error) {
 	raw, err := os.ReadFile(path)

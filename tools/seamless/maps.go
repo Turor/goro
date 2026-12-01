@@ -103,6 +103,10 @@ type MapInfo struct {
 	// Flattened holds the stored height of every cell FlattenEdges moved
 	// (index -> original), so raw views can restore them.
 	Flattened map[int]float32 `json:"-"`
+	// RimDips holds the stored height of every rim cell FillRimDips raised
+	// (index -> original). Drawn-edge detection reads the original, so the
+	// fix does not move any map in the layout.
+	RimDips map[int]float32 `json:"-"`
 	// FullDrawn makes the whole map count as authored terrain (drawn-edge
 	// connector fields: their flat flanks are the valley's own ground)
 	FullDrawn bool `json:"-"`

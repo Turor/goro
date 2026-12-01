@@ -729,7 +729,7 @@ func checkRegions(p *PlanFile, res []PlanResult, before, w *World, z map[string]
 		all := append([]string(nil), reg.Maps...)
 		for _, n := range sortedKeys(sides) {
 			cs := sides[n]
-			if _, ok := w.Pos[n]; ok && (containsStr(reg.Maps, cs.Near) || containsStr(reg.Maps, cs.Far)) {
+			if _, ok := w.Pos[n]; ok && !containsStr(all, n) && (containsStr(reg.Maps, cs.Near) || containsStr(reg.Maps, cs.Far)) {
 				all = append(all, n)
 			}
 		}

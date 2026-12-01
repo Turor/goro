@@ -115,21 +115,8 @@ func applyFloorFixes(w *World, z map[string]float64) FloorReport {
 			}
 		}
 	}
-	// t479u: mjolnir_10's floor is a shallow diagonal (poor R²) from the
-	// north/east seam blend. Flatten the interior to its median and fade
-	// only a short edge band so those neighbours still meet it.
-	for _, n := range []string{"mjolnir_10"} {
-		m := w.Maps[n]
-		if m == nil || m.Walk == nil || fixedTerrain(m) || m.Vanilla {
-			continue
-		}
-		f, ok := flattenInteriorFloor(m, z[n], 16)
-		if ok {
-			f.Map = n
-			rep.Fixes = append(rep.Fixes, f)
-			rep.Flattened++
-		}
-	}
+	// t485u: mjolnir_10 is levelled by its plan entry (type level), which
+	// takes every walkable cell, not only those near the old median
 	return rep
 }
 
@@ -306,54 +293,4 @@ func neighbourSeamFloor(w *World, z map[string]float64, n string) (float64, bool
 		return 0, false
 	}
 	return median(hs), true
-}
-
-func flattenInteriorFloor(m *MapInfo, z float64, fade int) (FloorFix, bool) {
-	var hs []float64
-	for y := fade; y < m.H-fade; y++ {
-		for x := fade; x < m.W-fade; x++ {
-			if !m.walk(x, y) || isWater(m, y*m.W+x) {
-				continue
-			}
-			hs = append(hs, z+float64(m.height(x, y)))
-		}
-	}
-	if len(hs) < 50 {
-		return FloorFix{}, false
-	}
-	med := median(hs)
-	band := 8.0 // mild floor ramps (the mjolnir_10 diagonal is ~5)
-	n := 0
-	var maxd float64
-	for y := 0; y < m.H; y++ {
-		for x := 0; x < m.W; x++ {
-			if !m.walk(x, y) || isWater(m, y*m.W+x) {
-				continue
-			}
-			h := z + float64(m.height(x, y))
-			if math.Abs(h-med) > band {
-				continue // leave cliffs and real hills
-			}
-			edge := min(x, y, m.W-1-x, m.H-1-y)
-			t := 0.0
-			if fade > 0 && edge < fade {
-				t = 1 - float64(edge)/float64(fade)
-			}
-			want := med*(1-t) + h*t
-			d := want - h
-			if math.Abs(d) < 0.01 {
-				continue
-			}
-			m.Height[y*m.W+x] += float32(d)
-			n++
-			if math.Abs(d) > maxd {
-				maxd = math.Abs(d)
-			}
-		}
-	}
-	if n == 0 {
-		return FloorFix{}, false
-	}
-	return FloorFix{Kind: "flatten_interior", Rise: round2(maxd),
-		Detail: fmt.Sprintf("interior floor flattened to %.1f (%d cells, max shift %.1f, %d-cell edge fade)", med, n, maxd, fade)}, true
 }
