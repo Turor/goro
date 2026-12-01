@@ -71,8 +71,8 @@ func (w *InventoryBagWindow) ShowEtcTabForShot() { w.tab = inventoryBagTabEtc }
 // InventoryBagShotSize is the bag's design size; the shot draws it at 0,0.
 func InventoryBagShotSize() (int, int) { return inventoryBagWidth, inventoryBagHeight }
 
-// ItemHoverPreviewShotRect is where the hover description opens beside a
-// window owner for a pointer at (x, y).
+// ItemHoverPreviewShotRect is where the hover description docks: its
+// top-left corner is the owner window's top-right corner.
 func ItemHoverPreviewShotRect(screenW, screenH, w, h int, owner image.Rectangle, x, y int) image.Rectangle {
-	return itemHoverPreviewRect(screenW, screenH, w, h, owner, x, y)
+	return itemHoverPreviewRect(w, h, owner)
 }

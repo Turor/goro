@@ -17,8 +17,8 @@ type ItemWindows struct {
 	descriptions  []*ItemInfoWindow
 	illustrations []*CardIllustrationWindow
 	book          BookWindow
-	// hover is the description that pops up while hovering a bag or cart
-	// item; right-click still pins a copy into descriptions.
+	// hover is the description pane docked to the bag or cart. Right-click
+	// pins that pane rather than opening a second floating copy.
 	hover itemHoverPreview
 }
 
@@ -62,6 +62,7 @@ func (w *ItemWindows) Update(ctx Context, assets AssetProvider) (bool, error) {
 			return true, nil
 		}
 	}
+	w.SyncHoverPane(ctx)
 	if w.hover.open() && w.hover.info.Update(ctx, assets) {
 		return true, nil
 	}

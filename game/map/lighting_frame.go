@@ -42,7 +42,7 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 	if enhanced {
 		sun.LightmapGlow = lightmapGlow()
 		if sun.LightmapGlow > 0 {
-			sun.GlowMap = m.spriteGlowMap(gnd)
+			sun.GlowMap = m.spriteGlowMap(gnd, rsw)
 		}
 		day := sceneLightingFromRSW(rsw)
 		indoor := !starlightOutdoor(day)
@@ -82,8 +82,9 @@ func (m *System) LastLightStats() LightStats {
 	return m.lightStats
 }
 
-// mapPointLights converts the RSW light objects to scene-space point lights
-// once per map. Colors are the file's 0-1 floats; ranges use the position scale.
+// mapPointLights converts the RSW light objects, plus curated model lamps
+// with no nearby RSW light, to scene-space point lights once per map.
+// Colors are the file's 0-1 floats; ranges use the position scale.
 func (m *System) mapPointLights(gnd *res.GND, rsw *res.RSW) []render.PointLight {
 	if rsw == nil || gnd == nil {
 		m.pointLights, m.pointLightsRSW, m.pointLightsGND = nil, nil, nil
@@ -91,6 +92,18 @@ func (m *System) mapPointLights(gnd *res.GND, rsw *res.RSW) []render.PointLight 
 	}
 	if m.pointLightsRSW == rsw && m.pointLightsGND == gnd {
 		return m.pointLights
+	}
+	lights := rswMapPointLights(gnd, rsw)
+	lights = append(lights, modelLampLights(gnd, rsw, lights)...)
+	m.pointLights, m.pointLightsRSW, m.pointLightsGND = lights, rsw, gnd
+	return lights
+}
+
+// rswMapPointLights converts the RSW light objects to scene-space point
+// lights. Colors are the file's 0-1 floats; ranges use the position scale.
+func rswMapPointLights(gnd *res.GND, rsw *res.RSW) []render.PointLight {
+	if rsw == nil || gnd == nil {
+		return nil
 	}
 	lights := make([]render.PointLight, 0, len(rsw.Lights))
 	for _, light := range rsw.Lights {
@@ -105,7 +118,6 @@ func (m *System) mapPointLights(gnd *res.GND, rsw *res.RSW) []render.PointLight 
 			Intensity: pointLightIntensity,
 		})
 	}
-	m.pointLights, m.pointLightsRSW, m.pointLightsGND = lights, rsw, gnd
 	return lights
 }
 
