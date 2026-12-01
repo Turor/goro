@@ -6,7 +6,7 @@ the network client is never connected.
 ```sh
 GORO_PREVIEW_MAP=rag_fes,200,200        # map[,x,y[,job]]  (default 150,150, Novice)
 GORO_PREVIEW_ACTORS=1002,1115,4054,4218 # optional job/monster/NPC IDs placed in rows above the player
-GORO_PREVIEW_TOD=dusk                   # morning|noon|dusk|night (Enhanced sky clock)
+GORO_PREVIEW_TOD=dusk                   # predawn|sunrise|morning|noon|afternoon|dusk|early-night|night, or a 0-1 phase
 goro --data-dir /path/to/data --no-audio --windowed
 ```
 

@@ -13,14 +13,31 @@ import (
 const MoonBrightness = 0.2
 
 // twilightElev is how high above the horizon (0–1 of the noon elevation
-// sine) a light fades in or out. Both lights are dim in this band, and only
-// the brighter one casts the shadow.
+// sine) the moon fades in or out. The sun uses the slower sunFadeElev curve.
 const twilightElev = 0.20
+
+// sunFadeElev is the elevation (0 at the horizon, 1 at noon) at which the
+// daytime sun and ambient reach full strength. A high value starts the
+// darkening in late afternoon and the brightening after sunrise, instead
+// of only in a short twilight band.
+const sunFadeElev float32 = 0.82
 
 // moonElevationScale lowers the moon's peak compared to the map noon sun.
 const moonElevationScale = 0.65
 
-var duskSunTint = [3]float32{1.00, 0.48, 0.18}
+// sunriseTint is a strong red-orange at the horizon, fading to the map's
+// noon colour by mid-morning.
+var sunriseTint = [3]float32{1.00, 0.22, 0.08}
+
+// duskSunTint is a warm orange with a hint of purple, so dusk does not
+// read as the same colour as sunrise.
+var duskSunTint = [3]float32{1.00, 0.40, 0.32}
+
+// predawnStart is when the night ambient begins to lift and redden.
+const predawnStart = 0.16
+
+// afterglowEnd is when the purple dusk afterglow has faded after sunset.
+const afterglowEnd = 0.82
 
 // SkyLight is the Enhanced directional lighting for one moment in the day.
 type SkyLight struct {
@@ -75,9 +92,9 @@ func skyFromNoon(noon Lighting, phase float64, starlight bool) SkyLight {
 func skyAt(noon Lighting, phase float64, starlight bool) SkyLight {
 	sunDir, sunElev := bodyDirection(noon.direction, phase, false)
 	moonDir, moonElev := bodyDirection(noon.direction, phase, true)
-	sunI := fadeElevation(sunElev)
+	sunI := sunIntensity(sunElev)
 	moonI := fadeElevation(moonElev) * MoonBrightness * noonStrength(noon)
-	sunCol := warmSun(vec3c(noon.Diffuse), sunElev)
+	sunCol := warmSun(vec3c(noon.Diffuse), sunElev, sunIsRising(phase))
 	sunCol = scale3f(sunCol, sunI)
 	moonCol := scale3f(starlightMoon, moonI)
 	night := nightBlend(sunElev)
@@ -105,7 +122,9 @@ func skyAt(noon Lighting, phase float64, starlight bool) SkyLight {
 		out.Direction = sunDir
 		out.Color = [3]float32{}
 	}
-	out.Ambient = mix3(vec3c(noon.ambient), nightAmbient(noon, starlight), night)
+	out.Ambient = twilightAmbient(
+		mix3(vec3c(noon.ambient), nightAmbient(noon, starlight), night),
+		noon, phase, starlight)
 	out.Starlight = starlight && night > 0.5
 	return out
 }
@@ -172,18 +191,68 @@ func fadeElevation(elev float32) float32 {
 	return smoothstep(0, twilightElev, elev)
 }
 
-func nightBlend(sunElev float32) float32 {
-	return 1 - smoothstep(-0.08, 0.15, sunElev)
+// sunIntensity ramps the sun and daytime ambient with elevation: full
+// around noon, already falling through late afternoon, and down to zero
+// at the horizon. It does not use the binary night flag.
+func sunIntensity(elev float32) float32 {
+	if elev <= 0 {
+		return 0
+	}
+	return smoothstep(0, sunFadeElev, elev)
 }
 
-func warmSun(noon [3]float32, elev float32) [3]float32 {
-	warmth := 1 - smoothstep(0.06, 0.38, elev)
-	luma := 0.2126*noon[0] + 0.7152*noon[1] + 0.0722*noon[2]
+func nightBlend(sunElev float32) float32 {
+	return 1 - sunIntensity(sunElev)
+}
+
+func sunIsRising(phase float64) bool {
+	return wrapPhase(phase) < PhaseNoon
+}
+
+func warmSun(noon [3]float32, elev float32, rising bool) [3]float32 {
+	var warmth float32
+	var tint [3]float32
+	// Same elevation curve for both twilights; rising vs setting only
+	// picks the tint, so sunrise can be redder and dusk more purple.
+	warmth = 1 - smoothstep(0.02, 0.55, elev)
+	tint = duskSunTint
+	if rising {
+		tint = sunriseTint
+	}
+	luma := luma3(noon)
 	if luma < 0.001 {
 		luma = 1
 	}
-	warm := scale3f(duskSunTint, luma)
+	warm := scale3f(tint, luma)
 	return mix3(noon, warm, warmth)
+}
+
+func twilightAmbient(base [3]float32, noon Lighting, phase float64, starlight bool) [3]float32 {
+	phase = wrapPhase(phase)
+	// Red ambient lift peaks at sunrise and fades by early morning, so
+	// the horizon is not a dark dip between pre-dawn and the rising sun.
+	if phase >= predawnStart && phase < 0.34 {
+		var t float32
+		if phase < PhaseSunrise {
+			t = smoothstep(float32(predawnStart), float32(PhaseSunrise), float32(phase))
+		} else {
+			t = 1 - smoothstep(float32(PhaseSunrise), 0.34, float32(phase))
+		}
+		return add3(base, scale3f(sunriseTint, 0.45*t))
+	}
+	if phase > PhaseSunset && phase <= afterglowEnd {
+		t := 1 - smoothstep(float32(PhaseSunset), float32(afterglowEnd), float32(phase))
+		return add3(base, scale3f(duskSunTint, 0.3*t))
+	}
+	return base
+}
+
+func add3(a, b [3]float32) [3]float32 {
+	return [3]float32{a[0] + b[0], a[1] + b[1], a[2] + b[2]}
+}
+
+func luma3(c [3]float32) float32 {
+	return 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]
 }
 
 func nightAmbient(noon Lighting, starlight bool) [3]float32 {

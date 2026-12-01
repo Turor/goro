@@ -111,13 +111,20 @@ depth-based tint; Enhanced does not invent them.
 Enhanced derives a continuous time of day from the same clock as the
 server's night flag (a 1-hour game day, half day and half night). The map
 RSW longitude and latitude are noon. From there the sun travels east to
-west, peaking at that noon orientation, and fades and warms at dawn and
-dusk. The moon travels a similar arc at night at one fifth of the noon
-sun's brightness, and only one of the two casts shadows at a time,
-crossfading at the horizon. Indoor and already-dim maps stay at noon.
-Classic keeps the static RSW sun and the binary night cap.
+west, peaking at that noon orientation. Sun intensity and ambient follow a
+smooth elevation curve: they stay high around noon, dim through late
+afternoon into dusk, and rise again at dawn, with no step when the night
+flag flips (the clock eases to sunset or sunrise over a few seconds). Near
+the horizon the light warms: a strong red at sunrise that fades to the
+map's noon colour by mid-morning, and a slightly purple orange at dusk, so
+the two twilights stay distinct. The moon travels a similar arc at night at
+one fifth of the noon sun's brightness, and only one of the two casts
+shadows at a time, crossfading at the horizon. Indoor and already-dim maps
+stay at noon. Classic keeps the static RSW sun and the binary night cap.
 
-The offline preview can pin the clock with `GORO_PREVIEW_TOD=morning|noon|dusk|night`.
+The offline preview can pin the clock with
+`GORO_PREVIEW_TOD=predawn|sunrise|morning|noon|afternoon|dusk|early-night|night`
+or a 0–1 phase.
 
 ## Starlight nights
 

@@ -7,11 +7,17 @@ import (
 
 func TestParsePreviewTOD(t *testing.T) {
 	cases := map[string]float64{
-		"morning": PreviewTODMorning,
-		"noon":    PreviewTODNoon,
-		"dusk":    PreviewTODDusk,
-		"night":   PreviewTODNight,
-		"0.4":     0.4,
+		"morning":        PreviewTODMorning,
+		"sunrise":        PreviewTODSunrise,
+		"dawn":           PreviewTODSunrise,
+		"predawn":        PreviewTODPreDawn,
+		"afternoon":      PreviewTODLateAfternoon,
+		"late-afternoon": PreviewTODLateAfternoon,
+		"noon":           PreviewTODNoon,
+		"dusk":           PreviewTODDusk,
+		"early-night":    PreviewTODEarlyNight,
+		"night":          PreviewTODNight,
+		"0.4":            0.4,
 	}
 	for in, want := range cases {
 		got, ok := ParsePreviewTOD(in)
@@ -27,7 +33,7 @@ func TestParsePreviewTOD(t *testing.T) {
 	}
 }
 
-func TestSkyClockStartsAndSnapsToTransitions(t *testing.T) {
+func TestSkyClockStartsAndEasesTransitions(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	var c SkyClock
 	if got := c.Phase(false, now, false); absF(got-PhaseNoon) > 1e-9 {
@@ -37,13 +43,33 @@ func TestSkyClockStartsAndSnapsToTransitions(t *testing.T) {
 	if got := n.Phase(true, now, false); absF(got-PhaseMidnight) > 1e-9 {
 		t.Fatalf("first night frame = %v, want midnight", got)
 	}
+	// After two minutes of day the clock has left noon, and a night
+	// flag must not snap it to sunset in one frame.
 	now = now.Add(2 * time.Minute)
-	if got := c.Phase(true, now, false); absF(got-PhaseSunset) > 1e-9 {
-		t.Fatalf("day to night = %v, want sunset", got)
+	before := c.Phase(false, now, false)
+	got := c.Phase(true, now, false)
+	if absF(got-before) > 1e-9 {
+		t.Fatalf("flag flip must not jump the phase, %v -> %v", before, got)
 	}
-	now = now.Add(2 * time.Minute)
-	if got := c.Phase(false, now, false); absF(got-PhaseSunrise) > 1e-9 {
-		t.Fatalf("night to day = %v, want sunrise", got)
+	if absF(got-PhaseSunset) < 0.05 {
+		t.Fatalf("day to night snapped to sunset immediately: %v", got)
+	}
+	// After the catch-up window the clock has arrived at sunset and
+	// then advanced with the normal day cycle.
+	later := now.Add(skyFlagCatchup + 2*time.Second)
+	got = c.Phase(true, later, false)
+	want := wrapPhase(PhaseSunset + 2.0/DayCycle.Seconds())
+	if absF(got-want) > 1e-6 {
+		t.Fatalf("after catch-up = %v, want %v", got, want)
+	}
+	// Night to day eases toward sunrise the same way.
+	got = c.Phase(false, later, false)
+	if absF(got-want) > 1e-9 {
+		t.Fatalf("day flag flip jumped %v -> %v", want, got)
+	}
+	done := later.Add(skyFlagCatchup)
+	if got := c.Phase(false, done, false); absF(got-PhaseSunrise) > 1e-6 {
+		t.Fatalf("after day catch-up = %v, want sunrise", got)
 	}
 }
 
