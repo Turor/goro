@@ -23,6 +23,7 @@ type gndRetainedMeshCache struct {
 	gnd           *res.GND
 	rsw           *res.RSW
 	lightmapAtlas gndLightmapAtlas
+	unbaked       bool
 	chunks        map[gndRetainedChunkKey][]retainedWorldMesh
 }
 
@@ -89,8 +90,8 @@ func (m *System) DrawGNDMeshes(screen *render.Frame, manager *res.Manager, gnd *
 		return
 	}
 	cache := m.gndMeshCache
-	if cache == nil || cache.gnd != gnd || cache.rsw != rsw {
-		cache = &gndRetainedMeshCache{gnd: gnd, rsw: rsw, lightmapAtlas: buildGNDLightmapAtlas(gnd), chunks: make(map[gndRetainedChunkKey][]retainedWorldMesh)}
+	if cache == nil || cache.gnd != gnd || cache.rsw != rsw || cache.unbaked != m.unbakedLighting {
+		cache = &gndRetainedMeshCache{gnd: gnd, rsw: rsw, lightmapAtlas: buildGNDLightmapAtlas(gnd), unbaked: m.unbakedLighting, chunks: make(map[gndRetainedChunkKey][]retainedWorldMesh)}
 		m.Images.Own(cache.lightmapAtlas.image)
 		m.gndMeshCache = cache
 	}
@@ -386,7 +387,7 @@ func (m *System) TextureLoadTasks(ctx client.Context) []func() {
 		tasks = append(tasks, func() {
 			atlas := buildGNDLightmapAtlas(gnd)
 			add(m.Images.Own(atlas.image))
-			m.gndMeshCache = &gndRetainedMeshCache{gnd: gnd, rsw: rsw, lightmapAtlas: atlas, chunks: make(map[gndRetainedChunkKey][]retainedWorldMesh)}
+			m.gndMeshCache = &gndRetainedMeshCache{gnd: gnd, rsw: rsw, lightmapAtlas: atlas, unbaked: m.unbakedLighting, chunks: make(map[gndRetainedChunkKey][]retainedWorldMesh)}
 		})
 	}
 	if rsw != nil {

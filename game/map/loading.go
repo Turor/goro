@@ -84,6 +84,12 @@ func NewLoading(ctx client.Context) *Loading {
 
 func (l *Loading) Prepared() bool { return l.stage == loadingPrepared }
 
+// NewUnpreparedLoading is a mid-load session for tests that draw or toggle
+// lighting before the map has finished preparing.
+func NewUnpreparedLoading() *Loading {
+	return &Loading{}
+}
+
 // Advance reports completion once. Each batch waits for a submitted frame;
 // skipped GPU frames cannot turn loading back into a blocking loop.
 func (l *Loading) Advance(ctx client.Context, scene *System) bool {

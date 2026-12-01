@@ -356,6 +356,7 @@ func (m *WorldMode) Enter(ctx client.Context) Mode {
 	m.actorSystem.PetAccessoryViews = make(map[actors.PetAccessorySpriteKey]*scene.SpriteView)
 	m.actorSystem.PetAccessoryMiss = make(map[actors.PetAccessorySpriteKey]struct{})
 	m.mapScene.ResetGeometry()
+	m.applyLightingMode(ctx)
 	m.pendingWarp = false
 	m.queuedWalk = nil
 	m.walkAwaitingAck = false
@@ -514,6 +515,7 @@ func (m *WorldMode) playMapBGM(ctx client.Context, rswName string) {
 }
 
 func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
+	m.applyLightingMode(ctx)
 	if m.loading != nil && !m.loading.Prepared() && m.mapFade.Phase == maps.FadePrewarm {
 		if m.loading.Advance(ctx, &m.mapScene) {
 			m.playMapBGM(ctx, m.loading.RSWSource)
@@ -1513,12 +1515,15 @@ func sameLoadedMap(ctx client.Context, mapName string) bool {
 }
 
 func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
+	enhanced, quality := m.applyLightingMode(ctx)
 	if m.loading != nil && !m.loading.Prepared() {
 		maps.ClearWorldScene(screen, ctx.World.MapName)
+		m.publishFrameLighting(ctx, screen, enhanced, quality)
 		return
 	}
 	if m.mapScene.Images.PrepareUploads(screen) {
 		maps.ClearWorldScene(screen, ctx.World.MapName)
+		m.publishFrameLighting(ctx, screen, enhanced, quality)
 		return
 	}
 	width, height := screen.Bounds().Dx(), screen.Bounds().Dy()
@@ -1533,22 +1538,9 @@ func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
 	maps.ClearWorldScene(screen, ctx.World.MapName)
 	var actorOverlays []scene.ActorDrawEntry
 	screen.SetCamera3D(projection.RenderCameraWithFog(fog))
-	enhanced := ctx.Config.Render.EnhancedLighting
-	if ctx.Runtime != nil {
-		enhanced = ctx.Runtime.EnhancedLighting()
-	}
-	// Enhanced is the Korangar pipeline: no CPU-baked light.
-	starlight := ctx.Config.Render.StarlightNight
-	if ctx.Runtime != nil {
-		starlight = ctx.Runtime.StarlightNight()
-	}
-	ctx.World.UnbakedLighting = enhanced
-	m.mapScene.SetUnbakedLighting(enhanced)
-	m.mapScene.StarlightNight = starlight
-	quality := ctx.Config.Render.ShadowQuality
-	if ctx.Runtime != nil {
-		quality = ctx.Runtime.ShadowQuality()
-	}
+	// Enhanced is the Korangar pipeline: no CPU-baked light. The mode was
+	// applied at Enter, during load, and at the start of this Draw so a
+	// newly loaded map never inherits Classic baked meshes or uniforms.
 	screen.SetLightDebug(ctx.Session != nil && ctx.Session.LightDebug)
 	m.mapScene.SubmitMapLighting(screen, ctx.World.GND, ctx.World.RSW, projection, enhanced, quality)
 	vertexFog := scene.SceneFog{}

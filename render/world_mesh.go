@@ -60,6 +60,13 @@ func (m *WorldMesh) VertexCount() int {
 	return len(m.vertices)
 }
 
+func (m *WorldMesh) Vertices() []Vertex3D {
+	if m == nil {
+		return nil
+	}
+	return m.vertices
+}
+
 func (m *WorldMesh) IndexCount() int {
 	if m == nil {
 		return 0
