@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strings"
 )
@@ -17,6 +18,10 @@ const padFlat = 1.0
 // future local transition zone. Bigger openings are loop residuals
 // (the long way around the map graph), not a seam to fill.
 const drawnTransMax = 120
+
+// drawnOverlapMax is the authored-terrain overlap (cells) the tree search
+// tries to move off a seam; smaller overlaps are left where the tree put them.
+const drawnOverlapMax = 100
 
 // minDrawnCells is how many authored cells a row or column needs before it
 // counts as the map's furthest drawn edge (guards against a single stray
@@ -120,6 +125,9 @@ func detectDrawnBox(m *MapInfo) DrawnBox {
 		return DrawnBox{}
 	}
 	west, east, south, north := 0, m.W-1, 0, m.H-1
+	if m.FullDrawn {
+		return DrawnBox{West: west, East: east, South: south, North: north}
+	}
 	padW := linePadHeight(m, true, 0)
 	padE := linePadHeight(m, true, m.W-1)
 	padS := linePadHeight(m, false, 0)
@@ -430,40 +438,74 @@ func (w *World) solveDrawn(anchor string) {
 	w.Pos = map[string]Pt{}
 	visited := map[string]bool{}
 	var comps [][]string
+	// Tree edges are picked by rank, then discovery order: seams that touch a
+	// town come first (towns are never edited or extended, so a loop residual
+	// left on one can only be closed by the field's extension and breaks the
+	// walk), the rest keep the breadth-first order.
+	rank := func(p *Pair) int {
+		for _, n := range []string{p.A, p.B} {
+			if m := w.Maps[n]; m != nil && m.Class == "town" {
+				return 0
+			}
+		}
+		return 1
+	}
+	type fedge struct{ pi, rank, seq int }
 	walk := func(root string) {
 		comp := []string{root}
 		visited[root] = true
 		w.Pos[root] = Pt{}
-		q := []string{root}
-		for len(q) > 0 {
-			n := q[0]
-			q = q[1:]
+		var front []fedge
+		seq := 0
+		push := func(n string) {
 			for _, pi := range adj[n] {
-				p := w.Pairs[pi]
-				o, d := p.B, p.Offset
-				if n == p.B {
-					o, d = p.A, Pt{-p.Offset.X, -p.Offset.Y}
-				}
-				if visited[o] {
-					continue
-				}
-				visited[o] = true
-				p.TreeEdge = true
-				w.Pos[o] = w.Pos[n].Add(d)
-				comp = append(comp, o)
-				q = append(q, o)
+				front = append(front, fedge{pi: pi, rank: rank(w.Pairs[pi]), seq: seq})
+				seq++
 			}
+		}
+		push(root)
+		for len(front) > 0 {
+			bi := 0
+			for i, f := range front {
+				if f.rank < front[bi].rank || (f.rank == front[bi].rank && f.seq < front[bi].seq) {
+					bi = i
+				}
+			}
+			f := front[bi]
+			front = append(front[:bi], front[bi+1:]...)
+			p := w.Pairs[f.pi]
+			var n, o string
+			var d Pt
+			switch {
+			case visited[p.A] && !visited[p.B]:
+				n, o, d = p.A, p.B, p.Offset
+			case visited[p.B] && !visited[p.A]:
+				n, o, d = p.B, p.A, Pt{-p.Offset.X, -p.Offset.Y}
+			default:
+				continue
+			}
+			visited[o] = true
+			p.TreeEdge = true
+			w.Pos[o] = w.Pos[n].Add(d)
+			comp = append(comp, o)
+			push(o)
 		}
 		sort.Strings(comp)
 		comps = append(comps, comp)
 	}
+	var roots []string
 	if _, ok := adj[anchor]; ok {
+		roots = append(roots, anchor)
 		walk(anchor)
 	}
 	for _, n := range nodes {
 		if !visited[n] {
+			roots = append(roots, n)
 			walk(n)
 		}
+	}
+	if os.Getenv("SEAMLESS_TREE_OPT") != "off" {
+		w.optimizeDrawnTree(roots)
 	}
 	sort.SliceStable(comps, func(i, j int) bool { return len(comps[i]) > len(comps[j]) })
 	w.Components = comps
@@ -806,4 +848,189 @@ func abutVoidCells(w *World, p *Pair) int {
 		}
 	}
 	return void
+}
+
+// drawnLoopCost is what one loop edge (a pair outside the spanning tree)
+// costs where the tree left it: authored terrain overlapping is worst, a gap
+// the extension rules cannot close (over drawnTransMax) next, a closable gap
+// is cheap, and a seam on a town or vanilla map weighs 30x because those are
+// never edited or extended.
+func (w *World) drawnLoopCost(p *Pair) float64 {
+	got := w.Pos[p.B].Sub(w.Pos[p.A])
+	res := dist(got, p.Offset)
+	if res < 0.5 {
+		return 0
+	}
+	mult := 1.0
+	for _, n := range []string{p.A, p.B} {
+		if m := w.Maps[n]; m != nil && (m.Class == "town" || m.Vanilla) {
+			mult = 30
+		}
+	}
+	if len(p.Crossings) == 0 {
+		return 3 * res * mult
+	}
+	g, side, ok := drawnSeamGap(w, p)
+	cost := res
+	if ok {
+		switch {
+		case g < 0:
+			o := float64(-g)
+			cost = 2*o + 2*math.Max(0, o-60)
+		case g > drawnTransMax:
+			cost = float64(g)
+		default:
+			cost = 0.3 * float64(g)
+		}
+		cost += 4 * portalAxisErr(w, p, side)
+	}
+	return cost * mult
+}
+
+// optimizeDrawnTree swaps spanning-tree edges for loop edges while that
+// lowers the summed drawnLoopCost. The initial tree decides where each map
+// loop's closure error lands; moving it to another seam of the same loop can
+// turn an authored-terrain overlap into a gap an extension can fill, or move
+// it off a town. roots is one start map per component.
+func (w *World) optimizeDrawnTree(roots []string) {
+	np := len(w.Pairs)
+	place := func() {
+		for k := range w.Pos {
+			delete(w.Pos, k)
+		}
+		tadj := map[string][]int{}
+		for i, p := range w.Pairs {
+			if p.TreeEdge {
+				tadj[p.A] = append(tadj[p.A], i)
+				tadj[p.B] = append(tadj[p.B], i)
+			}
+		}
+		for _, r := range roots {
+			if _, seen := w.Pos[r]; seen {
+				continue
+			}
+			w.Pos[r] = Pt{}
+			q := []string{r}
+			for len(q) > 0 {
+				n := q[0]
+				q = q[1:]
+				for _, pi := range tadj[n] {
+					p := w.Pairs[pi]
+					o, d := p.B, p.Offset
+					if n == p.B {
+						o, d = p.A, Pt{-p.Offset.X, -p.Offset.Y}
+					}
+					if _, seen := w.Pos[o]; seen {
+						continue
+					}
+					w.Pos[o] = w.Pos[n].Add(d)
+					q = append(q, o)
+				}
+			}
+		}
+	}
+	cost := func() float64 {
+		c := 0.0
+		for _, p := range w.Pairs {
+			if !p.TreeEdge {
+				c += w.drawnLoopCost(p)
+			}
+		}
+		return c
+	}
+	// the closure error already sitting on seams next to a protected map
+	// (carve_region joins, walked with A*) may not grow
+	prot := func() float64 {
+		c := 0.0
+		for _, p := range w.Pairs {
+			if w.Protect[p.A] || w.Protect[p.B] {
+				c += dist(w.Pos[p.B].Sub(w.Pos[p.A]), p.Offset)
+			}
+		}
+		return c
+	}
+	// tree path between a and b as pair indices
+	path := func(a, b string) []int {
+		tadj := map[string][]int{}
+		for i, p := range w.Pairs {
+			if p.TreeEdge {
+				tadj[p.A] = append(tadj[p.A], i)
+				tadj[p.B] = append(tadj[p.B], i)
+			}
+		}
+		prev := map[string]int{a: -1}
+		q := []string{a}
+		for len(q) > 0 && prev[b] == 0 {
+			n := q[0]
+			q = q[1:]
+			for _, pi := range tadj[n] {
+				p := w.Pairs[pi]
+				o := p.B
+				if n == p.B {
+					o = p.A
+				}
+				if _, seen := prev[o]; seen {
+					continue
+				}
+				prev[o] = pi
+				q = append(q, o)
+			}
+		}
+		if _, ok := prev[b]; !ok {
+			return nil
+		}
+		var out []int
+		for n := b; n != a; {
+			pi := prev[n]
+			out = append(out, pi)
+			if w.Pairs[pi].A == n {
+				n = w.Pairs[pi].B
+			} else {
+				n = w.Pairs[pi].A
+			}
+		}
+		return out
+	}
+	place()
+	cur, curProt := cost(), prot()
+	for pass := 0; pass < 6; pass++ {
+		improved := false
+		for e := 0; e < np; e++ {
+			pe := w.Pairs[e]
+			if pe.TreeEdge || !w.drawnBigOverlap(pe) {
+				continue
+			}
+			cyc := path(pe.A, pe.B)
+			best, bestF := cur-1e-6, -1
+			for _, f := range cyc {
+				w.Pairs[f].TreeEdge, pe.TreeEdge = false, true
+				place()
+				if c := cost(); c < best && prot() <= curProt+1e-6 {
+					best, bestF = c, f
+				}
+				w.Pairs[f].TreeEdge, pe.TreeEdge = true, false
+			}
+			if bestF >= 0 {
+				w.Pairs[bestF].TreeEdge, pe.TreeEdge = false, true
+				cur = best
+				improved = true
+			}
+			place()
+			curProt = prot()
+		}
+		if !improved {
+			break
+		}
+	}
+	place()
+}
+
+// drawnBigOverlap marks the loop edges the tree search works on: authored
+// terrain overlapping by more than drawnOverlapMax cells.
+func (w *World) drawnBigOverlap(p *Pair) bool {
+	if len(p.Crossings) == 0 {
+		return false
+	}
+	g, _, ok := drawnSeamGap(w, p)
+	return ok && -g > drawnOverlapMax
 }

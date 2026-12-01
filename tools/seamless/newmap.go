@@ -335,6 +335,43 @@ func gapRect(s, f *MapInfo, off Pt, side Side, ov int) (Rect, bool) {
 	}
 }
 
+// gapRectDrawn is gapRect measured between the maps' drawn boxes (see
+// DrawnBox): the field abuts the drawn edge of s and of f (placed at off in
+// s's frame) and spans the overlap of their drawn widths.
+func gapRectDrawn(s, f *MapInfo, off Pt, side Side) (Rect, bool) {
+	ds, df := detectDrawnBox(s), detectDrawnBox(f)
+	sb := Rect{ds.West, ds.South, ds.East, ds.North}
+	fb := Rect{df.West + off.X, df.South + off.Y, df.East + off.X, df.North + off.Y}
+	switch side {
+	case North, South:
+		x0, x1 := max(sb.X0, fb.X0), min(sb.X1, fb.X1)
+		if x1-x0 < 60 {
+			return Rect{}, false
+		}
+		y0, y1 := sb.Y1+1, fb.Y0-1
+		if side == South {
+			y0, y1 = fb.Y1+1, sb.Y0-1
+		}
+		if y1-y0 < 19 {
+			return Rect{}, false
+		}
+		return Rect{x0, y0, x1, y1}, true
+	default:
+		y0, y1 := max(sb.Y0, fb.Y0), min(sb.Y1, fb.Y1)
+		if y1-y0 < 60 {
+			return Rect{}, false
+		}
+		x0, x1 := sb.X1+1, fb.X0-1
+		if side == West {
+			x0, x1 = fb.X1+1, sb.X0-1
+		}
+		if x1-x0 < 19 {
+			return Rect{}, false
+		}
+		return Rect{x0, y0, x1, y1}, true
+	}
+}
+
 // rectWalkOverlap counts walkable cells of other placed maps (both groups,
 // the far group moved to off) under rect (in sn's frame), skipping sn and fn.
 func rectWalkOverlap(base *World, rect Rect, sn, fn string, off Pt) int {

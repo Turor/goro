@@ -168,8 +168,16 @@ func runPlan(args []string) error {
 		}
 	}
 	keep := p.keepPairs()
+	protect := map[string]bool{}
+	for _, e := range p.Entries {
+		if e.Type == "carve_region" {
+			for _, n := range e.Maps {
+				protect[n] = true
+			}
+		}
+	}
 	opts := func(links []Link) Options {
-		return Options{Keep: keep, Links: links, Tiling: p.Tiling}
+		return Options{Keep: keep, Links: links, Tiling: p.Tiling, Protect: protect}
 	}
 	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(nil))
 	var res []PlanResult
@@ -285,6 +293,15 @@ func runPlan(args []string) error {
 			}
 		}
 		links = append(kept, newLinks...)
+		// t483u: connectors marked drawn take the size of the gap the
+		// drawn-edge solve leaves between their neighbours
+		if opts(nil).Tiling == "drawn_edge" {
+			for _, n := range resizeDrawnConnectors(maps, newMaps, newSide, links, res, func(l []Link) *World {
+				return BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(l))
+			}) {
+				fmt.Println("drawn connector: " + n)
+			}
+		}
 	}
 	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
 	// height baseline: per-map constant offsets (server and client apply the

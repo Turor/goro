@@ -117,6 +117,9 @@ type Options struct {
 	Keep   map[[2]string]string
 	Links  []Link
 	Tiling string // "portal" (default) or "drawn_edge"
+	// Protect names maps (the carve_region joins) whose seams the drawn-edge
+	// tree search may not make worse when it moves a loop's closure error.
+	Protect map[string]bool
 }
 
 // World is the result of a scan.
@@ -127,6 +130,7 @@ type World struct {
 	Pairs          []*Pair
 	Keep           []KeepPortal
 	Pos            map[string]Pt // world offset of each placed map
+	Protect        map[string]bool
 	Z              map[string]float64
 	Component      map[string]int
 	Components     [][]string
@@ -294,6 +298,7 @@ func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor s
 	w.addLinks(opt.Links)
 	w.Drawn = detectAllDrawn(w.Maps)
 	w.Tiling = "portal"
+	w.Protect = opt.Protect
 	if opt.Tiling == "drawn_edge" {
 		w.applyDrawnEdgeTiling()
 	}
