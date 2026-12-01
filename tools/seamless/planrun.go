@@ -118,6 +118,7 @@ func runPlan(args []string) error {
 	width := fs.Int("width", 2600, "overview width in pixels")
 	heights := fs.String("heights", "mean", "height baseline for height entries and the viewer: mean or median (each map's walkable heights centred on world zero), anchored (seam solve pulled toward the mean planes) or solved (per-map seam solve)")
 	checkPaths := fs.Bool("check-paths", false, "fail when a carve_region join cannot be walked (A* over the joined maps' walkable cells)")
+	sculptDump := fs.String("sculpt-dump", "", "write the finished world as a sculpt dump (.npz) for tools/seamless/blender/export_blend.py")
 	fs.Parse(args)
 	if *heights != "mean" && *heights != "median" && *heights != "solved" && *heights != "anchored" {
 		return fmt.Errorf("-heights must be mean, median, anchored or solved")
@@ -398,6 +399,15 @@ func runPlan(args []string) error {
 	if cuts != nil {
 		fmt.Printf("seam sync: %d cells set to one surface\n", syncSeams(&hw, zb, smoothPairs(p, res, before, &hw, newSide)))
 	}
+	// t471u: hand-sculpt overrides (plan.yaml sculpt), checked against the
+	// world before them
+	sculpt, err := beginSculpt(p, *planPath, &hw, zb, cliffs, c.vanilla)
+	if err != nil {
+		return err
+	}
+	if sculpt != nil {
+		sculpt.check(&hw, zb)
+	}
 	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {
@@ -541,6 +551,9 @@ func runPlan(args []string) error {
 		va := measureVoids(filled, gap)
 		rep.VoidsBefore, rep.VoidsAfter = &vs, &va
 		ew = filled
+		if sculpt != nil {
+			sculpt.apply(ew, ew.Z, true)
+		}
 		b, _ := json.MarshalIndent(rep, "", "  ")
 		if err := os.WriteFile(filepath.Join(out, "plan-report.json"), append(b, '\n'), 0o644); err != nil {
 			return err
@@ -577,6 +590,21 @@ func runPlan(args []string) error {
 	}
 	if err := writeDecor(ew, filepath.Join(out, "decor.json")); err != nil {
 		return err
+	}
+	if sculpt != nil {
+		if err := sculpt.write(out); err != nil {
+			return err
+		}
+		if len(sculpt.rep.Failures) > 0 {
+			pathFail++
+		}
+	}
+	if *sculptDump != "" {
+		sm, err := writeSculptDump(*sculptDump, ew, ew.Z, *planPath, c.vanilla)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("sculpt dump: %s (build %s, plan %s, %d groups)\n", *sculptDump, sm.Build, sm.Commit, len(sm.Comps))
 	}
 	if *export != "" {
 		est, err := ExportViewer(a, ew, res, p.Focus, *export, *step, map[string]map[string]float64{"solved per-map offsets (seam solve)": after.Z, "anchored (seam solve pulled to the mean planes)": anch}, *heights)

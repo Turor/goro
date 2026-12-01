@@ -36,7 +36,10 @@ type PlanFile struct {
 	// water show it at one level (t465u)
 	WaterAlign bool `yaml:"water_align"`
 	// Vanilla lists maps kept as shipped outside their seam strips (t447u).
-	Vanilla []string    `yaml:"vanilla"`
+	Vanilla []string `yaml:"vanilla"`
+	// Sculpt lists hand-sculpt overrides (sculpt.go, relative to this
+	// file), applied in order after the seam sync (t471u).
+	Sculpt  []string    `yaml:"sculpt"`
 	Entries []PlanEntry `yaml:"entries"`
 	Focus   []PlanFocus `yaml:"focus"`
 }
