@@ -79,6 +79,7 @@ type Crossing struct {
 	AxialErr                int // placement error across the seam (fixed by padding or trimming a border)
 	LateralErr              int // placement error along the seam (needs the road/portal moved)
 	ZResidual               float64
+	PortalGap               float64 // world distance between the two portal cells after placement
 	Issues                  []string
 }
 
@@ -113,26 +114,32 @@ type Link struct {
 // Options changes how BuildWorld stitches: Keep pairs stay classic portals,
 // Links add planned connections to the placement solve.
 type Options struct {
-	Keep  map[[2]string]string
-	Links []Link
+	Keep   map[[2]string]string
+	Links  []Link
+	Tiling string // "portal" (default) or "drawn_edge"
 }
 
 // World is the result of a scan.
 type World struct {
-	Maps       map[string]*MapInfo
-	Warps      []Warp
-	Crossings  []*Crossing
-	Pairs      []*Pair
-	Keep       []KeepPortal
-	Pos        map[string]Pt // world offset of each placed map
-	Z          map[string]float64
-	Component  map[string]int
-	Components [][]string
-	SideNbrs   map[string]map[Side][]string
-	Overlaps   []Overlap
-	Scores     []MapScore
-	Thresh     int
-	Edges      *EdgeFlatten // border walls flattened at load (report only)
+	Maps           map[string]*MapInfo
+	Warps          []Warp
+	Crossings      []*Crossing
+	Pairs          []*Pair
+	Keep           []KeepPortal
+	Pos            map[string]Pt // world offset of each placed map
+	Z              map[string]float64
+	Component      map[string]int
+	Components     [][]string
+	SideNbrs       map[string]map[Side][]string
+	Overlaps       []Overlap
+	Scores         []MapScore
+	Thresh         int
+	Tiling         string              // "portal" or "drawn_edge"
+	Drawn          map[string]DrawnBox // furthest authored terrain per map
+	DrawnPairs     []DrawnPair         // drawn_edge offsets that replaced portal offsets
+	DrawnConflicts []DrawnConflict     // loop residuals that violate portal-axis or no-overlap
+	PortalGaps     []PortalGap         // world distance between matched portals
+	Edges          *EdgeFlatten        // border walls flattened at load (report only)
 	// Cuts are the correspondence-driven seam cuts (t450u): per pair, the
 	// cut row of each column along the seam (A owns s <= cut)
 	Cuts map[[2]string]map[int]int
@@ -285,7 +292,18 @@ func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor s
 		}
 	}
 	w.addLinks(opt.Links)
-	w.solve(anchor)
+	w.Drawn = detectAllDrawn(w.Maps)
+	w.Tiling = "portal"
+	if opt.Tiling == "drawn_edge" {
+		w.applyDrawnEdgeTiling()
+	}
+	if w.Tiling == "drawn_edge" {
+		w.solveDrawn(anchor)
+		w.measureDrawnSeams()
+	} else {
+		w.solve(anchor)
+	}
+	w.measurePortalGaps()
 	w.measureSeams()
 	w.findOverlaps()
 	w.score()

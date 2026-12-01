@@ -1305,6 +1305,12 @@ func applyBridges(p *PlanFile, res []PlanResult, w *World) {
 		if m.Carved == nil {
 			m.Carved = map[int]float32{}
 		}
+		if m.Hidden == nil {
+			m.Hidden = map[int]bool{}
+		}
+		if m.NoCarve == nil {
+			m.NoCarve = map[int]bool{}
+		}
 		lowest := math.Inf(1)
 		for y := 0; y < m.H; y++ {
 			for x := 0; x < m.W; x++ {
