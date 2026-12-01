@@ -173,3 +173,41 @@ func TestAlignWaterLayoutNeighbors(t *testing.T) {
 		t.Fatalf("layout neighbours still differ by %.3f (mjol %v gef %v left %.2f)", d, lm, lg, r.MaxPlane)
 	}
 }
+
+// A chain of fields next to two cities attaches to the city whose water
+// is closer to the chain's median, so Mjolnir meets Geffen rather than a
+// side-touching range at a different level.
+func TestAlignWaterClosestCity(t *testing.T) {
+	lv := func(v float64) *float64 { return &v }
+	mk := func(n, class string, level, ground float64) *MapInfo {
+		m := &MapInfo{Name: n, Class: class, W: 20, H: 20, WaterLevel: lv(level)}
+		m.Height = make([]float32, 400)
+		m.Walk = make([]byte, 400)
+		for i := range m.Height {
+			m.Height[i] = float32(ground)
+			m.Walk[i] = 1
+		}
+		return m
+	}
+	w := &World{Maps: map[string]*MapInfo{
+		"geffen":     mk("geffen", "town", -10.6, 0),
+		"mjolnir_01": mk("mjolnir_01", "field", -20, 0),
+		"mjolnir_02": mk("mjolnir_02", "field", -20, 0),
+		"ein_fild09": mk("ein_fild09", "field", -7.3, 0),
+		"einbech":    mk("einbech", "town", -7.3, 0),
+	}, Pos: map[string]Pt{
+		"geffen": {0, 0}, "mjolnir_01": {10, 0}, "mjolnir_02": {20, 0},
+		"ein_fild09": {30, 0}, "einbech": {40, 0},
+	}}
+	z := map[string]float64{"geffen": 0, "mjolnir_01": 0, "mjolnir_02": 0, "ein_fild09": 0, "einbech": 0}
+	alignWater(w, z, nil, nil)
+	if z["geffen"] != 0 || z["einbech"] != 0 {
+		t.Fatalf("city moved: %v", z)
+	}
+	lg, _ := waterLevel(w, z, "geffen")
+	l1, _ := waterLevel(w, z, "mjolnir_01")
+	l2, _ := waterLevel(w, z, "mjolnir_02")
+	if math.Abs(l1-lg) > 0.05 || math.Abs(l2-lg) > 0.05 {
+		t.Fatalf("mjolnir attached to the wrong city: gef %.3f mjol %.3f,%.3f einbech z %v", lg, l1, l2, z)
+	}
+}

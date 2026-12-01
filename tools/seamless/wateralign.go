@@ -243,30 +243,12 @@ func alignWater(w *World, z map[string]float64, pairs map[[2]string]bool, isNew 
 		}
 		return city, lv, ok
 	}
-	// Phase 1: plane edges that touch a city-anchored side, but do not
-	// merge two different city anchors.
-	again := true
-	for again {
-		again = false
-		for _, c := range planes {
-			ra, rb := find(c.a), find(c.b)
-			if ra == rb {
-				continue
-			}
-			_, _, oa := anchorOf(ra)
-			_, _, ob := anchorOf(rb)
-			if oa && ob {
-				continue
-			}
-			if !oa && !ob {
-				continue
-			}
-			addEdge(c)
-			union(c.a, c.b)
-			again = true
-		}
-	}
-	// Phase 2: plane edges among still-unanchored maps.
+	// Unanchored maps first join each other (so a range like Mjolnir
+	// stays one neighbourhood). A flood from every city would let a
+	// side-touching field (mjolnir_02 / ein_fild09) steal most of the
+	// range before it can meet Geffen. After the unanchored unions,
+	// each component attaches to the neighbouring city cluster whose
+	// water is closest to its median.
 	for _, c := range planes {
 		ra, rb := find(c.a), find(c.b)
 		if ra == rb {
