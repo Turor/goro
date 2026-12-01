@@ -168,8 +168,16 @@ func runPlan(args []string) error {
 		}
 	}
 	keep := p.keepPairs()
+	protect := map[string]bool{}
+	for _, e := range p.Entries {
+		if e.Type == "carve_region" {
+			for _, n := range e.Maps {
+				protect[n] = true
+			}
+		}
+	}
 	opts := func(links []Link) Options {
-		return Options{Keep: keep, Links: links, Tiling: p.Tiling}
+		return Options{Keep: keep, Links: links, Tiling: p.Tiling, Protect: protect}
 	}
 	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(nil))
 	var res []PlanResult

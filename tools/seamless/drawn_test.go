@@ -361,3 +361,55 @@ func TestResizeDrawnConnectorsFollowsSolvedLayout(t *testing.T) {
 		t.Fatalf("links %+v", links)
 	}
 }
+
+// t483u: a loop's closure error lands where the tree puts it; a closing edge
+// that would overlap authored terrain by more than drawnOverlapMax is moved
+// to another seam of the loop, where it opens a gap instead.
+func TestDrawnEdgeTreeMovesBigOverlap(t *testing.T) {
+	const W, H = 400, 100
+	rim := func(m *MapInfo, west, east bool) {
+		for y := 0; y < H; y++ {
+			if west {
+				m.Walk[y*W] = 1
+				m.Height[y*W] = 4
+			}
+			if east {
+				m.Walk[y*W+W-1] = 1
+				m.Height[y*W+W-1] = 4
+			}
+		}
+		for x := 0; x < W; x++ {
+			m.Walk[x] = 1
+			m.Height[x] = 4
+			m.Walk[(H-1)*W+x] = 1
+			m.Height[(H-1)*W+x] = 4
+		}
+	}
+	// a has 120 cells of east padding, b 120 of west: a-b abuts at 160 while
+	// c-d (no padding) abuts at 400, a 240-cell closure error
+	a := paddedField("a", W, H, 0, 120, 0, 0, 4)
+	b := paddedField("b", W, H, 120, 0, 0, 0, 4)
+	c, d := box("c", W, H), box("d", W, H)
+	rim(a, true, false)
+	rim(b, false, true)
+	ws := []Warp{
+		{Src: "a", X: W - 122, Y: 50, Dst: "b", DX: 125, DY: 50}, {Src: "b", X: 121, Y: 50, Dst: "a", DX: W - 126, DY: 50},
+		{Src: "a", X: 200, Y: 98, Dst: "c", DX: 200, DY: 5}, {Src: "c", X: 200, Y: 1, Dst: "a", DX: 200, DY: 94},
+		{Src: "b", X: 200, Y: 98, Dst: "d", DX: 200, DY: 5}, {Src: "d", X: 200, Y: 1, Dst: "b", DX: 200, DY: 94},
+		{Src: "c", X: W - 2, Y: 50, Dst: "d", DX: 5, DY: 50}, {Src: "d", X: 1, Y: 50, Dst: "c", DX: W - 6, DY: 50},
+	}
+	for i := range ws {
+		ws[i].ID = i
+	}
+	w := BuildWorldOpts(map[string]*MapInfo{"a": a, "b": b, "c": c, "d": d}, ws, 10, "a", Options{Tiling: "drawn_edge"})
+	big := 0
+	for _, p := range w.DrawnPairs {
+		t.Logf("%s-%s gap %d loop %v", p.A, p.B, p.Gap, p.Loop)
+		if p.Gap < -drawnOverlapMax {
+			big++
+		}
+	}
+	if big != 0 {
+		t.Fatalf("%d seams overlap authored terrain by more than %d cells; the closure error should sit on a gap", big, drawnOverlapMax)
+	}
+}
