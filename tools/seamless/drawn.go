@@ -16,7 +16,7 @@ const padFlat = 1.0
 // drawnTransMax is the largest drawn-edge gap we still treat as a
 // future local transition zone. Bigger openings are loop residuals
 // (the long way around the map graph), not a seam to fill.
-const drawnTransMax = 80
+const drawnTransMax = 120
 
 // minDrawnCells is how many authored cells a row or column needs before it
 // counts as the map's furthest drawn edge (guards against a single stray
@@ -113,7 +113,7 @@ type DrawnPair struct {
 	Detail     string  `json:"detail"`
 }
 
-const drawnDefinition = "A cell is authored (drawn) when it is walkable, has water, or is unwalkable relief whose height differs by more than 1 cell from the flat height of that side's outermost GAT row/column. Cells FlattenEdges already marked as border-wall artifacts are padding, as is a flat unwalkable fill matching that outer pad height (black/void rim). The furthest drawn edge on each side is the outermost row or column with at least max(3, length/50) authored cells. Neighbours are placed so those authored edges do not overlap: the preferred layout abuts them (zero-cell gap). East-west portal pairs stay on the same world Y row and north-south pairs stay on the same world X column; the portals themselves do not overlap. Map-graph loops can force a gap between drawn edges or a residual on the portal axis; those are reported, and a later pass may fill a gap with a transition zone after a layout is chosen. Transition zones are not generated in this run."
+const drawnDefinition = "A cell is authored (drawn) when it is walkable, has water, or is unwalkable relief whose height differs by more than 1 cell from the flat height of that side's outermost GAT row/column. Cells FlattenEdges already marked as border-wall artifacts are padding, as is a flat unwalkable fill matching that outer pad height (black/void rim). The furthest drawn edge on each side is the outermost row or column with at least max(3, length/50) authored cells. Neighbours are placed so those authored edges do not overlap: the preferred layout abuts them (zero-cell gap). East-west portal pairs stay on the same world Y row and north-south pairs stay on the same world X column; the portals themselves do not overlap. Map-graph loops can force a gap between drawn edges or a residual on the portal axis; those are reported. Local gaps (at most 120 cells) are filled by extending the neighbouring map(s) when their edge content can continue, meeting in the middle or with one side taking the full width. A generated transition zone is used only when an extension cannot work (conflicting biomes, a city or vanilla map on both sides, or a third map in the way). Loop residuals larger than 120 cells are left unfilled."
 
 func detectDrawnBox(m *MapInfo) DrawnBox {
 	if m == nil || m.W <= 0 || m.H <= 0 {
@@ -485,6 +485,7 @@ func (w *World) solveDrawn(anchor string) {
 			w.Crossings[ci].Residual = dist(got, w.Crossings[ci].Offset)
 		}
 	}
+	hideDrawnPadding(w)
 }
 
 func portalAxisErr(w *World, p *Pair, side Side) float64 {
@@ -729,4 +730,80 @@ func resolveTiling(s string) (string, error) {
 	default:
 		return "", fmt.Errorf("tiling %q: want portal or drawn_edge", s)
 	}
+}
+
+// hideDrawnPadding hides the flat unwalkable rim outside each map's
+// furthest drawn edge so those void cells are not meshed as a strip in
+// the neighbour's overlap (or as a halo when maps merely abut).
+func hideDrawnPadding(w *World) int {
+	if w == nil || w.Tiling != "drawn_edge" {
+		return 0
+	}
+	if w.Drawn == nil {
+		w.Drawn = detectAllDrawn(w.Maps)
+	}
+	n := 0
+	for name, m := range w.Maps {
+		d, ok := w.Drawn[name]
+		if !ok || m == nil || m.Walk == nil {
+			continue
+		}
+		if m.Hidden == nil {
+			m.Hidden = map[int]bool{}
+		}
+		for y := 0; y < m.H; y++ {
+			for x := 0; x < m.W; x++ {
+				if x < d.West || x > d.East || y < d.South || y > d.North {
+					i := y*m.W + x
+					if !m.Hidden[i] {
+						m.Hidden[i] = true
+						n++
+					}
+				}
+			}
+		}
+	}
+	return n
+}
+
+// abutVoidCells counts world cells between two drawn edges that no map
+// covers with an unhidden authored cell. Zero means the edges share a
+// boundary with no void strip.
+func abutVoidCells(w *World, p *Pair) int {
+	g, side, ok := drawnSeamGap(w, p)
+	if !ok {
+		return -1
+	}
+	if g <= 0 {
+		return 0
+	}
+	r, ok := gapRectWorld(w, p, side, g)
+	if !ok {
+		return g
+	}
+	void := 0
+	for y := r.Y0; y <= r.Y1; y++ {
+		for x := r.X0; x <= r.X1; x++ {
+			covered := false
+			for n, pos := range w.Pos {
+				m := w.Maps[n]
+				if m == nil || m.Walk == nil {
+					continue
+				}
+				lx, ly := x-pos.X, y-pos.Y
+				if lx < 0 || ly < 0 || lx >= m.W || ly >= m.H {
+					continue
+				}
+				if m.Hidden[ly*m.W+lx] {
+					continue
+				}
+				covered = true
+				break
+			}
+			if !covered {
+				void++
+			}
+		}
+	}
+	return void
 }

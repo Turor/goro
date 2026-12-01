@@ -90,6 +90,8 @@ type PlanReport struct {
 	ValleyCliffs *ValleyCliffReport `json:"valley_cliffs,omitempty"`
 	Tiling       string             `json:"tiling,omitempty"`
 	Drawn        *DrawnReport       `json:"drawn_tiling,omitempty"`
+	GapFills     *GapFillReport     `json:"gap_fills,omitempty"`
+	Floors       *FloorReport       `json:"floors,omitempty"`
 	Vanilla      []VanillaCheck     `json:"vanilla,omitempty"`
 	Cities       []CityCheck        `json:"cities_changed"`
 	CityMaps     []string           `json:"cities"`
@@ -386,6 +388,13 @@ func runPlan(args []string) error {
 		hw.Z = zb
 		hw.Cuts = cuts
 	}
+	// t479u / t480u: undo map-wide floor tilts (mjolnir_10) and drop dry
+	// maps (mjolnir_04) to their neighbours' seam floors.
+	fr := applyFloorFixes(&hw, zb)
+	floors := &fr
+	if fr.Flattened > 0 || fr.DryMoved > 0 {
+		fmt.Println("floors: " + fr.summary())
+	}
 	// t427u: join the cliffs on both sides of every crossing
 	var cliffs *CliffReport
 	var gaps map[gapKey][2]int
@@ -403,6 +412,18 @@ func runPlan(args []string) error {
 		cw := widenCrossings(&hw, zb, gaps)
 		corr = &cw
 		fmt.Println("corridors: " + cw.summary())
+	}
+	// t478u: drawn-edge gaps prefer extending the neighbouring maps;
+	// a generated transition is only used when an extension cannot work.
+	var gapFills *GapFillReport
+	if after.Tiling == "drawn_edge" {
+		gr := applyDrawnGaps(&hw, zb, isNew)
+		gapFills = &gr
+		if len(gr.NewMaps) > 0 {
+			res = append(res, PlanResult{ID: "drawn_gaps", Type: "drawn_gaps", Status: "ok", Detail: gr.summary(), NewMaps: gr.NewMaps})
+		}
+		fmt.Println("drawn gaps: " + gr.summary())
+		after.measureDrawnSeams()
 	}
 	// t469u / t470u: generated valleys keep flanking cliffs continuous,
 	// and optional walled joins on already-placed edges
@@ -491,7 +512,7 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Tiling: p.Tiling, Drawn: after.drawnReport(), Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -718,6 +739,12 @@ func (r PlanReport) markdown() string {
 	}
 	if r.Drawn != nil {
 		b.WriteString(r.Drawn.markdown() + "\n")
+	}
+	if r.GapFills != nil {
+		b.WriteString(r.GapFills.markdown() + "\n")
+	}
+	if r.Floors != nil {
+		b.WriteString(r.Floors.markdown() + "\n")
 	}
 	if r.SeamCuts != nil {
 		b.WriteString(r.SeamCuts.markdown() + "\n")

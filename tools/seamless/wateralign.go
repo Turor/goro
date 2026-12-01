@@ -143,15 +143,19 @@ func alignWater(w *World, z map[string]float64, pairs map[[2]string]bool, isNew 
 		if !ok {
 			g, ok = pairSeam(w, k[0], k[1])
 		}
-		if !ok {
-			continue
-		}
-		if fixed(g.a) && fixed(g.b) {
-			continue
-		}
-		la, okA := waterLevel(w, z, g.a)
-		lb, okB := waterLevel(w, z, g.b)
+		la, okA := waterLevel(w, z, k[0])
+		lb, okB := waterLevel(w, z, k[1])
 		if !okA || !okB {
+			continue
+		}
+		if (ok && fixed(g.a) && fixed(g.b)) || (!ok && fixed(k[0]) && fixed(k[1])) {
+			continue
+		}
+		if !ok {
+			// drawn-edge gap: no GAT overlap, but both maps have a real
+			// water plane and are layout neighbours, so the planes still
+			// need to meet (mjolnir_05 / mjolnir_10).
+			planes = append(planes, cand{a: k[0], b: k[1], r: lb - la, la: la, lb: lb})
 			continue
 		}
 		wa, wb := 0, 0
@@ -165,7 +169,7 @@ func alignWater(w *World, z map[string]float64, pairs map[[2]string]bool, isNew 
 				}
 			}
 		}
-		c := cand{a: g.a, b: g.b, r: lb - la, wa: wa, wb: wb, la: la, lb: lb}
+		c := cand{a: k[0], b: k[1], r: lb - la, wa: wa, wb: wb, la: la, lb: lb}
 		if wa >= alignMinWet && wb >= alignMinWet {
 			c.shared = true
 			shared = append(shared, c)
@@ -243,30 +247,12 @@ func alignWater(w *World, z map[string]float64, pairs map[[2]string]bool, isNew 
 		}
 		return city, lv, ok
 	}
-	// Phase 1: plane edges that touch a city-anchored side, but do not
-	// merge two different city anchors.
-	again := true
-	for again {
-		again = false
-		for _, c := range planes {
-			ra, rb := find(c.a), find(c.b)
-			if ra == rb {
-				continue
-			}
-			_, _, oa := anchorOf(ra)
-			_, _, ob := anchorOf(rb)
-			if oa && ob {
-				continue
-			}
-			if !oa && !ob {
-				continue
-			}
-			addEdge(c)
-			union(c.a, c.b)
-			again = true
-		}
-	}
-	// Phase 2: plane edges among still-unanchored maps.
+	// Unanchored maps first join each other (so a range like Mjolnir
+	// stays one neighbourhood). A flood from every city would let a
+	// side-touching field (mjolnir_02 / ein_fild09) steal most of the
+	// range before it can meet Geffen. After the unanchored unions,
+	// each component attaches to the neighbouring city cluster whose
+	// water is closest to its median.
 	for _, c := range planes {
 		ra, rb := find(c.a), find(c.b)
 		if ra == rb {

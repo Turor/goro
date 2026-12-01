@@ -417,8 +417,12 @@ func _build_map(m: Dictionary) -> void:
 	if _raw_mode() and d["raw"] >= 0:
 		hoff = d["raw"]
 	var walk_off: int = d["walk"]
-	var sw := (w + stride - 1) / stride
-	var sh := (h + stride - 1) / stride
+	# One extra vertex on the east and north so the last GAT cell is covered.
+	# Without it, default stride 2 stops at w-2 (a 1-tile void on every
+	# east/north edge). Under drawn-edge abut that crack is visible all
+	# the way around; portal overlaps used to hide it.
+	var sw := (w + stride - 1) / stride + 1
+	var sh := (h + stride - 1) / stride + 1
 	var cell := float(step * stride)
 	var ox := float(m["x"])
 	var oy := float(m["y"])
@@ -439,8 +443,8 @@ func _build_map(m: Dictionary) -> void:
 			var hv := (float(buf.decode_s16(hoff + 2 * si)) / 4.0 + oz) * vscale
 			var k := j * sw + i
 			hs[k] = hv
-			var cx := minf(i * cell, mw - 1)
-			var cy := minf(j * cell, mh - 1)
+			var cx := minf(i * cell, mw)
+			var cy := minf(j * cell, mh)
 			verts[k] = Vector3(ox + cx, hv, -(oy + cy))
 			uvs[k] = Vector2((cx + 0.5) / mw, 1.0 - (cy + 0.5) / mh)
 	for j in sh:

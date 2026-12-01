@@ -216,3 +216,88 @@ func TestDrawnEdgeDefaultIsPortal(t *testing.T) {
 		t.Fatalf("offset %+v", w.Pairs[0].Offset)
 	}
 }
+
+func TestDrawnEdgeAbutHasZeroGapCells(t *testing.T) {
+	// Two padded fields whose authored edges must share a boundary: no
+	// world cell between them, and no unhidden padding halo after placement.
+	a := paddedField("a", 80, 60, 4, 3, 2, 2, 6)
+	b := paddedField("b", 80, 60, 5, 2, 2, 2, 6)
+	ws := pairWarps("a", "b", 0)
+	maps := map[string]*MapInfo{"a": a, "b": b}
+	w := BuildWorldOpts(maps, ws, 10, "a", Options{Tiling: "drawn_edge"})
+	if w.Tiling != "drawn_edge" {
+		t.Fatalf("tiling %s", w.Tiling)
+	}
+	var p *Pair
+	for _, pp := range w.Pairs {
+		if (pp.A == "a" && pp.B == "b") || (pp.A == "b" && pp.B == "a") {
+			p = pp
+			break
+		}
+	}
+	if p == nil {
+		t.Fatal("missing pair")
+	}
+	if !p.TreeEdge {
+		t.Fatal("expected a tree edge")
+	}
+	g, side, ok := drawnSeamGap(w, p)
+	if !ok {
+		t.Fatal("drawnSeamGap failed")
+	}
+	if g != 0 {
+		t.Fatalf("drawn gap %d on %s, want 0 (edges should abut)", g, side)
+	}
+	hideDrawnPadding(w)
+	// padding rims must be hidden so they do not render as a 1-2 cell halo
+	da := w.Drawn["a"]
+	if !a.Hidden[0*a.W+0] && da.West > 0 {
+		t.Fatalf("west pad of a should be hidden (drawn west %d)", da.West)
+	}
+	if v := authoredAbutGap(w, p); v != 0 {
+		t.Fatalf("authored abut still has %d void cells between drawn edges", v)
+	}
+	// a 1- or 2-cell placement error (inclusive/exclusive or GND tile
+	// rounding) would open a void here
+	pa, pb := w.Pos["a"], w.Pos["b"]
+	da, db := w.Drawn["a"], w.Drawn["b"]
+	switch side {
+	case East:
+		if pb.X+db.West != pa.X+da.East+1 {
+			t.Fatalf("east abut %d vs %d", pb.X+db.West, pa.X+da.East+1)
+		}
+	case West:
+		if pa.X+da.West != pb.X+db.East+1 {
+			t.Fatalf("west abut")
+		}
+	}
+}
+
+func authoredAbutGap(w *World, p *Pair) int {
+	g, side, ok := drawnSeamGap(w, p)
+	if !ok {
+		return -1
+	}
+	da, db := w.Drawn[p.A], w.Drawn[p.B]
+	pa, pb := w.Pos[p.A], w.Pos[p.B]
+	// last unhidden cell of A toward the seam, first unhidden of B
+	lastA, firstB := 0, 0
+	switch side {
+	case East:
+		lastA, firstB = pa.X+da.East, pb.X+db.West
+	case West:
+		lastA, firstB = pb.X+db.East, pa.X+da.West
+	case North:
+		lastA, firstB = pa.Y+da.North, pb.Y+db.South
+	case South:
+		lastA, firstB = pb.Y+db.North, pa.Y+da.South
+	}
+	gap := firstB - lastA - 1
+	if gap < 0 {
+		return 0
+	}
+	if g != gap {
+		return gap
+	}
+	return gap
+}

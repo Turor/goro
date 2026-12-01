@@ -16,7 +16,7 @@ band: 120  # search depth from the facing edge
 # t409u: "We need to make sure there are no black voids between zones, so the zones need to smoothly
 # connect there" - every hole inside a placement group and every gap (up to void_gap cells) between two
 # joined maps gets a fill patch interpolated from the surrounding maps (heights, walkable share, colour)
-fill_voids: true
+fill_voids: false
 void_gap: 64
 # t427u: pair and join the cliffs that run toward every crossing on both maps
 match_cliffs: true
@@ -34,7 +34,7 @@ valley_cliffs: true
 # Loops may leave a gap between drawn edges; transition zones to fill those
 # gaps are not generated until a layout is chosen. Alternate run uses
 # -tiling drawn_edge.
-tiling: portal
+tiling: drawn_edge  # chosen t477u; use plan-portal.yaml or -tiling portal for the earlier layout
 # per-seam fallback (t450u): seams whose cut measured worse than the
 # straight line (cliff pairs, residual step, slope, kink, cells, corridor);
 # water counts first (t453u): a cut with fewer level-mismatch and shore
