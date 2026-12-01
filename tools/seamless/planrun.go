@@ -387,6 +387,9 @@ func runPlan(args []string) error {
 	applyBridges(p, res, &hw)
 	applyDecor(p, res, &hw)
 	applyWalls(p, res, &hw)
+	if cuts != nil {
+		fmt.Printf("seam sync: %d cells set to one surface\n", syncSeams(&hw, zb, smoothPairs(p, res, before, &hw, newSide)))
+	}
 	pathFail := checkRegions(p, res, before, &hw, zb, newSide)
 	for i, e := range p.Entries {
 		if e.Type != "height_offset" {

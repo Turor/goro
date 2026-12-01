@@ -410,7 +410,7 @@ func TestPlanRegionPaths(t *testing.T) {
 			if r.Adopted && (cityClass[r.A] || cityClass[r.B]) {
 				t.Errorf("city seam %s/%s cut off its line", r.A, r.B)
 			}
-			if r.Adopted && r.Water != nil && 10*r.Water.MismatchC+r.Water.ShoreC > 10*r.Water.MismatchS+r.Water.ShoreS {
+			if r.Adopted && r.Water != nil && 10*r.Water.MismatchC+r.Water.ShoreC+r.Water.FloodC > 10*r.Water.MismatchS+r.Water.ShoreS+r.Water.FloodS {
 				t.Errorf("seam %s/%s: cut has more water mismatch than the line: %+v", r.A, r.B, *r.Water)
 			}
 		}

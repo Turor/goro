@@ -19,6 +19,11 @@ import (
 //     level difference, the heaviest term), and a cut row where one map has
 //     water and the other land breaks a shoreline (seamWShore); so a cut
 //     keeps a water body wholly from one map or meets it at equal levels;
+//     and since each map's water plane spans its whole rectangle, an
+//     overlap cell whose owner's ground is wet under the higher plane where
+//     that plane's own map was dry (or dry where it was wet) floods land or
+//     dries a lake (seamWFlood); water within seamWetReach rows of the cut
+//     costs a little too, so the blend stays off river beds;
 //   - cliffs: the walls that cross each overlap row on the two maps are
 //     paired with a min-cost assignment (Hungarian) on position, top and
 //     foot height and facing; a cut through an unpaired wall breaks it
@@ -35,21 +40,27 @@ import (
 // pass and the A* checks stay as they were), cities and vanilla maps keep it
 // too (t455u), and a seam takes its cut only where it costs well under the
 // straight line (seamAdopt); the blend then only spreads the residual.
+// Water levels that differ across a body the cut cannot avoid are reported
+// (unified): a map has one water plane (RSW/GND), so a level can only be
+// unified by moving a whole map's plane, which is left to the designer.
 
 const (
-	seamWLevel  = 100.0 // per cell of world water level difference across the cut
-	seamWShore  = 40.0  // water on one map, land on the other on a cut row
-	seamWBreak  = 30.0  // a cut through a wall the other map does not have
-	seamWWalk   = 8.0   // walkable on one map, blocked on the other on a cut row
-	seamWSlope  = 3.0   // per height of cross slope over seamSlopeOK beside the cut
-	seamSlopeOK = 0.5
-	seamPaired  = 0.25 // height mismatch weight on a paired wall's cells
-	seamTurn    = 0.5  // cost of moving the cut one row
-	seamAdopt   = 0.95 // adopt the cut when it costs under this share of the straight line
-	seamMinGain = 20.0 // and saves at least this much
-	seamPin     = 10   // columns each side of a crossing entrance kept on the straight line
-	seamEdge    = 3    // rows of each map's own edge the cut stays off
-	seamLvlTol  = 0.25 // water levels this close are equal
+	seamWLevel   = 100.0 // per cell of world water level difference across the cut
+	seamWShore   = 40.0  // water on one map, land on the other on a cut row
+	seamWBreak   = 30.0  // a cut through a wall the other map does not have
+	seamWWalk    = 8.0   // walkable on one map, blocked on the other on a cut row
+	seamWSlope   = 3.0   // per height of cross slope over seamSlopeOK beside the cut
+	seamSlopeOK  = 0.5
+	seamWFlood   = 20.0 // per overlap cell flooded or dried under the higher water plane
+	seamWNear    = 5.0  // per water cell within seamWetReach rows of the cut
+	seamWetReach = 6
+	seamPaired   = 0.25 // height mismatch weight on a paired wall's cells
+	seamTurn     = 0.5  // cost of moving the cut one row
+	seamAdopt    = 0.95 // adopt the cut when it costs under this share of the straight line
+	seamMinGain  = 20.0 // and saves at least this much
+	seamPin      = 10   // columns each side of a crossing entrance kept on the straight line
+	seamEdge     = 3    // rows of each map's own edge the cut stays off
+	seamLvlTol   = 0.25 // water levels this close are equal
 )
 
 // SeamCut is the cut chosen for one pair.
@@ -90,6 +101,8 @@ type SeamWater struct {
 	MismatchC int      `json:"level_mismatch_cut"`
 	ShoreS    int      `json:"shore_gaps_straight"` // columns where the cut ends a water body on land
 	ShoreC    int      `json:"shore_gaps_cut"`
+	FloodS    int      `json:"flooded_or_dried_straight"` // overlap cells whose water the cut floods or dries
+	FloodC    int      `json:"flooded_or_dried_cut"`
 	Unified   string   `json:"unified,omitempty"`
 }
 
@@ -103,6 +116,8 @@ type SeamCutReport struct {
 	MismatchC  int       `json:"level_mismatch_cut"`
 	ShoreS     int       `json:"shore_gaps_straight"`
 	ShoreC     int       `json:"shore_gaps_cut"`
+	FloodS     int       `json:"flooded_or_dried_straight"`
+	FloodC     int       `json:"flooded_or_dried_cut"`
 	Results    []SeamCut `json:"results"`
 }
 
@@ -308,6 +323,8 @@ type cutGrid struct {
 	shore  [][]bool // ends water on land
 	step   [][]float64
 	walls  [3]int // A, B, paired
+	floodA [][]int
+	floodB [][]int
 }
 
 func buildCutGrid(w *World, z map[string]float64, g blendSeam) cutGrid {
@@ -372,6 +389,45 @@ func buildCutGrid(w *World, z map[string]float64, g blendSeam) cutGrid {
 		}
 		return v
 	}
+	// both maps' water planes span the whole overlap (the client draws each
+	// map's plane over its rectangle), so the visible water there is the
+	// owner's ground under the higher plane; the map that plane belongs to
+	// says where that water was designed. A cell whose owner's ground is
+	// wet where the designer's was dry (or the other way) floods land or
+	// dries a lake: flood[k][s-s0] per owner
+	top, topMap, haveTop := 0.0, "", false
+	if okA {
+		top, topMap, haveTop = lA, g.a, true
+	}
+	if okB && (!haveTop || lB > top) {
+		top, topMap, haveTop = lB, g.b, true
+	}
+	ns := g.s1 - g.s0 + 1
+	cg.floodA, cg.floodB = make([][]int, nt), make([][]int, nt) // prefix counts
+	for k := 0; k < nt; k++ {
+		t := g.t0 + k
+		fa, fb := make([]int, ns+1), make([]int, ns+1)
+		for q := 0; q < ns; q++ {
+			s := g.s0 + q
+			da, db := 0, 0
+			if haveTop {
+				href, okr := g.h(w, z, topMap, s, t)
+				ha, oka := g.h(w, z, g.a, s, t)
+				hb, okb := g.h(w, z, g.b, s, t)
+				if okr && oka && okb {
+					r := href < top-0.2
+					if (ha < top-0.2) != r {
+						da = 1
+					}
+					if (hb < top-0.2) != r {
+						db = 1
+					}
+				}
+			}
+			fa[q+1], fb[q+1] = fa[q]+da, fb[q]+db
+		}
+		cg.floodA[k], cg.floodB[k] = fa, fb
+	}
 	cg.cost = make([][]float64, nt)
 	cg.step = make([][]float64, nt)
 	cg.brk, cg.mism, cg.shore = mk(), mk(), mk()
@@ -419,6 +475,16 @@ func buildCutGrid(w *World, z map[string]float64, g blendSeam) cutGrid {
 			if h2, ok := g.h(w, z, g.b, L+2, t); ok {
 				c += seamWSlope * math.Max(0, math.Abs(h2-hb)-seamSlopeOK)
 			}
+			// water the blend would reach: a cut kept off a river or lake
+			// leaves its bed and plane alone
+			for d := 1; d <= seamWetReach; d++ {
+				if g.wet(w, z, g.a, L-d, t) {
+					c += seamWNear
+				}
+				if g.wet(w, z, g.b, L+1+d, t) {
+					c += seamWNear
+				}
+			}
 			wa, wb := g.wet(w, z, g.a, L, t), g.wet(w, z, g.b, L+1, t)
 			if wa && wb && levelsDiffer {
 				c += seamWLevel * math.Abs(lA-lB)
@@ -428,10 +494,20 @@ func buildCutGrid(w *World, z map[string]float64, g blendSeam) cutGrid {
 				c += seamWShore
 				cg.shore[k][r] = true
 			}
+			c += seamWFlood * float64(cg.flood(k, L))
 			cg.cost[k][r] = c
 		}
 	}
 	return cg
+}
+
+// flood is the overlap cells of column k whose water the cut at L floods
+// or dries (A owns s0..L, B the rest).
+func (cg cutGrid) flood(k, L int) int {
+	fa, fb := cg.floodA[k], cg.floodB[k]
+	ns := len(fa) - 1
+	q := max(0, min(ns, L-cg.g.s0+1)) // cells A owns
+	return fa[q] + fb[ns] - fb[q]
 }
 
 // carve is the min-cost cut through the grid with pinned columns (cut row
@@ -541,6 +617,8 @@ func seamCuts(w *World, z map[string]float64, pairs map[[2]string]bool, skip []s
 				rep.MismatchC += wt.MismatchC
 				rep.ShoreS += wt.ShoreS
 				rep.ShoreC += wt.ShoreC
+				rep.FloodS += wt.FloodS
+				rep.FloodC += wt.FloodC
 			}
 			if r.Adopted {
 				cut := map[int]int{}
@@ -618,6 +696,8 @@ func seamCut(w *World, z map[string]float64, g blendSeam, skip map[string]bool) 
 		if cg.shore[k][ks] {
 			wat.ShoreS++
 		}
+		wat.FloodS += cg.flood(k, straight[k])
+		wat.FloodC += cg.flood(k, cut[k])
 		if cg.shore[k][kc] {
 			wat.ShoreC++
 		}
@@ -644,7 +724,7 @@ func seamCut(w *World, z map[string]float64, g blendSeam, skip map[string]bool) 
 			r.Best = &p
 		}
 	}
-	if wat.CellsA+wat.CellsB > 0 {
+	if wat.CellsA+wat.CellsB+wat.FloodS+wat.FloodC > 0 {
 		if l, ok := waterLevel(w, z, g.a); ok && wat.CellsA > 0 {
 			l = round2(l)
 			wat.LevelA = &l
@@ -677,8 +757,8 @@ func (cg cutGrid) total(cut []int) float64 {
 }
 
 func (r SeamCutReport) summary() string {
-	return fmt.Sprintf("%d seams, %d cut, %d kept straight by rule; water on %d seams, level mismatch columns %d -> %d, shore gaps %d -> %d",
-		r.Seams, r.Adopted, r.Skipped, r.WaterSeams, r.MismatchS, r.MismatchC, r.ShoreS, r.ShoreC)
+	return fmt.Sprintf("%d seams, %d cut, %d kept straight by rule; water on %d seams, level mismatch columns %d -> %d, shore gaps %d -> %d, flooded/dried cells %d -> %d",
+		r.Seams, r.Adopted, r.Skipped, r.WaterSeams, r.MismatchS, r.MismatchC, r.ShoreS, r.ShoreC, r.FloodS, r.FloodC)
 }
 
 func (r SeamCutReport) markdown() string {
@@ -690,9 +770,91 @@ func (r SeamCutReport) markdown() string {
 	for _, s := range rs {
 		wt := ""
 		if s.Water != nil {
-			wt = fmt.Sprintf("%d/%d cells, dLevel %.2f, mismatch %d->%d, shore %d->%d", s.Water.CellsA, s.Water.CellsB, s.Water.LevelDiff, s.Water.MismatchS, s.Water.MismatchC, s.Water.ShoreS, s.Water.ShoreC)
+			wt = fmt.Sprintf("%d/%d cells, dLevel %.2f, mismatch %d->%d, shore %d->%d, flood %d->%d", s.Water.CellsA, s.Water.CellsB, s.Water.LevelDiff, s.Water.MismatchS, s.Water.MismatchC, s.Water.ShoreS, s.Water.ShoreC, s.Water.FloodS, s.Water.FloodC)
 		}
 		fmt.Fprintf(&b, "| %s / %s | %s | %d | %d..%d | %d | %.1f | %.1f | %d/%d/%d | %d/%d | %.2f/%.2f | %s | %s |\n", s.A, s.B, s.Axis, s.Line, s.Range[0], s.Range[1], s.Moved, s.Straight, s.Cut, s.WallsA, s.WallsB, s.Paired, s.BreakS, s.BreakC, s.StepS, s.StepC, wt, s.Skip)
 	}
 	return b.String()
+}
+
+// syncSeams makes the overlap one surface again after the passes that run
+// past the blend (cliff morph, corridor widening): every cell past the cut
+// carries the owner's height, and where the cut turns, the two cells that
+// meet along the seam settle on their mean, so no crack opens between the
+// two maps' meshes. It returns the cells changed.
+func syncSeams(w *World, z map[string]float64, pairs map[[2]string]bool) int {
+	n := 0
+	set := func(m *MapInfo, nm string, i int, v float64) {
+		nv := float32(v - z[nm])
+		if math.Abs(float64(m.Height[i]-nv)) < 1e-3 {
+			return
+		}
+		if m.Smoothed == nil {
+			m.Smoothed = map[int]float32{}
+		}
+		if _, ok := m.Smoothed[i]; !ok {
+			m.Smoothed[i] = m.Height[i]
+		}
+		m.Height[i] = nv
+		n++
+	}
+	for _, k := range sortedPairKeys(pairs) {
+		g, ok := pairSeam(w, k[0], k[1])
+		if !ok {
+			continue
+		}
+		if g.cut != nil {
+			for t := g.t0; t < g.t1; t++ {
+				l0, l1 := g.L(t), g.L(t+1)
+				if l0 == l1 {
+					continue
+				}
+				// rows between the two cut rows change owner from t to t+1
+				for s := min(l0, l1) + 1; s <= max(l0, l1); s++ {
+					h0, ok0 := g.owner(w, z, s, t)
+					h1, ok1 := g.owner(w, z, s, t+1)
+					if !ok0 || !ok1 {
+						continue
+					}
+					v := (h0 + h1) / 2
+					for _, nm := range []string{g.a, g.b} {
+						m := w.Maps[nm]
+						for _, tt := range []int{t, t + 1} {
+							if i, ok := g.cellAt(w, nm, s, tt); ok && !cellFixed(m, i) && !isWater(m, i) {
+								set(m, nm, i, v)
+							}
+						}
+					}
+				}
+			}
+		}
+		for t := g.t0; t <= g.t1; t++ {
+			for s := g.s0; s <= g.s1; s++ {
+				hidden, owner := g.a, g.b
+				if s <= g.L(t) {
+					hidden, owner = g.b, g.a
+				}
+				i, ok := g.cellAt(w, hidden, s, t)
+				v, ok2 := g.h(w, z, owner, s, t)
+				if ok && ok2 {
+					set(w.Maps[hidden], hidden, i, v)
+				}
+			}
+		}
+	}
+	return n
+}
+
+func sortedPairKeys(m map[[2]string]bool) [][2]string {
+	out := make([][2]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i][0] != out[j][0] {
+			return out[i][0] < out[j][0]
+		}
+		return out[i][1] < out[j][1]
+	})
+	return out
 }
