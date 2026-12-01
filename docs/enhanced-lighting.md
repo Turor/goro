@@ -10,10 +10,13 @@ With it off (Classic) the renderer draws exactly what it drew before.
 - **Sun and ambient** from the map RSW, summed in linear light: textures are
   decoded from sRGB in the shader, light colours are uploaded already linear,
   and the result is encoded back to sRGB.
-- **Sun shadows**: three cascades of 2048² depth maps (nearest about 10 tiles
-  across, then 28 and 64), texel-snapped so they do not shimmer, sampled with
-  a normal-offset 3×3 PCF. Shadow casters are batched into packed
-  position-only draws.
+- **Sun and moon shadows**: three cascades of 2048² depth maps (nearest about
+  10 tiles across, then 28 and 64), texel-snapped so they do not shimmer,
+  sampled with a normal-offset 3×3 PCF. Shadow casters (RSM models, terrain,
+  and actor billboards) are batched into packed position-only draws. A
+  **shadow quality** setting (`shadow_quality` in `[render]`,
+  `--shadow-quality`, or the settings dropdown) chooses off (no shadow pass),
+  low (one mid-range cascade), or high (all three). Classic ignores it.
 - **Point lights** from the RSW, binned into 16 px screen tiles (up to 32
   lights per tile). A compute pass bins them on the GPU; if the device has no
   usable compute pipeline the CPU fills the same tile texture.
@@ -51,10 +54,12 @@ lightmaps' baked shade is not used (Korangar uses none of the lightmap); only
 their lamp colour comes back, as the lightmap glow below.
 
 - Sprites are lit as upright cylinders facing the camera. The sun wraps
-  around them (half Lambert) and they never drop below 72% of white, so a
-  character in full light looks close to its Classic colours and stays
-  readable in caves. They receive the sun shadow at a point just above the
-  ground, moved toward the sun so their own shadow does not darken them.
+  around them (half Lambert) and they never drop below 72% of white in full
+  light, so a character looks close to its Classic colours and stays
+  readable in caves. They receive the sun or moon shadow at their feet and
+  along the billboard, both moved toward the light so their own caster card
+  does not darken them. In an object's shadow the floor falls to 48% of
+  white so the character visibly darkens.
 - Sprites cast the sun shadow, as Korangar entities do. The Classic drop
   shadow (the ellipse under the feet) is drawn only in Classic. Enhanced
   leaves it off, because the real-time sun shadow already grounds the
@@ -100,6 +105,19 @@ and a scrolling, cycling texture.
 
 Korangar's water has no reflection, no specular highlight, and no
 depth-based tint; Enhanced does not invent them.
+
+## Day and night
+
+Enhanced derives a continuous time of day from the same clock as the
+server's night flag (a 1-hour game day, half day and half night). The map
+RSW longitude and latitude are noon. From there the sun travels east to
+west, peaking at that noon orientation, and fades and warms at dawn and
+dusk. The moon travels a similar arc at night at one fifth of the noon
+sun's brightness, and only one of the two casts shadows at a time,
+crossfading at the horizon. Indoor and already-dim maps stay at noon.
+Classic keeps the static RSW sun and the binary night cap.
+
+The offline preview can pin the clock with `GORO_PREVIEW_TOD=morning|noon|dusk|night`.
 
 ## Starlight nights
 

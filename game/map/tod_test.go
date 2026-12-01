@@ -1,0 +1,85 @@
+package maps
+
+import (
+	"testing"
+	"time"
+)
+
+func TestParsePreviewTOD(t *testing.T) {
+	cases := map[string]float64{
+		"morning": PreviewTODMorning,
+		"noon":    PreviewTODNoon,
+		"dusk":    PreviewTODDusk,
+		"night":   PreviewTODNight,
+		"0.4":     0.4,
+	}
+	for in, want := range cases {
+		got, ok := ParsePreviewTOD(in)
+		if !ok || absF(got-want) > 1e-9 {
+			t.Fatalf("ParsePreviewTOD(%q) = %v, %v, want %v", in, got, ok, want)
+		}
+	}
+	if _, ok := ParsePreviewTOD(""); ok {
+		t.Fatal("empty preview should be unset")
+	}
+	if _, ok := ParsePreviewTOD("nope"); ok {
+		t.Fatal("unknown preview name")
+	}
+}
+
+func TestSkyClockStartsAndSnapsToTransitions(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	var c SkyClock
+	if got := c.Phase(false, now, false); absF(got-PhaseNoon) > 1e-9 {
+		t.Fatalf("first day frame = %v, want noon", got)
+	}
+	var n SkyClock
+	if got := n.Phase(true, now, false); absF(got-PhaseMidnight) > 1e-9 {
+		t.Fatalf("first night frame = %v, want midnight", got)
+	}
+	now = now.Add(2 * time.Minute)
+	if got := c.Phase(true, now, false); absF(got-PhaseSunset) > 1e-9 {
+		t.Fatalf("day to night = %v, want sunset", got)
+	}
+	now = now.Add(2 * time.Minute)
+	if got := c.Phase(false, now, false); absF(got-PhaseSunrise) > 1e-9 {
+		t.Fatalf("night to day = %v, want sunrise", got)
+	}
+}
+
+func TestSkyClockAdvancesWithCycleAndOverride(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	var c SkyClock
+	c.Phase(false, now, false)
+	later := now.Add(DayCycle / 4)
+	got := c.Phase(false, later, false)
+	// Noon plus a quarter day is sunset.
+	if absF(got-PhaseSunset) > 1e-9 {
+		t.Fatalf("advanced quarter day from noon = %v, want sunset", got)
+	}
+	phase := PreviewTODDusk
+	c.SetOverride(&phase)
+	if got := c.Phase(true, later.Add(time.Hour), false); absF(got-PreviewTODDusk) > 1e-9 {
+		t.Fatalf("override = %v, want dusk", got)
+	}
+	if got := c.Phase(true, later, true); absF(got-PreviewTODDusk) > 1e-9 {
+		t.Fatalf("override should win over indoor, got %v", got)
+	}
+	c.SetOverride(nil)
+	if got := c.Phase(false, later, true); absF(got-PhaseNoon) > 1e-9 {
+		t.Fatalf("indoor = %v, want noon", got)
+	}
+}
+
+func TestPhaseIsNight(t *testing.T) {
+	if phaseIsNight(PhaseNoon) || !phaseIsNight(PhaseMidnight) || !phaseIsNight(0.9) || phaseIsNight(0.4) {
+		t.Fatal("night band should be [0, 0.25) and [0.75, 1)")
+	}
+}
+
+func absF(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}

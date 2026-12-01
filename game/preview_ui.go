@@ -46,3 +46,11 @@ func (m *WorldMode) openPreviewWindows(ctx client.Context) {
 		}
 	}
 }
+
+// SetPreviewTOD pins the offline preview to a time of day (GORO_PREVIEW_TOD).
+func (m *WorldMode) SetPreviewTOD(value string) {
+	if m == nil {
+		return
+	}
+	m.mapScene.SetPreviewTOD(value)
+}

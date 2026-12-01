@@ -23,9 +23,10 @@ type LightStats struct {
 }
 
 // SubmitMapLighting publishes the map sun, the on-screen point-light set, and
-// the sun shadow cascades for this frame. enhanced false keeps
-// lightmap-only shading.
-func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.RSW, projection scene.Projection, enhanced bool) {
+// the sun (or moon) shadow cascades for this frame. enhanced false keeps
+// lightmap-only shading and the static RSW sun; Classic does not run the
+// day/night sky clock.
+func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.RSW, projection scene.Projection, enhanced bool, shadowQuality string) {
 	if m == nil || screen == nil {
 		return
 	}
@@ -37,15 +38,19 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 		Ambient:   [3]float32{float32(lighting.ambient.X), float32(lighting.ambient.Y), float32(lighting.ambient.Z)},
 		Unbaked:   enhanced && lighting.Unbaked(),
 	}
+	now := time.Now()
 	if enhanced {
 		sun.LightmapGlow = lightmapGlow()
 		if sun.LightmapGlow > 0 {
 			sun.GlowMap = m.spriteGlowMap(gnd)
 		}
+		day := sceneLightingFromRSW(rsw)
+		indoor := !starlightOutdoor(day)
+		sky := EnhancedSky(rsw, m.skyPhase(rsw, now, indoor), m.StarlightNight)
+		sun = applySky(sun, sky)
 	}
-	intensity := float32(pointLightIntensity) * mapLampScale(rsw, m.lampNightMix(rsw, time.Now()))
-	if day := sceneLightingFromRSW(rsw); enhanced && m.Night && m.StarlightNight && starlightOutdoor(day) {
-		sun = starlightSun(sun, day)
+	intensity := float32(pointLightIntensity) * mapLampScale(rsw, m.lampNightMix(rsw, now))
+	if enhanced && sun.Starlight {
 		intensity *= starlightLampBoost
 	}
 	raw := withIntensity(m.mapPointLights(gnd, rsw), intensity)
@@ -60,8 +65,12 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 	}
 	m.lightStats = LightStats{MapLights: len(raw), OnScreen: visible, Shaded: len(shaded)}
 	center := [3]float32{float32(projection.PlayerX), float32(projection.PlayerZ), float32(projection.PlayerY)}
-	cascades := render.DirectionalShadowCascades(center, sun.Direction)
-	screen.SetMapLighting(sun, render.VisibleLights(shaded), viewProj, cascades.ViewProj[render.ShadowCascadeCount-1], enhanced)
+	cascades := render.DirectionalShadowCascadesFor(center, sun.Direction, shadowQuality)
+	shadowVP := cascades.ViewProj[0]
+	if n := cascades.ActiveCount(); n > 0 {
+		shadowVP = cascades.ViewProj[n-1]
+	}
+	screen.SetMapLighting(sun, render.VisibleLights(shaded), viewProj, shadowVP, enhanced)
 	screen.SetShadowCascades(cascades)
 }
 
@@ -98,4 +107,36 @@ func (m *System) mapPointLights(gnd *res.GND, rsw *res.RSW) []render.PointLight 
 	}
 	m.pointLights, m.pointLightsRSW, m.pointLightsGND = lights, rsw, gnd
 	return lights
+}
+
+// SetPreviewTOD pins the Enhanced sky clock for the offline preview
+// (GORO_PREVIEW_TOD). It also sets Night so lamp scales and starlight match
+// that time of day. Classic preview lighting still uses the Night flag only.
+func (m *System) SetPreviewTOD(value string) {
+	if m == nil {
+		return
+	}
+	phase, ok := ParsePreviewTOD(value)
+	if !ok {
+		return
+	}
+	m.skyClock.SetOverride(&phase)
+	m.Night = phaseIsNight(phase)
+}
+
+func (m *System) skyPhase(rsw *res.RSW, now time.Time, indoor bool) float64 {
+	if m == nil {
+		if indoor {
+			return PhaseNoon
+		}
+		var c SkyClock
+		return c.Phase(false, now, indoor)
+	}
+	if m.skyRSW != rsw {
+		override := m.skyClock.override
+		m.skyClock = SkyClock{}
+		m.skyClock.SetOverride(override)
+		m.skyRSW = rsw
+	}
+	return m.skyClock.Phase(m.Night, now, indoor)
 }

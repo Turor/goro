@@ -6,7 +6,7 @@ import (
 )
 
 func TestSpriteLightmapGlowShader(t *testing.T) {
-	if !strings.Contains(lightingShaderWGSL, "return sprite_light(base, sprite_normal, sprite_pos, pixel) + sprite_lightmap_glow(feet);") {
+	if !strings.Contains(lightingShaderWGSL, "return sprite_light(base, sprite_normal, world_pos, pixel, feet) + sprite_lightmap_glow(feet);") {
 		t.Fatal("unbaked sprites do not add the lightmap glow")
 	}
 	glow := lightingShaderWGSL[strings.Index(lightingShaderWGSL, "fn sprite_lightmap_glow"):]

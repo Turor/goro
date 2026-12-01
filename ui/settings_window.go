@@ -263,7 +263,39 @@ func (w *SettingsWindow) displayTree(ctx client.Context) widget.Widget {
 				w.refresh(ctx)
 			}),
 		),
+
+		w.shadowQualityRow(ctx),
 	).Padding(float32(settingsPad)).Gap(float32(settingsGap))
+}
+
+func (w *SettingsWindow) shadowQualityRow(ctx client.Context) widget.Widget {
+	items := []dropdown.ItemDef{
+		{Value: "off", Label: "Shadows: Off"},
+		{Value: "low", Label: "Shadows: Low"},
+		{Value: "high", Label: "Shadows: High"},
+	}
+	current := settingsShadowQuality(ctx)
+	selected := 2
+	for i, item := range items {
+		if item.Value == current {
+			selected = i
+			break
+		}
+	}
+	return dropdown.New(
+		dropdown.ItemDefs(items),
+		dropdown.Selected(selected),
+		dropdown.MaxVisibleItems(3),
+		dropdown.ItemHeight(float32(settingsThemeItemH)),
+		dropdown.PainterOpt(rotheme.DropdownPainter{}),
+		dropdown.OnChange(func(_ int, id string) {
+			if ctx.Runtime != nil {
+				ctx.Runtime.SetShadowQuality(id)
+			}
+			w.saveSettings(ctx)
+			w.refresh(ctx)
+		}),
+	)
 }
 
 // themeRow is the Theme dropdown at the top of the Gameplay tab: the built-in themes, then the player's
@@ -468,6 +500,7 @@ func (w *SettingsWindow) saveSettings(ctx client.Context) {
 		FXAA:             settingsFXAA(ctx),
 		EnhancedLighting: settingsEnhancedLighting(ctx),
 		StarlightNight:   settingsStarlightNight(ctx),
+		ShadowQuality:    settingsShadowQuality(ctx),
 		BGMVolume:        settingsVolumeBGM(ctx),
 		SFXVolume:        settingsVolumeSFX(ctx),
 		NoShift:          settingsNoShift(ctx),
@@ -637,4 +670,14 @@ func settingsStarlightNight(ctx client.Context) bool {
 		return ctx.Runtime.StarlightNight()
 	}
 	return ctx.Config.Render.StarlightNight
+}
+
+func settingsShadowQuality(ctx client.Context) string {
+	if ctx.Runtime != nil {
+		return ctx.Runtime.ShadowQuality()
+	}
+	if ctx.Config.Render.ShadowQuality != "" {
+		return ctx.Config.Render.ShadowQuality
+	}
+	return "high"
 }

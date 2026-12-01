@@ -201,6 +201,7 @@ type runtimeSettingsProvider interface {
 	RuntimeSSAO() bool
 	RuntimeFXAA() bool
 	RuntimeEnhancedLighting() bool
+	RuntimeShadowQuality() string
 }
 
 type screenshotRequester interface {
@@ -867,6 +868,7 @@ func (r *runner) applyRuntimeSettings() {
 	r.renderCfg.SSAO = provider.RuntimeSSAO()
 	r.renderCfg.FXAA = provider.RuntimeFXAA()
 	r.renderCfg.EnhancedLighting = provider.RuntimeEnhancedLighting()
+	r.renderCfg.ShadowQuality = provider.RuntimeShadowQuality()
 	if fullscreen := provider.RuntimeFullscreen(); fullscreen != r.fullscreen {
 		r.app.SetFullscreen(fullscreen)
 		r.fullscreen = fullscreen
@@ -925,6 +927,7 @@ func (r *runner) draw(ctx *gogpu.Context) error {
 	r.gpu.ssaoEnabled = r.renderCfg.SSAO
 	r.gpu.fxaaEnabled = r.renderCfg.FXAA
 	r.gpu.enhancedEnabled = r.renderCfg.EnhancedLighting
+	r.gpu.shadowQuality = r.renderCfg.ShadowQuality
 	r.screen.BeginFrame()
 	r.screen.SetScreenScale(scaleX, scaleY)
 	r.resetUIDrawMeasurement()

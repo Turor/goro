@@ -19,6 +19,7 @@ type runtimeSettings struct {
 	fxaa             atomic.Bool
 	enhancedLighting atomic.Bool
 	starlightNight   atomic.Bool
+	shadowQuality    atomic.Value // string
 }
 
 func newRuntimeSettings(cfg config.Config) *runtimeSettings {
@@ -35,6 +36,7 @@ func newRuntimeSettings(cfg config.Config) *runtimeSettings {
 	settings.SetFXAA(cfg.Render.FXAA)
 	settings.SetEnhancedLighting(cfg.Render.EnhancedLighting)
 	settings.SetStarlightNight(cfg.Render.StarlightNight)
+	settings.SetShadowQuality(cfg.Render.ShadowQuality)
 	return settings
 }
 
@@ -167,5 +169,27 @@ func (s *runtimeSettings) StarlightNight() bool {
 func (s *runtimeSettings) SetStarlightNight(value bool) {
 	if s != nil {
 		s.starlightNight.Store(value)
+	}
+}
+
+func (s *runtimeSettings) ShadowQuality() string {
+	if s == nil {
+		return "high"
+	}
+	if value, ok := s.shadowQuality.Load().(string); ok && value != "" {
+		return value
+	}
+	return "high"
+}
+
+func (s *runtimeSettings) SetShadowQuality(value string) {
+	if s == nil {
+		return
+	}
+	switch value {
+	case "off", "low", "high":
+		s.shadowQuality.Store(value)
+	default:
+		s.shadowQuality.Store("high")
 	}
 }

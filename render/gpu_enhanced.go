@@ -442,6 +442,7 @@ func (r *gpuRenderer) recordFrameSubmission(screen *Frame) FrameSubmission {
 		SSAO:     r.ssaoEnabled && screen != nil && screen.camera.Enabled && r.sampleCount == 1,
 		FXAA:     r.fxaaEnabled && screen != nil && screen.camera.Enabled,
 		Enhanced: r.enhancedEnabled && screen != nil && screen.enhancedLight,
+		Shadows:  r.enhancedEnabled && screen != nil && screen.enhancedLight && r.shadowCascadeCount() > 0,
 	})
 	return sub
 }
@@ -587,7 +588,13 @@ func (r *gpuRenderer) drawDirectionalShadow(enc *wgpu.CommandEncoder, screen *Fr
 		r.useShadowCascade(0)
 		r.frameShadowVP = r.frameCascades.ViewProj[ShadowCascadeCount-1]
 	}()
-	for i := range r.shadowCascades {
+	n := r.shadowCascadeCount()
+	if r.frameCascadesValid {
+		if c := r.frameCascades.ActiveCount(); c < n {
+			n = c
+		}
+	}
+	for i := 0; i < n; i++ {
 		r.useShadowCascade(i)
 		r.frameShadowVP = r.frameCascades.ViewProj[i]
 		if err := r.drawShadowCascade(enc, screen); err != nil {

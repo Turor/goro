@@ -16,6 +16,8 @@ type PassOptions struct {
 	SSAO     bool
 	FXAA     bool
 	Enhanced bool
+	// Shadows is the Enhanced directional shadow pass. Off quality leaves it out.
+	Shadows bool
 }
 
 // PlanFramePasses records the passes for one frame.
@@ -23,7 +25,7 @@ type PassOptions struct {
 // geometry again. FXAA is one fullscreen pass after the world color resolve.
 func PlanFramePasses(opt PassOptions) []Pass {
 	passes := make([]Pass, 0, 6)
-	if opt.Enhanced {
+	if opt.Enhanced && opt.Shadows {
 		passes = append(passes, Pass{Name: "directional-shadow"})
 	}
 	passes = append(passes, Pass{Name: "opaque-world", SubmitsOpaqueGeometry: true})

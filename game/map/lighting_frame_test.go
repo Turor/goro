@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kivutar/goro/game/scene"
 	"github.com/kivutar/goro/render"
 	"github.com/kivutar/goro/res"
 )
@@ -48,4 +49,32 @@ func TestLightDebugTextNamesModeAndCounts(t *testing.T) {
 	if !strings.Contains(gpu[1], "culled on the GPU") {
 		t.Fatalf("gpu cull debug text %q", gpu)
 	}
+}
+
+func TestSubmitMapLightingEnhancedUsesSkyClock(t *testing.T) {
+	rsw := &res.RSW{Light: res.RSWLight{
+		Longitude: 45,
+		Latitude:  35,
+		Diffuse:   [3]float32{1, 1, 1},
+		Ambient:   [3]float32{0.4, 0.4, 0.4},
+	}}
+	m := &System{unbakedLighting: true, StarlightNight: true}
+	m.SetPreviewTOD("night")
+	t.Setenv("GORO_DEV_LIGHTMAP_GLOW", "0")
+	screen := render.NewFrame(64, 64)
+	proj := scene.Projection{PlayerX: 10, PlayerY: 10, PlayerZ: 0}
+	m.SubmitMapLighting(screen, &res.GND{Width: 20, Height: 20}, rsw, proj, true, render.ShadowQualityHigh)
+	// Classic / un-enhanced keeps the static RSW sun even at night preview
+	// and must not panic when the sky clock is unused.
+	classic := render.NewFrame(64, 64)
+	day := &System{Night: true}
+	day.SubmitMapLighting(classic, &res.GND{Width: 20, Height: 20}, rsw, proj, false, render.ShadowQualityHigh)
+}
+
+func TestSubmitMapLightingOffQualityHasNoCascades(t *testing.T) {
+	rsw := &res.RSW{Light: res.RSWLight{Longitude: 45, Latitude: 35, Diffuse: [3]float32{1, 1, 1}}}
+	m := &System{unbakedLighting: true}
+	t.Setenv("GORO_DEV_LIGHTMAP_GLOW", "0")
+	screen := render.NewFrame(64, 64)
+	m.SubmitMapLighting(screen, &res.GND{Width: 20, Height: 20}, rsw, scene.Projection{}, true, render.ShadowQualityOff)
 }

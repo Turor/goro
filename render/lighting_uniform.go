@@ -201,7 +201,7 @@ func putShadowCascades(buf []byte, c ShadowCascades) {
 		}
 		putF32(buf, lightingCascadeOffset+i*4, c.TexelWorld[i])
 	}
-	putF32(buf, lightingCascadeOffset+12, ShadowCascadeCount)
+	putF32(buf, lightingCascadeOffset+12, float32(c.ActiveCount()))
 }
 
 // srgbToLinear decodes one sRGB channel (0-1) to linear light.
