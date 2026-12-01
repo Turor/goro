@@ -83,6 +83,8 @@ var touch := TouchGestures.new()
 var touch_ui := false
 var sphere: Control
 var panel_btn: Button
+var ui_layer: CanvasLayer
+var ui_scale := 1.0  # touch devices: the UI drawn at CSS size (device pixel ratio)
 var show_water := true
 var shader: Shader
 var seam_root: Node3D
@@ -129,6 +131,8 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(func(): if touch_ui: _layout_touch())
 	_shared_materials()
 	web = OS.has_feature("web")
+	if web and _saved_panel() == "min":
+		_set_panel.call_deferred(false, false)
 	if web:
 		var href = JavaScriptBridge.eval("window.location.href.split('#')[0].split('?')[0]")
 		base_url = String(href).get_base_dir() + "/data/"
@@ -649,6 +653,7 @@ func _add_seams() -> void:
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
+	ui_layer = layer
 	add_child(layer)
 	panel = PanelContainer.new()
 	panel.position = Vector2(8, 8)
@@ -664,9 +669,18 @@ func _build_ui() -> void:
 	shot_title.add_theme_constant_override("outline_size", 6)
 	shot_title.visible = false
 	layer.add_child(shot_title)
+	var head := HBoxContainer.new()
+	box.add_child(head)
 	var title := Label.new()
 	title.text = "GoRO seamless pilot"
-	box.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var mini := Button.new()
+	mini.text = " _ "
+	mini.tooltip_text = "Minimize the menu (H)"
+	mini.custom_minimum_size = Vector2(48, 40)
+	mini.pressed.connect(func(): _set_panel(false))
+	head.add_child(mini)
 	preset_pick = OptionButton.new()
 	preset_pick.item_selected.connect(func(i): _set_preset(i))
 	preset_pick.fit_to_longest_item = false
@@ -700,25 +714,28 @@ func _build_ui() -> void:
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD
 	help.custom_minimum_size = Vector2(370, 0)
 	help.add_theme_font_size_override("font_size", 12)
-	help.text = "WASD move, Q/E down/up, right mouse drag look, wheel speed, Shift fast. H hides this panel. G grid overlay (off / overlay / cells only), M model boxes, O water, V height x3, F full detail, Z next height preset (normalized, normalized + plan, raw terrain as stored, solved, per-entry)."
+	help.text = "WASD move, Q/E down/up, right mouse drag look, wheel speed, Shift fast. H or the _ button minimizes this menu. G grid overlay (off / overlay / cells only), M model boxes, O water, V height x3, F full detail, Z next height preset (normalized, normalized + plan, raw terrain as stored, solved, per-entry)."
 	box.add_child(help)
 	var touch_help := Label.new()
 	touch_help.autowrap_mode = TextServer.AUTOWRAP_WORD
 	touch_help.custom_minimum_size = Vector2(370, 0)
 	touch_help.add_theme_font_size_override("font_size", 12)
-	touch_help.text = "Touch: drag on the sphere (bottom right) to rotate, drag anywhere else to move, pinch to zoom out, spread to zoom in. The = button (top right) hides this panel."
+	touch_help.text = "Touch: drag on the sphere (bottom right) to rotate, drag anywhere else to move, pinch to zoom out, spread to zoom in. The _ button minimizes this menu; tap Menu to bring it back."
 	box.add_child(touch_help)
 	sphere = Control.new()
 	sphere.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sphere.visible = false
 	sphere.draw.connect(_draw_sphere)
 	layer.add_child(sphere)
+	# the minimized menu: a small tab where the panel was, tap to restore
 	panel_btn = Button.new()
-	panel_btn.text = "="
-	panel_btn.add_theme_font_size_override("font_size", 28)
-	panel_btn.custom_minimum_size = Vector2(64, 64)
+	panel_btn.text = "Menu"
+	panel_btn.tooltip_text = "Show the menu (H)"
+	panel_btn.add_theme_font_size_override("font_size", 22)
+	panel_btn.custom_minimum_size = Vector2(96, 56)
+	panel_btn.position = Vector2(8, 8)
 	panel_btn.visible = false
-	panel_btn.pressed.connect(func(): panel.visible = not panel.visible)
+	panel_btn.pressed.connect(func(): _set_panel(true))
 	layer.add_child(panel_btn)
 
 func _status_line() -> void:
@@ -825,22 +842,44 @@ func _jump_to_map(n: String) -> void:
 
 # ---------------------------------------------------------------- touch
 
+## open or minimize the menu; remembered in localStorage on the web
+func _set_panel(open: bool, save := true) -> void:
+	panel.visible = open
+	panel_btn.visible = not open
+	if save and web:
+		JavaScriptBridge.eval("try{localStorage.setItem('seamless-viewer.menu','%s')}catch(e){}" % ("open" if open else "min"))
+
+func _saved_panel() -> String:
+	if not web:
+		return ""
+	return str(JavaScriptBridge.eval("(function(){try{return localStorage.getItem('seamless-viewer.menu')||''}catch(e){return ''}})()"))
+
 func _show_touch_ui() -> void:
 	if touch_ui:
 		return
 	touch_ui = true
 	sphere.visible = true
-	panel_btn.visible = true
+	# phones start with the menu minimized unless it was left open
+	if _saved_panel() != "open":
+		_set_panel(false, false)
 	_layout_touch()
 
 func _layout_touch() -> void:
-	var vs := get_viewport().get_visible_rect().size
-	var r := clampf(minf(vs.x, vs.y) * 0.12, 60.0, 160.0)
+	var full := get_viewport().get_visible_rect().size
+	# phones render at device pixels: scale the UI layer so the menu and its
+	# buttons come out at their CSS size, but never wider than the screen
+	var dpr := 1.0
+	if web:
+		dpr = float(JavaScriptBridge.eval("window.devicePixelRatio || 1"))
+	ui_scale = clampf(minf(dpr, (full.x - 16.0) / 392.0), 1.0, 4.0)
+	ui_layer.scale = Vector2(ui_scale, ui_scale)
+	var vs := full / ui_scale
+	var r := clampf(minf(vs.x, vs.y) * 0.12, 44.0, 90.0)
 	sphere.size = Vector2(r, r) * 2.0
 	sphere.position = vs - sphere.size - Vector2(r, r) * 0.35
-	touch.sphere_c = sphere.position + Vector2(r, r)
-	touch.sphere_r = r * 1.15  # a little slack around the drawn edge for thumbs
-	panel_btn.position = Vector2(vs.x - panel_btn.custom_minimum_size.x - 12, 12)
+	# gesture coordinates are screen pixels
+	touch.sphere_c = (sphere.position + Vector2(r, r)) * ui_scale
+	touch.sphere_r = r * 1.15 * ui_scale  # a little slack around the drawn edge for thumbs
 	sphere.queue_redraw()
 
 func _draw_sphere() -> void:
@@ -865,10 +904,10 @@ func _draw_sphere() -> void:
 
 func _touch_blocked() -> void:
 	touch.blocked.clear()
-	if panel.visible:
-		touch.blocked.append(panel.get_global_rect())
-	if panel_btn.visible:
-		touch.blocked.append(panel_btn.get_global_rect())
+	for c in [panel, panel_btn]:
+		if c.visible:
+			var g: Rect2 = c.get_global_rect()
+			touch.blocked.append(Rect2(g.position * ui_scale, g.size * ui_scale))
 
 ## ground distance along the view, for pan and zoom scale
 func _view_dist() -> float:
@@ -901,7 +940,7 @@ func _apply_touch() -> void:
 		sphere.queue_redraw()
 	if web and Engine.get_process_frames() % 10 == 0:
 		# camera state for browser tests (window.svCam)
-		JavaScriptBridge.eval("window.svCam=[%f,%f,%f,%f,%f,%d]" % [cam.position.x, cam.position.y, cam.position.z, yaw, pitch, int(touch_ui)])
+		JavaScriptBridge.eval("window.svCam=[%f,%f,%f,%f,%f,%d,%d]" % [cam.position.x, cam.position.y, cam.position.z, yaw, pitch, int(touch_ui), int(panel.visible)])
 
 func _input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
@@ -941,7 +980,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			stride = 1 if stride == 2 else 2
 			_rebuild()
 		elif ev.keycode == KEY_H:
-			panel.visible = not panel.visible
+			_set_panel(not panel.visible)
 		elif ev.keycode == KEY_G:
 			_set_grid((grid_mode + 1) % GRID_MODES.size())
 		elif ev.keycode == KEY_M:
