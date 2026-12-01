@@ -148,10 +148,12 @@ func (m *WorldMode) focusAttackTarget(targetID uint32, now time.Time) {
 		return
 	}
 	if m.attackFocusID == targetID {
+		m.rememberAttackTarget(targetID)
 		return
 	}
 	m.attackFocusID = targetID
 	m.attackFocusStart = now
+	m.rememberAttackTarget(targetID)
 }
 
 func (m *WorldMode) clearAttackFocus() {

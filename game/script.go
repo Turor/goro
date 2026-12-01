@@ -102,6 +102,7 @@ func (m *WorldMode) scriptLoot(ctx client.Context, id uint32) bool {
 		return false
 	}
 	m.clearAttackFocus()
+	m.lastAttackTargetID = 0
 	return m.requestPickup(ctx, item, "script")
 }
 

@@ -81,6 +81,14 @@ current run, including map changes.
 | Left stick click | Use the armed skill on the highlighted target |
 | Select / Back on Android | Open the keyboard |
 
+Insert or X sits or stands, using the same sit/stand action as `/sit`. Z attacks
+the targeted monster: the last clicked attack target, or the highlight from Tab
+cycling when Keyboard & joypad controls are on. If that actor is gone, dead, or
+not a valid attack target, Z does nothing; it does not pick the nearest monster.
+While Alt is held, movement and attack keys are ignored so Alt+A, Alt+Q, Alt+S,
+and the other window shortcuts cannot walk or swing. With Battle Mode (`/bm`)
+on, Z and X stay on the first hotbar row and Insert still sits.
+
 Keyboard WASD moves, Space loots, and F attacks the selected enemy or the nearest
 one within eight cells. Tab / Shift+Tab cycle targets like the shoulders; F1–F9
 activate hotbar slots; Enter confirms a skill target and Escape cancels targeting.

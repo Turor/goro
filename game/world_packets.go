@@ -1378,9 +1378,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		if m.pendingAttack.targetID == vanish.ID {
 			m.cancelAttackIntent()
 		}
-		if m.attackFocusID == vanish.ID {
-			m.clearAttackFocus()
-		}
+		m.forgetAttackTarget(vanish.ID)
 		return nil, false
 	}
 	if resurrection, ok, err := network.ParseActorResurrection(pkt); err != nil {

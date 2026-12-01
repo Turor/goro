@@ -45,6 +45,11 @@ func (m *WorldMode) suppressShortcutText(ctx client.Context, code input.KeyCode)
 		!m.ui.nonConsoleKeyboardInputBlocked(ctx) && m.ui.shortcutBar.RowKeyBound(code) {
 		return true
 	}
+	// Insert sits, and with Battle Mode off X sits and Z attacks the current
+	// target. Those presses must not open a chat line.
+	if m.gameplayKeysAvailable(ctx) && m.gameplayActionKey(ctx, code) {
+		return true
+	}
 	if code == gpucontext.KeyGrave && plainCtrlDown(ctx.Input) && (m.ui.worldMap.IsOpen() || !m.ui.nonConsoleKeyboardInputBlocked(ctx)) {
 		return true
 	}

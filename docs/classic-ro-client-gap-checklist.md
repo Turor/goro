@@ -104,6 +104,7 @@ their selected layout modes.
 ### Keyboard shortcuts
 
 - [x] Fixed classic window shortcuts: Alt+E inventory, Alt+Q equipment, Alt+S skills, Alt+A stats, Alt+Z party, Alt+H friends, Alt+W cart, Alt+C chat-room creation, Alt+V basic-info compact mode, Alt+J pet, Alt+R homunculus, Ctrl+R mercenary, and Alt+O settings. These use physical keys, like the existing shortcuts.
+- [x] Insert and X toggle sit/stand with the same action request as `/sit`. Z attacks the current target (last clicked attack focus, or the WASD script highlight). These keys are ignored while chat or a form is focused, and while Alt is held so they cannot steal window shortcuts. With Battle Mode on, Z and X remain the first hotbar row; Insert still sits.
 - [ ] Add a key-rebinding window instead of relying only on the fixed classic F1-F9 and Battle Mode mappings.
 - [ ] Persist configurable physical-key bindings. Existing fixed shortcuts already use physical keys, including on AZERTY.
 - [x] Add the original Alt+M shortcut-list window for chat-command bindings.
