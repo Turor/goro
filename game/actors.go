@@ -52,9 +52,7 @@ func (m *WorldMode) applyActorVanish(ctx client.Context, vanish network.ActorVan
 	glog.Debugf("actor vanish id=%d reason=%d", vanish.ID, vanish.Reason)
 	pendingHomunculusDelete := m.companionSystem.HomunculusDeleteID != 0 && vanish.ID == m.companionSystem.HomunculusDeleteID
 	pendingMercenaryDelete := m.companionSystem.MercenaryDeleteID != 0 && vanish.ID == m.companionSystem.MercenaryDeleteID
-	if m.attackFocusID == vanish.ID {
-		m.clearAttackFocus()
-	}
+	m.forgetAttackTarget(vanish.ID)
 	if vanish.Reason == actors.ActorVanishDeath {
 		m.actors().ClearActorVanish(vanish.ID)
 		m.startActorDeath(ctx, vanish.ID)
@@ -156,9 +154,7 @@ func (m *WorldMode) cleanupDeadActors(ctx client.Context, now time.Time) {
 		if m.pendingAttack.targetID == id {
 			m.cancelAttackIntent()
 		}
-		if m.attackFocusID == id {
-			m.clearAttackFocus()
-		}
+		m.forgetAttackTarget(id)
 		if m.scriptHighlight.id == id {
 			m.clearScriptHighlight()
 		}
@@ -335,9 +331,7 @@ func (m *WorldMode) applyActorStateChange(ctx client.Context, change network.Act
 		if m.skillSystem.Pending.TargetID == change.ID {
 			m.skillSystem.Pending = skills.PendingTarget{}
 		}
-		if m.attackFocusID == change.ID {
-			m.clearAttackFocus()
-		}
+		m.forgetAttackTarget(change.ID)
 	}
 	glog.Debugf("actor state id=%d body=%d health=0x%04X effect=0x%08X", change.ID, change.BodyState, change.HealthState, change.EffectState)
 }

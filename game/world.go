@@ -69,14 +69,15 @@ type WorldMode struct {
 	itemViews     map[itemSpriteKey]*scene.SpriteView
 	itemViewMiss  map[itemSpriteKey]struct{}
 
-	pendingWarp      bool
-	deferredPackets  []network.Packet
-	pendingAttack    attackIntent
-	pendingPickup    pickupIntent
-	attackFocusID    uint32
-	attackFocusStart time.Time
-	scriptHighlight  actorHighlight
-	lastAttackAt     time.Time
+	pendingWarp        bool
+	deferredPackets    []network.Packet
+	pendingAttack      attackIntent
+	pendingPickup      pickupIntent
+	attackFocusID      uint32
+	attackFocusStart   time.Time
+	lastAttackTargetID uint32
+	scriptHighlight    actorHighlight
+	lastAttackAt       time.Time
 
 	scheduledSounds  []scheduledSound
 	scheduledStops   []scheduledActorStop
@@ -366,6 +367,7 @@ func (m *WorldMode) Enter(ctx client.Context) Mode {
 	m.socialSystem.GuildOpenPending = false
 	m.ui.social.GuildMemberPrompt.Close()
 	m.clearAttackFocus()
+	m.lastAttackTargetID = 0
 	m.clearScriptHighlight()
 	m.lastAttackAt = time.Time{}
 	m.actorSystem.ActorAnims = make(map[uint32]scene.ActorAnimation)
@@ -673,7 +675,10 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	}
 	dead := scene.PlayerIsDead(ctx)
 	keyboardBlocked := m.ui.keyboardInputBlocked(ctx)
-	m.updateBotInput(ctx, !dead && !keyboardBlocked)
+	// Holding Alt is only for window shortcuts. Hide movement and attack
+	// keys from the WASD script so a held WASD or F press cannot keep
+	// walking or attacking, and releasing Alt cannot latch a dead key.
+	m.updateBotInput(ctx, !dead && !keyboardBlocked && !altHeld(ctx.Input))
 	if m.pets().UpdateSlotMachine(ctx) {
 		return nil, nil
 	}
@@ -692,6 +697,9 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 			return nil, nil
 		}
 	} else if !keyboardBlocked {
+		if m.handleGameplayKeys(ctx) {
+			return nil, nil
+		}
 		if m.skills().CancelFromInput(ctx) {
 			return nil, nil
 		}
@@ -1152,11 +1160,13 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		if item, ok := clickedGroundItem(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, now); ok {
 			glog.Debugf("click pickup target mouse=%d,%d id=%d item_id=%d amount=%d player=%d,%d target=%d,%d", ctx.Input.MouseX, ctx.Input.MouseY, item.ID, item.ItemID, item.Amount, playerX, playerY, item.X, item.Y)
 			m.clearAttackFocus()
+			m.lastAttackTargetID = 0
 			m.requestPickup(ctx, item, "click")
 			return nil, nil
 		}
 		if actor, ok := hoveredCursorActor(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, now, m.actorSystem.ActorDeaths); ok && npc.IsWarpActor(actor) {
 			m.clearAttackFocus()
+			m.lastAttackTargetID = 0
 			if targetX, targetY, targetOK := warpWalkTarget(ctx, actor, now); targetOK {
 				glog.Debugf("click warp target mouse=%d,%d id=%d job=%d player=%d,%d warp=%d,%d target=%d,%d", ctx.Input.MouseX, ctx.Input.MouseY, actor.ID, actor.Job, playerX, playerY, actor.X, actor.Y, targetX, targetY)
 				m.requestMove(ctx, targetX, targetY, "warp click")
@@ -1173,6 +1183,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		if actor, ok := clickedTalkTarget(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, now, m.actorSystem.ActorDeaths); ok {
 			glog.Debugf("click npc talk target mouse=%d,%d id=%d name=%q job=%d object_type=%d player=%d,%d target=%d,%d", ctx.Input.MouseX, ctx.Input.MouseY, actor.ID, actor.Name, actor.Job, actor.ObjectType, playerX, playerY, actor.X, actor.Y)
 			m.clearAttackFocus()
+			m.lastAttackTargetID = 0
 			m.requestNPCTalk(ctx, actor, "click")
 			return nil, nil
 		}
@@ -1313,6 +1324,7 @@ func (m *WorldMode) handleMapChange(ctx client.Context, change network.MapChange
 	m.walkAwaitingAck = false
 	m.pendingAttack = attackIntent{}
 	m.clearAttackFocus()
+	m.lastAttackTargetID = 0
 	m.clearLocalActorAction(ctx)
 	m.scheduledStops = nil
 	m.ui.npc.Dialog.ResetPublished(ctx)
