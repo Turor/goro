@@ -78,6 +78,11 @@ var preset := 0
 var base_z := {}
 var grid_mode := 0
 var show_models := true
+# touch controls (t465u/t466u): rotation sphere, drag pans, pinch zooms
+var touch := TouchGestures.new()
+var touch_ui := false
+var sphere: Control
+var panel_btn: Button
 var show_water := true
 var shader: Shader
 var seam_root: Node3D
@@ -121,12 +126,16 @@ func _ready() -> void:
 	seam_root = Node3D.new()
 	add_child(seam_root)
 	_build_ui()
+	get_viewport().size_changed.connect(func(): if touch_ui: _layout_touch())
 	_shared_materials()
 	web = OS.has_feature("web")
 	if web:
 		var href = JavaScriptBridge.eval("window.location.href.split('#')[0].split('?')[0]")
 		base_url = String(href).get_base_dir() + "/data/"
 		max_maps = WEB_MAX_MAPS
+		# phones and tablets: show the touch controls before the first touch
+		if bool(JavaScriptBridge.eval("window.matchMedia('(pointer: coarse)').matches || /[?&]touch=1/.test(window.location.search)")):
+			_show_touch_ui.call_deferred()
 		var q = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('maps') || ''")
 		if String(q).is_valid_int() and int(String(q)) > 0:
 			max_maps = int(String(q))
@@ -693,6 +702,24 @@ func _build_ui() -> void:
 	help.add_theme_font_size_override("font_size", 12)
 	help.text = "WASD move, Q/E down/up, right mouse drag look, wheel speed, Shift fast. H hides this panel. G grid overlay (off / overlay / cells only), M model boxes, O water, V height x3, F full detail, Z next height preset (normalized, normalized + plan, raw terrain as stored, solved, per-entry)."
 	box.add_child(help)
+	var touch_help := Label.new()
+	touch_help.autowrap_mode = TextServer.AUTOWRAP_WORD
+	touch_help.custom_minimum_size = Vector2(370, 0)
+	touch_help.add_theme_font_size_override("font_size", 12)
+	touch_help.text = "Touch: drag on the sphere (bottom right) to rotate, drag anywhere else to move, pinch to zoom out, spread to zoom in. The = button (top right) hides this panel."
+	box.add_child(touch_help)
+	sphere = Control.new()
+	sphere.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sphere.visible = false
+	sphere.draw.connect(_draw_sphere)
+	layer.add_child(sphere)
+	panel_btn = Button.new()
+	panel_btn.text = "="
+	panel_btn.add_theme_font_size_override("font_size", 28)
+	panel_btn.custom_minimum_size = Vector2(64, 64)
+	panel_btn.visible = false
+	panel_btn.pressed.connect(func(): panel.visible = not panel.visible)
+	layer.add_child(panel_btn)
 
 func _status_line() -> void:
 	if index.is_empty():
@@ -796,6 +823,97 @@ func _jump_to_map(n: String) -> void:
 	var m: Dictionary = map_nodes[n]
 	_look_at_point(Vector3(m["x"] + m["w"] * 0.5, _mz(n) * vscale, -(m["y"] + m["h"] * 0.5)), 900.0)
 
+# ---------------------------------------------------------------- touch
+
+func _show_touch_ui() -> void:
+	if touch_ui:
+		return
+	touch_ui = true
+	sphere.visible = true
+	panel_btn.visible = true
+	_layout_touch()
+
+func _layout_touch() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	var r := clampf(minf(vs.x, vs.y) * 0.12, 60.0, 160.0)
+	sphere.size = Vector2(r, r) * 2.0
+	sphere.position = vs - sphere.size - Vector2(r, r) * 0.35
+	touch.sphere_c = sphere.position + Vector2(r, r)
+	touch.sphere_r = r * 1.15  # a little slack around the drawn edge for thumbs
+	panel_btn.position = Vector2(vs.x - panel_btn.custom_minimum_size.x - 12, 12)
+	sphere.queue_redraw()
+
+func _draw_sphere() -> void:
+	var r := sphere.size.x * 0.5
+	var c := Vector2(r, r)
+	var a := 0.55 if touch.orbiting() else 0.32
+	sphere.draw_circle(c, r, Color(0.55, 0.7, 0.95, a * 0.6))
+	sphere.draw_circle(c + Vector2(-r, -r) * 0.28, r * 0.45, Color(1, 1, 1, a * 0.35))
+	sphere.draw_arc(c, r, 0, TAU, 64, Color(1, 1, 1, a + 0.2), 2.0, true)
+	# a meridian and the equator, turned with the camera so it reads as a ball
+	var e := r * absf(sin(pitch))
+	sphere.draw_arc(c, r * 0.999, 0, TAU, 48, Color(1, 1, 1, a), 1.0, true)
+	for k in 2:
+		var pts := PackedVector2Array()
+		for j in 33:
+			var t := TAU * j / 32.0
+			if k == 0:
+				pts.append(c + Vector2(cos(t) * r, sin(t) * e))
+			else:
+				pts.append(c + Vector2(cos(t) * r * absf(sin(yaw)), sin(t) * r))
+		sphere.draw_polyline(pts, Color(1, 1, 1, a), 1.0, true)
+
+func _touch_blocked() -> void:
+	touch.blocked.clear()
+	if panel.visible:
+		touch.blocked.append(panel.get_global_rect())
+	if panel_btn.visible:
+		touch.blocked.append(panel_btn.get_global_rect())
+
+## ground distance along the view, for pan and zoom scale
+func _view_dist() -> float:
+	var h := maxf(cam.position.y, 30.0)
+	return h / maxf(sin(-pitch), 0.25)
+
+func _apply_touch() -> void:
+	var r := touch.take_rot()
+	if r != Vector2.ZERO:
+		yaw -= r.x
+		pitch = clampf(pitch - r.y, -1.55, 1.55)
+		_apply_rot()
+	var vs := get_viewport().get_visible_rect().size
+	var d := _view_dist()
+	var p := touch.take_pan()
+	if p != Vector2.ZERO:
+		# grab the ground: the point under the finger follows the finger
+		var wpp := 2.0 * d * tan(deg_to_rad(cam.fov) * 0.5) / maxf(vs.y, 1.0)
+		var right := Vector3(cos(yaw), 0, -sin(yaw))
+		var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+		cam.position += (-right * p.x + fwd * p.y) * wpp
+	var z := touch.take_zoom()
+	if z != 0.0:
+		# move along the view by the finger ratio of the ground distance
+		var step := clampf(z * d, -d * 2.0, d - 20.0)
+		var np := cam.position - cam.global_transform.basis.z * step
+		if np.y <= 15000.0 or step > 0:
+			cam.position = np
+	if touch_ui:
+		sphere.queue_redraw()
+	if web and Engine.get_process_frames() % 10 == 0:
+		# camera state for browser tests (window.svCam)
+		JavaScriptBridge.eval("window.svCam=[%f,%f,%f,%f,%f,%d]" % [cam.position.x, cam.position.y, cam.position.z, yaw, pitch, int(touch_ui)])
+
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		_show_touch_ui()
+		if ev.pressed:
+			_touch_blocked()
+			touch.press(ev.index, ev.position)
+		else:
+			touch.release(ev.index)
+	elif ev is InputEventScreenDrag:
+		touch.move(ev.index, ev.position, ev.relative)
+
 func _apply_rot() -> void:
 	cam.rotation = Vector3(pitch, yaw, 0)
 
@@ -853,6 +971,7 @@ func _process(dt: float) -> void:
 		_pump()
 		if Engine.get_process_frames() % 10 == 0:
 			_status_line()
+	_apply_touch()
 	var v := Vector3.ZERO
 	if Input.is_key_pressed(KEY_W):
 		v.z -= 1
