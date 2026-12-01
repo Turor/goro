@@ -112,6 +112,12 @@ func fillOneDrawnGap(w *World, z map[string]float64, isNew map[string]bool, p *P
 	}
 	hA := edgeHeight(w.Maps[p.A], side, z[p.A])
 	hB := edgeHeight(w.Maps[p.B], opposite(side), z[p.B])
+	// the floors where the two actually face each other beat the means of
+	// their whole edges (a levelled map meets each neighbour on its own
+	// ramp, t485u)
+	if fa, fb, _, ok := seamFloors(w, z, p.A, p.B); ok {
+		hA, hB = fa, fb
+	}
 	if gap > 0 && math.Abs(hA-hB)/float64(gap) > extendSlope {
 		gf.Kind, gf.Why = "transition", fmt.Sprintf("height jump %.1f over %d cells exceeds the slope limit", math.Abs(hA-hB), gap)
 		return placeTransition(w, z, isNew, p, side, gap, rect, gf)

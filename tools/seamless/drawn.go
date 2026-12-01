@@ -209,7 +209,16 @@ func cellAuthored(m *MapInfo, x, y int, padH float32) bool {
 	if len(m.Height) == 0 {
 		return false
 	}
-	return math.Abs(float64(m.Height[i]-padH)) > padFlat
+	return math.Abs(float64(m.drawnH(i)-padH)) > padFlat
+}
+
+// drawnH is the height drawn-edge detection reads: the authored height,
+// before FillRimDips raised a rim dip.
+func (m *MapInfo) drawnH(i int) float32 {
+	if h, ok := m.RimDips[i]; ok {
+		return h
+	}
+	return m.Height[i]
 }
 
 func linePadHeight(m *MapInfo, vert bool, i int) float32 {
@@ -233,7 +242,7 @@ func linePadHeight(m *MapInfo, vert bool, i int) float32 {
 		if isWater(m, ii) {
 			continue
 		}
-		hs = append(hs, float64(m.Height[ii]))
+		hs = append(hs, float64(m.drawnH(ii)))
 	}
 	if len(hs) == 0 {
 		return 0

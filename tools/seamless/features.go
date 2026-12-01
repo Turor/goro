@@ -48,6 +48,10 @@ type FieldSpec struct {
 	W      int    `yaml:"w"`
 	H      int    `yaml:"h"`
 	Style  string `yaml:"style,omitempty"`
+	// Extend names the map this field is folded into (t485u): the field is
+	// that map's new columns/rows on Side, not a new map, and is painted from it.
+	Extend string `yaml:"extend,omitempty"`
+	Side   string `yaml:"side,omitempty"`
 }
 
 // FillSpec restyles the void fill patch whose neighbours include every
@@ -158,7 +162,7 @@ func decorBoxes(m *MapInfo) [][7]float32 {
 
 func featureType(t string) bool {
 	switch t {
-	case "drop", "crop", "new_field", "fill_style", "walls", "decorate", "bridge", "design", "paint_style":
+	case "drop", "crop", "new_field", "fill_style", "walls", "decorate", "bridge", "design", "paint_style", "level":
 		return true
 	}
 	return false

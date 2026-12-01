@@ -208,6 +208,17 @@ func runPlan(args []string) error {
 					r.Status = "ok"
 					r.NewMaps = []NewMapResult{{Name: f.Name, W: f.W, H: f.H, Origin: f.Offset, Near: f.LinkTo, Style: f.Style, Valley: f.Style == "valley"}}
 					r.Detail = fmt.Sprintf("%s %dx%d at %d,%d in %s's frame (%s)", f.Name, f.W, f.H, f.Offset.X, f.Offset.Y, f.LinkTo, f.Style)
+					if pm := maps[f.Extend]; pm != nil {
+						sd := Side(strings.ToUpper(f.Side))
+						grow, rows := f.W, f.H
+						if sd == North || sd == South {
+							grow, rows = f.H, f.W
+						}
+						ext := stripExtension(pm, sd, grow, rows)
+						r.NewMaps[0].Extension = &ext
+						r.Detail = fmt.Sprintf("%s grows %s by %d cells (%dx%d -> %dx%d, existing coordinates shift %+d,%+d): the %dx%d strip at %d,%d in %s's frame (%s)",
+							ext.Map, ext.Side, ext.Grow, ext.OldW, ext.OldH, ext.NewW, ext.NewH, ext.CoordShift.X, ext.CoordShift.Y, f.W, f.H, f.Offset.X, f.Offset.Y, f.LinkTo, f.Style)
+					}
 				} else {
 					r.Status, r.Detail = "unresolved", "new_field needs field.link_to on a loaded map"
 				}
@@ -372,6 +383,11 @@ func runPlan(args []string) error {
 	// t413u crops and t417u designed fields come before the carves
 	applyCrops(p, res, &hw, true)
 	applyDesigns(p, res, &hw, newSide)
+	// t485u: open (non-valley) connector strips ramp line by line between
+	// the ground they actually join, not between whole-edge means
+	if n := reRampStrips(&hw, zb, newSide); n > 0 {
+		fmt.Printf("strip ramps: %d open connector strips re-ramped line by line\n", n)
+	}
 	carved := carveValleys(p, res, before, &hw, zb, newMaps, newSide)
 	for _, nm := range newMaps {
 		if f := fields[nm.Name]; f != nil && f.Style == "valley" {
@@ -407,6 +423,9 @@ func runPlan(args []string) error {
 	}
 	// t479u / t480u: undo map-wide floor tilts (mjolnir_10) and drop dry
 	// maps (mjolnir_04) to their neighbours' seam floors.
+	// t485u: level entries (mjolnir_10 floor, prt_fild03 offset, Izlude's
+	// land) after the last rebuild, so drawn edges and the layout stay put
+	applyLevels(p, res, &hw, zb)
 	fr := applyFloorFixes(&hw, zb)
 	floors := &fr
 	if fr.Flattened > 0 || fr.DryMoved > 0 {
@@ -724,6 +743,7 @@ func (r PlanReport) markdown() string {
 	fmt.Fprintf(&b, "# Seamless edit plan report\n\nPlan: `%s`. Cells are GAT cells; regions are inclusive local cell boxes `x0,y0..x1,y1`.\n\n", r.Plan)
 	if e := r.Edges; e != nil && e.Band > 0 {
 		fmt.Fprintf(&b, "Edge artifacts: steep border walls (within %d cells of an overworld map edge, jumping more than %.0f cell units against the height %d cells in) are treated as not meant to be there and flattened before seams, means and offsets are measured: %d cells (%d walkable) on %d maps.\n\n", e.Band, e.Thresh, e.Band, e.Cells, e.Walk, e.Maps)
+		fmt.Fprintf(&b, "Rim dips (t485u): cells within %d of an edge more than %.0f below the ground %d cells in were raised to it (only dips; drawn-edge detection still reads the authored rim, so no map moves): %d cells on %d maps.\n\n", rimDipBand, rimDipMin, rimDipBand, e.RimCells, e.RimMaps)
 	}
 	b.WriteString("Gaps are measured in the frame named under *offset from*: the local frame (portal pair or the common neighbour's view, the chosen direction) when there is one. *Global gap* is the same link on the single global sheet.\n\n")
 	b.WriteString("| id | type | maps | offset from | gap | global gap | est cells | regions | notes |\n|---|---|---|---|---|---|---|---|---|\n")
