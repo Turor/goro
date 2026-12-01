@@ -1328,7 +1328,7 @@ func (w *inventoryGridWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 			amountH := cell.Height() * inventoryBagAmountH / float32(inventoryBagCell)
 			amountX := cell.Width() * inventoryBagAmountInsetX / float32(inventoryBagCell)
 			amountY := cell.Height() * inventoryBagAmountInsetY / float32(inventoryBagCell)
-			rotheme.DrawText(canvas, amount, geometry.NewRect(cell.Max.X-amountX, cell.Max.Y-amountY, amountW, amountH), rotheme.Default.Typography.TextSize, rotheme.Default.Colors.Text, false, widget.TextAlignRight)
+			drawSlotOverlayText(canvas, amount, geometry.NewRect(cell.Max.X-amountX, cell.Max.Y-amountY, amountW, amountH), slotOverlayFontFor(cell.Height()), widget.TextAlignRight)
 		}
 		if item.Equipped {
 			equip := cell.Width() * inventoryBagEquipSize / float32(inventoryBagCell)

@@ -27,10 +27,10 @@ var (
 	inventoryBagCellShadowAlpha  float32 = 0.4
 	inventoryBagCellHoverAlpha   float32 = 0.75
 	inventoryBagIconPad          float32 = 4
-	inventoryBagAmountInsetX     float32 = 18
-	inventoryBagAmountInsetY     float32 = 15
-	inventoryBagAmountW          float32 = 16
-	inventoryBagAmountH          float32 = 12
+	inventoryBagAmountInsetX     float32 = 24
+	inventoryBagAmountInsetY     float32 = 18
+	inventoryBagAmountW          float32 = 22
+	inventoryBagAmountH          float32 = 16
 	inventoryBagEquipInset       float32 = 2
 	inventoryBagEquipSize        float32 = 12
 	inventoryBagEquippedColor            = widget.RGBA8(54, 128, 76, 255)

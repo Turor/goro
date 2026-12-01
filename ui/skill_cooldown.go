@@ -81,9 +81,9 @@ func drawSkillCooldownOverlay(canvas widget.Canvas, rect geometry.Rect, cd skill
 	font := skillCooldownFontFor(rect.Height())
 	for _, off := range skillCooldownOutlineOffsets() {
 		shifted := geometry.NewRect(rect.Min.X+off[0], rect.Min.Y+off[1], rect.Width(), rect.Height())
-		drawSkillCooldownText(canvas, cd.label, shifted, font, skillCooldownOutlineColor)
+		drawSkillCooldownText(canvas, cd.label, shifted, font, rotheme.OverlayOutlineColor())
 	}
-	drawSkillCooldownText(canvas, cd.label, rect, font, skillCooldownTextColor)
+	drawSkillCooldownText(canvas, cd.label, rect, font, rotheme.OverlayTextColor())
 }
 
 // drawSkillCooldownText centres the label vertically in rect. DrawText

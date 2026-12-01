@@ -116,3 +116,30 @@ func hueDelta(a, b float64) float64 {
 	d := math.Mod(a-b+540, 360) - 180
 	return d
 }
+
+func TestOverlayColorsMeetContrastInEveryTheme(t *testing.T) {
+	resetThemes(t)
+	for _, id := range BuiltinThemeIDs() {
+		if _, err := SetTheme(id); err != nil {
+			t.Fatalf("SetTheme(%s): %v", id, err)
+		}
+		fg, bg := OverlayText(), DescriptionBackground()
+		outline := OverlayOutline()
+		if got := ContrastRatio(fg, bg); got < MinTextContrast {
+			t.Errorf("theme %s: overlay text %v on window %v contrast %.2f:1, want at least %.1f:1", id, fg, bg, got, MinTextContrast)
+		}
+		if got := ContrastRatio(fg, outline); got < MinTextContrast {
+			t.Errorf("theme %s: overlay text %v on outline %v contrast %.2f:1, want at least %.1f:1", id, fg, outline, got, MinTextContrast)
+		}
+		textIsLight := RelLuminance(fg) >= RelLuminance(bg)
+		outlineIsDark := RelLuminance(outline) < 0.2
+		if textIsLight != outlineIsDark {
+			t.Errorf("theme %s: expected an inverse outline (text light=%v, outline dark=%v, text=%v outline=%v)", id, textIsLight, outlineIsDark, fg, outline)
+		}
+		// OverlayText follows the theme body text when that already contrasts.
+		base := DescriptionText()
+		if ContrastRatio(base, bg) >= MinTextContrast && (fg.R != base.R || fg.G != base.G || fg.B != base.B) {
+			t.Errorf("theme %s: OverlayText = %v, want the already-readable body text %v", id, fg, base)
+		}
+	}
+}

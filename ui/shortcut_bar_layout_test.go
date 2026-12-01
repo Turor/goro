@@ -10,6 +10,7 @@ import (
 	"github.com/kivutar/goro/config"
 	"github.com/kivutar/goro/input"
 	"github.com/kivutar/goro/session"
+	"github.com/kivutar/goro/ui/rotheme"
 )
 
 func hotbarTestContext() Context {
@@ -379,7 +380,7 @@ func TestHotbarRowsRunTopToBottom(t *testing.T) {
 }
 
 func TestHotbarLevelTextHasAnOutline(t *testing.T) {
-	if len(shortcutLevelOffsets()) == 0 || shortcutLevelText == shortcutLevelOutlineCol {
+	if len(slotOverlayOffsets()) == 0 || rotheme.OverlayText() == rotheme.OverlayOutline() {
 		t.Fatal("skill level text has no contrasting outline")
 	}
 }
