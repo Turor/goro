@@ -217,10 +217,10 @@ func (w *InventoryBagWindow) startPaneDrag(ctx Context, item session.InventoryIt
 
 func (w *InventoryBagWindow) opinionatedRightClick(ctx Context, itemInfo *ItemWindows, item session.InventoryItem, mx, my int, mods event.Modifiers, pane int) {
 	w.hideTooltip()
-	w.dismissHover()
 	w.dragActive = false
 	w.dragItem = session.InventoryItem{}
 	if w.opinionatedSplit() && mods.Has(event.ModShift) {
+		w.dismissHover()
 		other := opinionatedPaneBag
 		if pane == opinionatedPaneBag {
 			other = opinionatedPaneOther
@@ -228,9 +228,7 @@ func (w *InventoryBagWindow) opinionatedRightClick(ctx Context, itemInfo *ItemWi
 		w.requestTransfer(ctx, item, pane, other, true)
 		return
 	}
-	if itemInfo != nil {
-		itemInfo.openItem(ctx, item, mx, my)
-	}
+	w.pinHover(ctx, itemInfo, item, mx, my)
 }
 
 func (w *InventoryBagWindow) tryOpinionatedTransfer(ctx Context, item session.InventoryItem, mx, my int) bool {

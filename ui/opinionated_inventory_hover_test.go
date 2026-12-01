@@ -240,18 +240,18 @@ func TestItemHoverClosesUnlessPinned(t *testing.T) {
 
 	fx.restOnPane(opinionatedPaneBag, 0, 20)
 	item := fx.window.hoverItem
-	fx.items.openItem(fx.ctx, item, fx.ctx.Input.MouseX, fx.ctx.Input.MouseY)
+	fx.pinHover(item)
 	fx.frame()
-	if fx.items.hover.open() {
-		t.Fatal("pinned window stayed on the hover slot")
+	if !fx.items.HoverPinned() || fx.items.HoverItem() != item {
+		t.Fatal("right click did not pin the docked pane")
 	}
-	if len(fx.items.descriptions) != 1 || !fx.items.descriptions[0].IsOpen() {
-		t.Fatal("right click did not pin the item window")
+	if len(fx.items.descriptions) != 0 {
+		t.Fatal("right click opened a floating description as well")
 	}
-	fx.move(geometry.Pt(float32(inventoryBenchW-10), float32(inventoryBenchH-10)))
+	fx.moveOffBag()
 	fx.rest(time.Duration(itemHoverPreviewHideDelayMS+40) * time.Millisecond)
-	if !fx.items.descriptions[0].IsOpen() {
-		t.Fatal("mouse off closed the pinned item window")
+	if !fx.items.HoverPinned() {
+		t.Fatal("mouse off closed the pinned pane")
 	}
 }
 

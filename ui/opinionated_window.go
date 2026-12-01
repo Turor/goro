@@ -36,8 +36,11 @@ func (w *InventoryBagWindow) opinionatedWindow(ctx Context, itemInfo *ItemWindow
 
 func (w *InventoryBagWindow) closeFromChrome(ctx Context) {
 	w.amountPrompt.Close(ctx)
-	w.dismissHover()
+	w.dismissPinnedHover()
 	w.disarmSearch()
+	if w.itemInfo != nil {
+		w.itemInfo.HideHoverFrom(ctx, w)
+	}
 	w.Window.Close()
 	w.Publish(ctx)
 }
@@ -69,7 +72,7 @@ func (w *InventoryBagWindow) sourceTabs(ctx Context) widget.Widget {
 			allowClick:     func() bool { return w.tabClickAllowed(ctx) },
 			onClick: func() {
 				w.hideTooltip()
-				w.dismissHover()
+				w.dismissPinnedHover()
 				w.source = source.source
 				w.ensureScrollSignal().Set(0)
 				w.ensureSideScrollSignal().Set(0)
