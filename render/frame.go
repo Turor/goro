@@ -39,6 +39,7 @@ type Frame struct {
 	hasMapLight   bool
 	enhancedLight bool
 	lightDebug    bool
+	shadowQuality string
 }
 
 func NewFrame(width, height int) *Frame {
@@ -88,6 +89,7 @@ func (f *Frame) BeginFrame() {
 	f.hasMapLight = false
 	f.enhancedLight = false
 	f.lightDebug = false
+	f.shadowQuality = ""
 }
 
 // SetLightDebug turns on the light tile heatmap for this frame.
@@ -114,6 +116,33 @@ func (f *Frame) SetMapLighting(sun SunLight, points []PointLight, viewProj, shad
 // EnhancedLighting reports whether this frame is using the Korangar pipeline.
 func (f *Frame) EnhancedLighting() bool {
 	return f != nil && f.enhancedLight
+}
+
+// SetShadowQuality records the Enhanced shadow quality for this frame
+// (off, low, or high). Lamp shadow cards use it to decide how many
+// nearby lights cast a character card.
+func (f *Frame) SetShadowQuality(value string) {
+	if f == nil {
+		return
+	}
+	quality, _ := ParseShadowQuality(value)
+	f.shadowQuality = quality
+}
+
+// ShadowQuality is the Enhanced shadow quality published for this frame.
+func (f *Frame) ShadowQuality() string {
+	if f == nil || f.shadowQuality == "" {
+		return DefaultShadowQuality
+	}
+	return f.shadowQuality
+}
+
+// PointLights is the Enhanced point-light set published for this frame.
+func (f *Frame) PointLights() []PointLight {
+	if f == nil {
+		return nil
+	}
+	return f.pointLights
 }
 
 // SetShadowCascades publishes this frame's sun shadow cascades. Without them

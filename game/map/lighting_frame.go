@@ -75,6 +75,7 @@ func (m *System) SubmitMapLighting(screen *render.Frame, gnd *res.GND, rsw *res.
 		shadowVP = cascades.ViewProj[n-1]
 	}
 	screen.SetMapLighting(sun, render.VisibleLights(shaded), viewProj, shadowVP, enhanced)
+	screen.SetShadowQuality(shadowQuality)
 	screen.SetShadowCascades(cascades)
 }
 

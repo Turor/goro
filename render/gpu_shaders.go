@@ -157,6 +157,29 @@ fn point_term(light: PointLightGPU, world_pos: vec3<f32>, unit_normal: vec3<f32>
 	return light.color_intensity.xyz * intensity * atten * atten * ndotl;
 }
 
+// SPRITE_POINT_GAIN scales the map-light intensity (typically 10, 15 on
+// starlight nights) down for painted sprites so a character under a lamp is
+// warmly lit without washing out. The cylinder normal is horizontal, so a
+// strict N·L would ignore overhead street lamps; the wrap plus an upward
+// lobe keeps those lights visible.
+const SPRITE_POINT_GAIN: f32 = 0.055;
+
+fn sprite_point_term(light: PointLightGPU, world_pos: vec3<f32>, unit_normal: vec3<f32>) -> vec3<f32> {
+	let range = light.pos_range.w;
+	let intensity = light.color_intensity.w;
+	let to_light = light.pos_range.xyz - world_pos;
+	let d2 = dot(to_light, to_light);
+	if (range <= 0.0 || intensity <= 0.0 || d2 >= range * range || d2 <= 1e-12) {
+		return vec3<f32>(0.0);
+	}
+	let atten = clamp(1.0 - d2 / (range * range), 0.0, 1.0);
+	let dir = to_light * inverseSqrt(d2);
+	let wrap = 0.5 + 0.5 * max(dot(unit_normal, dir), 0.0);
+	let overhead = max(dir.y, 0.0);
+	let lobe = mix(wrap, 1.0, overhead * 0.7);
+	return light.color_intensity.xyz * intensity * atten * atten * lobe * SPRITE_POINT_GAIN;
+}
+
 // point_halo is this pixel's lamp glow on starlight nights: each light's
 // colour by its falloff, whatever the surface faces, so lamps sit in a soft
 // halo. tile_point_term fills it while it walks the tile.
@@ -202,6 +225,40 @@ fn tile_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) ->
 		if (index < 64u) {
 			let light = light_at(index);
 			sum = sum + point_term(light, world_pos, unit_normal);
+			if (glow) {
+				point_halo = point_halo + point_glow(light, world_pos);
+			}
+		}
+	}
+	return sum;
+}
+
+fn tile_sprite_point_term(world_pos: vec3<f32>, pixel: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
+	let tile = framebuffer_tile(pixel);
+	let count = min(tile_count_at(tile), MAX_LIGHTS_PER_TILE);
+	var sum = vec3<f32>(0.0);
+	point_halo = vec3<f32>(0.0);
+	let glow = lighting.debug.w >= 0.5;
+	if (count == 0u) {
+		return sum;
+	}
+	let nlen = length(normal);
+	var unit_normal = vec3<f32>(0.0);
+	if (nlen > 0.000001) {
+		unit_normal = normal / nlen;
+	}
+	var word = 0u;
+	for (var slot = 0u; slot < MAX_LIGHTS_PER_TILE; slot++) {
+		if (slot >= count) {
+			break;
+		}
+		if (slot % 4u == 0u) {
+			word = tile_texel(tile, 1u + slot / 4u);
+		}
+		let index = (word >> ((slot % 4u) * 8u)) & 255u;
+		if (index < 64u) {
+			let light = light_at(index);
+			sum = sum + sprite_point_term(light, world_pos, unit_normal);
 			if (glow) {
 				point_halo = point_halo + point_glow(light, world_pos);
 			}
@@ -383,7 +440,7 @@ fn sprite_light(base: vec3<f32>, normal: vec3<f32>, world_pos: vec3<f32>, pixel:
 	let tint = ambient / max(max(max(ambient.r, ambient.g), ambient.b), 0.000001);
 	let floor_amt = mix(SPRITE_SHADOW_FLOOR, SPRITE_FLOOR, visibility);
 	let floor_light = select(vec3<f32>(floor_amt), tint * floor_amt, max(max(ambient.r, ambient.g), ambient.b) > 0.000001);
-	let points = tile_point_term(world_pos, pixel, normal);
+	let points = tile_sprite_point_term(world_pos, pixel, normal);
 	return lit_color(base, max(lit, floor_light), points);
 }
 

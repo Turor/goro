@@ -1575,6 +1575,7 @@ func (m *WorldMode) Draw(ctx client.Context, screen *render.Frame) {
 	} else {
 		m.effects().Draw(screen, ctx, projection, now, true)
 	}
+	render.AppendLampShadowCards(screen)
 
 	if !ctx.Config.Render.NoUI {
 		m.drawSceneActorOverlays(screen, ctx, projection, now, actorOverlays)
