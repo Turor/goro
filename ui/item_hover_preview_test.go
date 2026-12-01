@@ -23,9 +23,7 @@ func newInventoryHoverPreviewFixture(tb testing.TB) *inventoryHoverFixture {
 }
 
 func (fx *inventoryHoverFixture) bagRect() image.Rectangle {
-	w := fx.window
-	width, height := w.currentSize(inventoryBagWidth, inventoryBagHeight)
-	return image.Rect(w.x, w.y, w.x+width, w.y+height)
+	return fx.window.hoverWindowRect()
 }
 
 func (fx *inventoryHoverFixture) rest(d time.Duration) {
@@ -121,20 +119,18 @@ func TestInventoryHoverDescriptionClosesWhenPinned(t *testing.T) {
 	if !fx.items.hover.open() {
 		t.Fatal("no hover description")
 	}
-	// Right-click pins a copy, as before; the hover one gives way to it.
-	fx.items.openItem(fx.ctx, fx.item(5), fx.ctx.Input.MouseX, fx.ctx.Input.MouseY)
+	fx.pinHover(fx.item(5))
 	fx.frame()
-	if fx.items.hover.open() {
-		t.Fatal("hover description stayed up beside the pinned one")
+	if !fx.items.HoverPinned() || fx.items.HoverItem() != fx.item(5) {
+		t.Fatal("right click did not pin the docked pane")
 	}
-	if len(fx.items.descriptions) != 1 || !fx.items.descriptions[0].IsOpen() {
-		t.Fatal("pinned description is not open")
+	if len(fx.items.descriptions) != 0 {
+		t.Fatal("right click opened a floating description as well")
 	}
-	// Leaving does not close the pinned one.
-	fx.move(geometry.Pt(float32(inventoryBenchW-10), float32(inventoryBenchH-10)))
+	fx.moveOffBag()
 	fx.rest(time.Duration(itemHoverPreviewHideDelayMS+40) * time.Millisecond)
-	if !fx.items.descriptions[0].IsOpen() {
-		t.Fatal("pinned description closed on leave")
+	if !fx.items.HoverPinned() || !fx.items.hover.open() {
+		t.Fatal("pinned pane closed on leave")
 	}
 }
 
@@ -212,8 +208,8 @@ func TestInventoryHoverDescriptionRepaintsCleanly(t *testing.T) {
 		fx.move(fx.cellPoint(9))
 		fx.rest(rest(itemHoverPreviewSwitchDelayMS))
 		second := fx.items.HoverRect()
-		if second == first || fx.items.HoverItem() != fx.item(9) {
-			t.Fatal("description did not follow the hovered row")
+		if fx.items.HoverItem() != fx.item(9) {
+			t.Fatal("description did not follow the hovered item")
 		}
 		assertRegionsMatchFull(t, fx, "switch", body(fx), first, second)
 	})
@@ -252,30 +248,36 @@ func TestItemHoverPreviewRectStaysClearAndOnScreen(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		owner image.Rectangle
-		mx    int
+		left  bool
 	}{
-		{"bag left", image.Rect(20, 300, 300, 560), 150},
-		{"bag middle", image.Rect(800, 300, 1080, 560), 1000},
-		{"bag right edge", image.Rect(1620, 300, 1900, 560), 1880},
-		{"bag top", image.Rect(20, 0, 300, 260), 150},
-		{"bag bottom", image.Rect(20, 820, 300, 1080), 150},
-		{"cart right", image.Rect(1640, 118, 1916, 300), 1700},
+		{"bag left", image.Rect(20, 300, 300, 560), false},
+		{"bag middle", image.Rect(800, 300, 1080, 560), false},
+		{"bag right edge", image.Rect(1620, 300, 1900, 560), true},
+		{"bag top", image.Rect(20, 0, 300, 260), false},
+		{"bag bottom", image.Rect(20, 820, 300, 1080), false},
+		{"cart right", image.Rect(1640, 118, 1916, 300), true},
 	} {
-		for my := tc.owner.Min.Y + 10; my < tc.owner.Max.Y; my += 60 {
-			r := itemHoverPreviewRect(sw, sh, w, h, tc.owner, tc.mx, my)
-			if !r.In(screen) {
-				t.Errorf("%s y=%d: %v off screen", tc.name, my, r)
+		r := itemHoverPreviewRect(sw, sh, w, h, tc.owner)
+		if !r.In(screen) {
+			t.Errorf("%s: %v off screen", tc.name, r)
+		}
+		if r.Overlaps(tc.owner) {
+			t.Errorf("%s: %v covers the window %v", tc.name, r, tc.owner)
+		}
+		gap := itemHoverPreviewGap
+		if tc.left {
+			if r.Max.X != tc.owner.Min.X-gap {
+				t.Errorf("%s: want flush left, pane=%v owner=%v", tc.name, r, tc.owner)
 			}
-			if r.Overlaps(tc.owner) {
-				t.Errorf("%s y=%d: %v covers the window %v", tc.name, my, r, tc.owner)
-			}
+		} else if r.Min.X != tc.owner.Max.X+gap {
+			t.Errorf("%s: want flush right, pane=%v owner=%v", tc.name, r, tc.owner)
 		}
 	}
 	// A window as wide as the screen leaves no side free: the description
-	// still stays on screen and off the pointer.
-	r := itemHoverPreviewRect(800, 600, w, h, image.Rect(0, 100, 800, 300), 400, 200)
-	if !r.In(image.Rect(0, 0, 800, 600)) || image.Pt(400, 200).In(r) {
-		t.Fatalf("narrow screen: %v off screen or under the pointer", r)
+	// still stays on screen.
+	r := itemHoverPreviewRect(800, 600, w, h, image.Rect(0, 100, 800, 300))
+	if !r.In(image.Rect(0, 0, 800, 600)) {
+		t.Fatalf("narrow screen: %v off screen", r)
 	}
 }
 

@@ -196,11 +196,17 @@ func (w *CartWindow) widgetTree(ctx Context, itemInfo *ItemWindows) widget.Widge
 			w.clearHover()
 		},
 		onRightClick: func(item session.InventoryItem, mx, my int) {
-			w.clearHover()
 			w.dragActive = false
 			w.dragItem = session.InventoryItem{}
 			if itemInfo != nil {
-				itemInfo.openItem(ctx, item, mx, my)
+				itemInfo.TogglePinHover(ctx, ItemHoverRequest{
+					Owner:  w,
+					Item:   item,
+					Window: image.Rect(w.x, w.y, w.x+w.width, w.y+w.height),
+					MouseX: mx,
+					MouseY: my,
+					Now:    time.Now(),
+				})
 			}
 		},
 	})
@@ -261,6 +267,9 @@ func (w *CartWindow) close(ctx Context) {
 	w.Window.Close()
 	w.dragActive = false
 	w.clearHover()
+	if w.itemInfo != nil {
+		w.itemInfo.HideHoverFrom(ctx, w)
+	}
 	if ctx.Session != nil {
 		ctx.Session.Cart.Open = false
 	}
@@ -389,7 +398,7 @@ func (w *CartWindow) cartWeightText(s *session.Session) string {
 	return fmt.Sprintf("Weight: %.1f/%.1f", float64(s.Cart.Weight)/10, float64(s.Cart.MaxWeight)/10)
 }
 
-// setHover records the item under the pointer for the description pop-up.
+// setHover records the item under the pointer for the docked description pane.
 func (w *CartWindow) setHover(item session.InventoryItem) {
 	if item.ItemID == 0 || w.dragActive {
 		w.clearHover()
@@ -402,13 +411,13 @@ func (w *CartWindow) clearHover() {
 	w.hoverItem = session.InventoryItem{}
 }
 
-// UpdateHoverPreview reports the hovered cart item to the shared description
-// pop-up, as the bag does.
+// UpdateHoverPreview reports the hovered cart item to the docked description
+// pane, as the bag does.
 func (w *CartWindow) UpdateHoverPreview(ctx Context, itemInfo *ItemWindows, now time.Time) {
 	if itemInfo == nil {
 		return
 	}
-	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen()}
+	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen(), Unpin: !w.IsOpen()}
 	if !req.Cancel {
 		req.Item = w.hoverItem
 	}

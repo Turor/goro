@@ -125,10 +125,12 @@ type InventoryBagWindow struct {
 	centerSources int
 	bagGrid       *inventoryGridWidget
 	sideGrid      *inventoryGridWidget
-	// hoverDismissed closes the shared description immediately (tab, scroll,
+	// hoverDismissed closes the unpinned pane immediately (tab, scroll,
 	// close) instead of waiting for the hide delay used when the pointer
-	// leaves a cell.
+	// leaves a cell. hoverUnpin also releases a right-click pin (close,
+	// tab switch, search).
 	hoverDismissed   bool
+	hoverUnpin       bool
 	hoverScrollY     float32
 	hoverScrollYSide float32
 	tabPressX        int
@@ -146,10 +148,13 @@ func (w *InventoryBagWindow) Toggle(ctx Context) {
 	width, height := inventoryBagFrameSize(inventoryOpinionatedSession(ctx.Session))
 	w.EnsureWindow(width, height)
 	if w.IsOpen() {
-		w.dismissHover()
+		w.dismissPinnedHover()
 		w.hideTooltip()
 		w.amountPrompt.Close(ctx)
 		w.disarmSearch()
+		if w.itemInfo != nil {
+			w.itemInfo.HideHoverFrom(ctx, w)
+		}
 		w.Window.Close()
 		w.Publish(ctx)
 		return
@@ -405,12 +410,9 @@ func (w *InventoryBagWindow) widgetTree(ctx Context, itemInfo *ItemWindows) widg
 		onHover:   func(item session.InventoryItem) { w.setHover(item) },
 		onLeave:   func() { w.clearHover() },
 		onRightClick: func(item session.InventoryItem, mx, my int) {
-			w.clearHover()
 			w.dragActive = false
 			w.dragItem = session.InventoryItem{}
-			if itemInfo != nil {
-				itemInfo.openItem(ctx, item, mx, my)
-			}
+			w.pinHover(ctx, itemInfo, item, mx, my)
 		},
 	})
 	scroll := scrollview.New(
@@ -454,7 +456,7 @@ func (w *InventoryBagWindow) tabColumn(ctx Context) widget.Widget {
 			width:         inventoryBagTabW + inventoryBagTabOver*2,
 			height:        inventoryBagTabH,
 			onClick: func() {
-				w.clearHover()
+				w.dismissPinnedHover()
 				w.tab = tab.tab
 				w.ensureScrollSignal().Set(0)
 				w.lastClickItem = 0
@@ -639,6 +641,7 @@ func (w *InventoryBagWindow) sourceRow(ctx Context) widget.Widget {
 			height: inventoryBagFilterH,
 			onClick: func() {
 				w.hideTooltip()
+				w.dismissPinnedHover()
 				w.source = tab.source
 				w.ensureScrollSignal().Set(0)
 				w.refresh(ctx, w.itemInfo)
@@ -668,6 +671,7 @@ func (w *InventoryBagWindow) categoryStrip(ctx Context) widget.Widget {
 			activeFill: inventoryBagTabActive,
 			onClick: func() {
 				w.hideTooltip()
+				w.dismissPinnedHover()
 				w.tab = tab.tab
 				w.ensureScrollSignal().Set(0)
 				w.lastClickItem = 0
@@ -734,7 +738,7 @@ func (w *InventoryBagWindow) startItemDragOrActivate(ctx Context, item session.I
 	w.lastClickAt = now
 }
 
-// setHover records the item under the pointer for the description pop-up.
+// setHover records the item under the pointer for the docked description pane.
 func (w *InventoryBagWindow) setHover(item session.InventoryItem) {
 	if item.ItemID == 0 || w.dragActive {
 		w.clearHover()
@@ -756,6 +760,36 @@ func (w *InventoryBagWindow) dismissHover() {
 	if w.sideGrid != nil {
 		w.sideGrid.setHovered(-1)
 	}
+}
+
+// dismissPinnedHover also releases a right-click pin, used when the bag
+// closes or its tab or search changes.
+func (w *InventoryBagWindow) dismissPinnedHover() {
+	w.hoverUnpin = true
+	w.dismissHover()
+}
+
+func (w *InventoryBagWindow) hoverWindowRect() image.Rectangle {
+	designW, designH := inventoryBagWidth, inventoryBagHeight
+	if w.opinionated {
+		designW, designH = w.frameSize()
+	}
+	width, height := w.currentSize(designW, designH)
+	return image.Rect(w.x, w.y, w.x+width, w.y+height)
+}
+
+func (w *InventoryBagWindow) pinHover(ctx Context, itemInfo *ItemWindows, item session.InventoryItem, mx, my int) {
+	if itemInfo == nil || item.ItemID == 0 {
+		return
+	}
+	itemInfo.TogglePinHover(ctx, ItemHoverRequest{
+		Owner:  w,
+		Item:   item,
+		Window: w.hoverWindowRect(),
+		MouseX: mx,
+		MouseY: my,
+		Now:    time.Now(),
+	})
 }
 
 func (w *InventoryBagWindow) syncHoverScroll() {
@@ -791,28 +825,30 @@ func (w *InventoryBagWindow) hideTooltip() {
 	w.tooltip.Hide()
 }
 
-// UpdateHoverPreview reports the hovered item to the shared description
-// pop-up. It runs on the update, not in the pointer handler; the description
-// is rebuilt only when the hovered item changes.
+// UpdateHoverPreview reports the hovered item to the docked description
+// pane. It runs on the update, not in the pointer handler; the description
+// is rebuilt only when the hovered item changes, and the pane follows the
+// bag when it is moved or resized.
 func (w *InventoryBagWindow) UpdateHoverPreview(ctx Context, now time.Time) {
 	if w.itemInfo == nil {
 		return
 	}
 	w.syncHoverScroll()
-	req := ItemHoverRequest{Owner: w, Now: now, Cancel: w.dragActive || !w.IsOpen() || w.hoverDismissed}
+	req := ItemHoverRequest{
+		Owner:  w,
+		Now:    now,
+		Cancel: w.dragActive || !w.IsOpen() || w.hoverDismissed,
+		Unpin:  w.hoverUnpin || !w.IsOpen(),
+	}
 	w.hoverDismissed = false
-	if !req.Cancel {
+	w.hoverUnpin = false
+	if !req.Cancel || w.itemInfo.HoverPinned() {
 		req.Item = w.hoverItem
 	}
 	if ctx.Input != nil {
 		req.MouseX, req.MouseY = ctx.Input.MouseX, ctx.Input.MouseY
 	}
-	designW, designH := inventoryBagWidth, inventoryBagHeight
-	if w.opinionated {
-		designW, designH = w.frameSize()
-	}
-	width, height := w.currentSize(designW, designH)
-	req.Window = image.Rect(w.x, w.y, w.x+width, w.y+height)
+	req.Window = w.hoverWindowRect()
 	if req.Item.ItemID != 0 && !image.Pt(req.MouseX, req.MouseY).In(req.Window) {
 		// The grid was rebuilt under the pointer (an inventory update) and
 		// the old one never saw the leave: drop the stale hover.
