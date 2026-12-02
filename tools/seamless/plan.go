@@ -94,6 +94,9 @@ type PlanFile struct {
 type FillGap struct {
 	Maps   [2]string `yaml:"maps"`
 	Parent string    `yaml:"parent,omitempty"`
+	// Mode "project" (default) extrudes the parent map's edge terrain across
+	// the gap; "blend" keeps the generated lerp between both edges (t506u).
+	Mode string `yaml:"mode,omitempty"`
 }
 
 // PlanEntry is one requested edit.

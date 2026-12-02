@@ -119,7 +119,7 @@ func applyValleyCliffs(w *World, z map[string]float64, isNew map[string]bool, si
 	seen := map[string]bool{}
 	var names []string
 	for n, m := range w.Maps {
-		if m.Walk == nil {
+		if m.Walk == nil || w.Projected[n] {
 			continue
 		}
 		if isNew[n] || m.Fill != nil || m.Class == "fill" || m.Class == "new" || sides[n].Valley {
