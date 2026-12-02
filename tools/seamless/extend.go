@@ -84,9 +84,49 @@ func applyDrawnGaps(w *World, z map[string]float64, isNew map[string]bool) GapFi
 			rep.Skipped++
 		}
 	}
+	// t493u: forced extensions between maps with no portal pair (or whose
+	// pair has no single facing side) still grow over their drawn gap
+	for _, k := range sortedPairKeys(forcedKeys(w)) {
+		if seen[k] {
+			continue
+		}
+		parent := w.ForceExtend[k]
+		to := k[0]
+		if to == parent {
+			to = k[1]
+		}
+		ba, okA := drawnWorld(w, parent)
+		bb, okB := drawnWorld(w, to)
+		if !okA || !okB {
+			continue
+		}
+		sd, g, lat := facing(ba, bb, "")
+		if g <= 0 || lat < 10 {
+			continue
+		}
+		seen[k] = true
+		gf := fillOneDrawnGap(w, z, isNew, &Pair{A: parent, B: to}, Side(sd), g)
+		rep.Seams = append(rep.Seams, gf)
+		switch gf.Kind {
+		case "extend":
+			rep.Extended++
+		case "transition":
+			rep.Transitions++
+		default:
+			rep.Skipped++
+		}
+	}
 	rep.NewMaps = append(rep.NewMaps, pendingGapMaps...)
 	pendingGapMaps = nil
 	return rep
+}
+
+func forcedKeys(w *World) map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for k := range w.ForceExtend {
+		out[k] = true
+	}
+	return out
 }
 
 func fillOneDrawnGap(w *World, z map[string]float64, isNew map[string]bool, p *Pair, side Side, gap int) GapFill {
@@ -95,6 +135,23 @@ func fillOneDrawnGap(w *World, z map[string]float64, isNew map[string]bool, p *P
 	if !ok {
 		gf.Kind, gf.Why = "skipped", "no overlapping drawn edges to grow between"
 		return gf
+	}
+	// t493u: the plan says which map grows over this gap
+	if parent, forced := w.ForceExtend[pairKey(p.A, p.B)]; forced && canExtend(w, parent) {
+		ps := side
+		if parent == p.B {
+			ps = opposite(side)
+		}
+		if n, c := placeExtension(w, z, isNew, p, parent, ps, gap, rect); c > 0 {
+			gf.Maps, gf.Kind, gf.Cells = append(gf.Maps, n), "extend", c
+			if parent == p.A {
+				gf.DepthA = gap
+			} else {
+				gf.DepthB = gap
+			}
+			gf.Why = fmt.Sprintf("%s extends the full %d-cell gap (plan extend_gaps)", parent, gap)
+			return gf
+		}
 	}
 	if third := gapBlockedBy(w, p.A, p.B, rect); third != "" {
 		gf.Kind, gf.Why = "transition", "a third map ("+third+") already occupies the gap"

@@ -31,8 +31,28 @@ moves:
   # moc_fild12 on moc_fild18's corridor; the gaps it opens to cmd_fild08 and
   # moc_fild11 are for the extensions
   moc_fild12: {x: -47, y: 3}
-  # Payon: close the 1-cell gap pay_fild02 / pay_fild07
-  pay_fild07: {x: 0, y: -1}
+  # Payon: close the 1-cell gap pay_fild02 / pay_fild07 (pay_fild07 has to
+  # stay flush with pay_fild08_south's valley, so pay_fild02 goes up one;
+  # it then shares one row with pay_fild01 instead of leaving a hole)
+  pay_fild02: {x: 0, y: 1}
+  # pay_fild09_south (pay_fild09's valley carried to pay_fild10) starts one
+  # column east of pay_fild09 and leaves a 1-cell slot to pay_fild08_south
+  pay_fild09_south: {x: -1, y: 0}
   # the frozen layout (solve before the terrain edits) puts alberta 6 west
   # of main's; keep main's place so it stays flush with pay_fild06
   alberta: {x: 6, y: 0}
+  # Einbroch / Lighthalzen (batch 2). lhz_fild03 drops by its 19-row overlap
+  # with lhz_fild02 and ein_fild08 follows so their W/E seam stays aligned
+  lhz_fild03: {x: 0, y: -19}
+  ein_fild08: {x: 0, y: -19}
+  # ein_fild09 slots east of ein_fild08 (W side meets ein_fild08 E side),
+  # ein_fild10 shifts east to abut it, einbech sits on einbroch's E side
+  ein_fild09: {x: -72, y: 393}
+  ein_fild10: {x: 23, y: 0}
+  einbech: {x: -129, y: 393}
+  # ein_fild01 moves west by its 68-column overlap with yuno_fild04
+  ein_fild01: {x: -68, y: 0}
+  # Hugel / Yuno: yuno_fild06 clears its 14-row overlap with yuno_fild03 and
+  # hu_fild01 moves with it so the two meet flush
+  yuno_fild06: {x: 0, y: 14}
+  hu_fild01: {x: 0, y: 23}

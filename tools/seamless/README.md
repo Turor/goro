@@ -130,6 +130,9 @@ join A* walked are green markers (`[valley ok]` in the seam list). The counts ar
   offset per map, weighted least squares against the anchors) and then blends
   each seam line by line so entrances walk smoothly. Wet seams between listed
   maps lose the rim ridge at the seam.
+- `extend_gaps: [{parent: a, to: b}]` makes `a` grow an `ext:a` strip over the
+  whole drawn gap to `b`, even when the gap is wide, a third map is near, or the
+  two maps share no portal (the side comes from the drawn boxes).
 - `level: {mode: untilt, plane: local}` removes the median local slope (the
   tilt rule's measure) and keeps terraces.
 - `viewer/editor/editor.html` is a standalone tile editor that reads the

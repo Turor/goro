@@ -67,7 +67,7 @@ rules:
   - id: R28
     kind: no_gaps
     text: "Payon zones: no 1-tile gaps between neighbours"
-    maps: [payon, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild08, pay_fild09, pay_fild10, pay_arche, alberta, moc_fild01, moc_fild02, moc_fild03]
+    maps: [payon, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild15, payon_south, pay_fild08_south, pay_fild09_south, pay_fild08, pay_fild09, pay_fild10, pay_arche, alberta, moc_fild01, moc_fild02, moc_fild03]
   # extensions (class ext:parent, not new maps)
   - {id: R29, kind: connect, a: moc_fild12, b: cmd_fild08, text: "moc_fild12 extended west to cmd_fild08"}
   - {id: R30, kind: connect, a: gef_fild09, b: gef_fild10, text: "gef_fild09 extended south to gef_fild10"}

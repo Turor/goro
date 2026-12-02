@@ -146,14 +146,15 @@ type World struct {
 	Overlaps       []Overlap
 	Scores         []MapScore
 	Thresh         int
-	Tiling         string              // "portal" or "drawn_edge"
-	Drawn          map[string]DrawnBox // furthest authored terrain per map
-	Override       map[string]Pt       // layout override applied after the solve (t493u)
-	WaterOnly      map[string]bool     // water-table alignment limited to these maps (t493u)
-	DrawnPairs     []DrawnPair         // drawn_edge offsets that replaced portal offsets
-	DrawnConflicts []DrawnConflict     // loop residuals that violate portal-axis or no-overlap
-	PortalGaps     []PortalGap         // world distance between matched portals
-	Edges          *EdgeFlatten        // border walls flattened at load (report only)
+	Tiling         string               // "portal" or "drawn_edge"
+	Drawn          map[string]DrawnBox  // furthest authored terrain per map
+	Override       map[string]Pt        // layout override applied after the solve (t493u)
+	WaterOnly      map[string]bool      // water-table alignment limited to these maps (t493u)
+	ForceExtend    map[[2]string]string // drawn gap pair -> map that grows over the whole gap (t493u)
+	DrawnPairs     []DrawnPair          // drawn_edge offsets that replaced portal offsets
+	DrawnConflicts []DrawnConflict      // loop residuals that violate portal-axis or no-overlap
+	PortalGaps     []PortalGap          // world distance between matched portals
+	Edges          *EdgeFlatten         // border walls flattened at load (report only)
 	// Cuts are the correspondence-driven seam cuts (t450u): per pair, the
 	// cut row of each column along the seam (A owns s <= cut)
 	Cuts map[[2]string]map[int]int

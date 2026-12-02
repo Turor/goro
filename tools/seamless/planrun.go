@@ -502,6 +502,12 @@ func runPlan(args []string) error {
 	// a generated transition is only used when an extension cannot work.
 	var gapFills *GapFillReport
 	if after.Tiling == "drawn_edge" {
+		if len(p.ExtendGaps) > 0 {
+			hw.ForceExtend = map[[2]string]string{}
+			for _, e := range p.ExtendGaps {
+				hw.ForceExtend[pairKey(e.Parent, e.To)] = e.Parent
+			}
+		}
 		gr := applyDrawnGaps(&hw, zb, isNew)
 		gapFills = &gr
 		if len(gr.NewMaps) > 0 {
@@ -607,6 +613,10 @@ func runPlan(args []string) error {
 	// cannot zero every seam of a map with several neighbours)
 	if p.EntranceAlign {
 		c, n := blendEntrances(&hw, 16, 80)
+		// a second pass settles corner seams whose neighbour was edited by
+		// the first (three-map corners such as ein_fild06/07/10)
+		c2, _ := blendEntrances(&hw, 16, 80)
+		c += c2
 		fmt.Printf("entrance blend: %d cells on %d seams\n", c, n)
 	}
 	var rules *RuleReport
