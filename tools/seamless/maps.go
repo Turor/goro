@@ -147,6 +147,11 @@ type MapInfo struct {
 	// positive) and WaterType its texture set, when the map has one
 	WaterLevel *float64 `json:"-"`
 	WaterType  int      `json:"-"`
+	// HadWater is set at load when the source map actually shows water
+	// (GAT water cells, or a plane close to the ground). Height edits
+	// must not drop that plane; the viewer adds the map z so it moves
+	// with the terrain.
+	HadWater bool `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {
@@ -298,5 +303,6 @@ func loadCells(a *Archive, mi *MapInfo) error {
 			}
 		}
 	}
+	mi.HadWater = hasVisibleWater(mi)
 	return nil
 }

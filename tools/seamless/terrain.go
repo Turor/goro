@@ -134,7 +134,7 @@ func BakeTerrain(a *Archive, tc *texCache, m *MapInfo) *Terrain {
 				under++
 			}
 		}
-		if under > 0 {
+		if under > 0 || m.HadWater {
 			t.Water = &z
 		}
 	}
