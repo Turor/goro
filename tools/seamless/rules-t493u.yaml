@@ -1,0 +1,100 @@
+# t493u rule checklist: one rule per line item, each machine-checked on the
+# finished plan world by `seamless plan` (plan.yaml rules:). Boxes are the
+# drawn-edge boxes (furthest authored terrain), heights are world heights.
+# See rules.go for the rule kinds and their tests.
+version: 1
+request: t493u (2026-12-01)
+rules:
+  # untilt only: remove the map-wide tilt, keep terraces (never fully flat)
+  - {id: R01, kind: tilt, a: moc_fild17, axis: ns, max: 8, text: "moc_fild17 south-north tilt removed"}
+  - {id: R02, kind: tilt, a: yuno_fild07, max: 8, text: "yuno_fild07 SW-NE skew removed"}
+  - {id: R03, kind: tilt, a: ra_fild08, axis: ns, max: 8, text: "ra_fild08 north-south skew removed"}
+  - {id: R04, kind: tilt, a: ra_fild12, axis: ns, max: 8, text: "ra_fild12 north-south skew removed"}
+  # vertical policy
+  - id: R05
+    kind: water_only
+    text: "water tables align only the listed maps"
+    allow: [gef_fild10, gef_fild11, gef_fild03, gef_fild01, gef_fild09, gef_fild13, gef_fild07, gef_fild00, gef_fild04, gef_fild05, gef_fild06, glast_01,
+      mjolnir_07, mjolnir_06, mjolnir_09, mjolnir_08, mjolnir_10, mjolnir_01,
+      prt_fild04, prt_fild05, prt_fild08, prt_fild06, prt_fild03, prt_monk, izlude,
+      pay_fild10, pay_fild09, pay_gld, pay_fild04,
+      moc_fild02, moc_fild13, moc_fild23, moc_fild16, moc_fild17, moc_fild18,
+      cmd_fild08, cmd_fild09, cmd_fild06, cmd_fild07, cmd_fild04, cmd_fild02,
+      ein_fild08, ein_fild09, einbech, ein_fild10,
+      yuno_fild11, yuno_fild12, yuno_fild01,
+      hu_fild06, hugel]
+  - id: R06
+    kind: seam_walk
+    max: 3
+    text: "regions and new-world maps meet at their entrances: median walkable seam step <= 3 on every seam in the edited regions"
+    maps: &region [ein_fild01, ein_fild03, ein_fild04, ein_fild05, ein_fild06, ein_fild07, ein_fild08, ein_fild09, ein_fild10, einbech, einbroch,
+      lhz_fild01, lhz_fild02, lhz_fild03, lighthalzen, hu_fild01, hu_fild02, hu_fild04, hu_fild05, hu_fild06, hugel,
+      yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild06, yuno_fild07, yuno_fild11, yuno_fild12,
+      ra_fild01, ra_fild03, ra_fild04, ra_fild05, ra_fild06, ra_fild08, ra_fild12, rachel,
+      ve_fild01, ve_fild02, ve_fild03, ve_fild04, ve_fild06, ve_fild07, veins,
+      cmd_fild06, cmd_fild07, cmd_fild08, cmd_fild09, moc_fild11, moc_fild12, moc_fild17, moc_fild18,
+      gef_fild09, gef_fild10, gef_fild11, prt_fild10, prt_fild11]
+  - {id: R07, kind: ridge, a: hugel, b: hu_fild06, text: "no ridge where hugel and hu_fild06 water meets"}
+  - id: R08
+    kind: ridge
+    text: "no ridge where water meets between any two water-listed maps"
+    maps: [gef_fild10, gef_fild11, gef_fild03, gef_fild01, gef_fild09, gef_fild13, gef_fild07, gef_fild00, gef_fild04, gef_fild05, gef_fild06, glast_01,
+      mjolnir_07, mjolnir_06, mjolnir_09, mjolnir_08, mjolnir_10, mjolnir_01, prt_fild04, prt_fild05, prt_fild08, prt_fild06, prt_fild03, prt_monk, izlude,
+      pay_fild10, pay_fild09, pay_gld, pay_fild04, moc_fild02, moc_fild13, moc_fild23, moc_fild16, moc_fild17, moc_fild18,
+      cmd_fild08, cmd_fild09, cmd_fild06, cmd_fild07, cmd_fild04, cmd_fild02, ein_fild08, ein_fild09, einbech, ein_fild10,
+      yuno_fild11, yuno_fild12, yuno_fild01, hu_fild06, hugel]
+  - {id: R09, kind: no_overlap, maps: *region, text: "no two maps' drawn terrain overlaps (edited regions)"}
+  # flush translations ("flush" = abut and the named edges on one line)
+  - {id: R10, kind: flush, a: ra_fild08, b: ra_fild04, side: N, text: "ra_fild08 abuts ra_fild04"}
+  - {id: R11, kind: flush, a: ra_fild08, b: ra_fild12, side: S, text: "ra_fild08 abuts ra_fild12"}
+  - {id: R12, kind: align, a: ra_fild08, b: ra_fild04, edge: W, text: "ra_fild08 shifted east: west edge in line with ra_fild04"}
+  - {id: R13, kind: align, a: ra_fild08, b: ra_fild12, edge: W, text: "ra_fild08 west edge in line with ra_fild12"}
+  - {id: R14, kind: flush, a: ra_fild01, b: ra_fild04, side: S, text: "ra_fild01 abuts ra_fild04"}
+  - {id: R15, kind: align, a: ra_fild01, b: ra_fild04, edge: W, text: "ra_fild01 shifted west: west edge in line with ra_fild04"}
+  - {id: R16, kind: flush, a: ra_fild03, b: ra_fild04, side: E, text: "ra_fild03 abuts ra_fild04"}
+  - {id: R17, kind: align, a: ra_fild03, b: ra_fild04, edge: S, text: "ra_fild03 shifted south: south edge in line with ra_fild04"}
+  - {id: R18, kind: align, a: ve_fild01, b: ve_fild02, edge: N, text: "ve_fild01 north edge in line with ve_fild02"}
+  - {id: R19, kind: flush, a: ve_fild01, b: ve_fild02, side: E, text: "ve_fild01 abuts ve_fild02"}
+  - {id: R20, kind: align, a: ve_fild03, b: ve_fild04, edge: N, text: "ve_fild03 north edge in line with ve_fild04"}
+  - {id: R21, kind: seam_walk, a: ve_fild03, b: ve_fild04, max: 3, text: "ve_fild03 and ve_fild04 meet smoothly"}
+  - {id: R22, kind: align, a: ve_fild06, b: ve_fild04, edge: W, text: "ve_fild06 west edge in line with ve_fild04"}
+  - {id: R23, kind: align, a: ve_fild07, b: veins, edge: E, text: "ve_fild07 east edge in line with veins"}
+  - {id: R24, kind: align, a: yuno_fild12, b: yuno_fild01, edge: S, text: "yuno_fild12 south edge in line with yuno_fild01"}
+  - {id: R25, kind: align, a: hu_fild05, b: hu_fild04, edge: N, text: "hu_fild05 north edge in line with hu_fild04"}
+  # grouping
+  - {id: R26, kind: square, max: 10, maps: [cmd_fild06, cmd_fild08, cmd_fild07, cmd_fild09], text: "cmd_fild06/08 over cmd_fild07/09: 2x2 square, flush seams; outer edges within 10 (bottom row is 19 narrower)"}
+  - {id: R27, kind: portal, a: moc_fild12, b: moc_fild18, tol: 1, text: "moc_fild12 and moc_fild18 aligned on their corridor"}
+  - id: R28
+    kind: no_gaps
+    text: "Payon zones: no 1-tile gaps between neighbours"
+    maps: [payon, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild08, pay_fild09, pay_fild10, pay_arche, alberta, moc_fild01, moc_fild02, moc_fild03]
+  # extensions (class ext:parent, not new maps)
+  - {id: R29, kind: connect, a: moc_fild12, b: cmd_fild08, text: "moc_fild12 extended west to cmd_fild08"}
+  - {id: R30, kind: connect, a: gef_fild09, b: gef_fild10, text: "gef_fild09 extended south to gef_fild10"}
+  - {id: R31, kind: connect, a: prt_fild11, b: gef_fild11, text: "prt_fild11 extended west to gef_fild11"}
+  - {id: R32, kind: connect, a: prt_fild10, b: prt_fild11, text: "prt_fild10 extended west to prt_fild11"}
+  - {id: R33, kind: connect, a: ein_fild03, b: ra_fild06, text: "ein_fild03 extended west to ra_fild06"}
+  - {id: R34, kind: connect, a: ve_fild03, b: veins, text: "ve_fild03 extended south to veins"}
+  - {id: R35, kind: connect, a: ein_fild05, b: ein_fild06, text: "ein_fild05 still connects to ein_fild06 after ein_fild01 moves"}
+  - {id: R36, kind: connect, a: ein_fild08, b: lhz_fild03, text: "ein_fild08 extended west to lhz_fild03"}
+  - {id: R37, kind: connect, a: hu_fild04, b: yuno_fild02, text: "hu_fild04 extended south to yuno_fild02"}
+  - {id: R38, kind: connect, a: moc_fild18, b: cmd_fild09, text: "moc_fild18 extended to cmd_fild09"}
+  - {id: R39, kind: connect, a: moc_fild11, b: moc_fild12, text: "moc_fild11 extended to moc_fild12"}
+  # Einbroch / Lighthalzen
+  - {id: R40, kind: flush, a: einbech, b: einbroch, text: "einbech next to einbroch"}
+  - {id: R41, kind: flush, a: ein_fild09, b: ein_fild08, side: W, text: "ein_fild09 west side meets ein_fild08 east side"}
+  - {id: R42, kind: flush, a: ein_fild09, b: ein_fild10, text: "ein_fild09 connects to ein_fild10"}
+  - {id: R43, kind: flush, a: ein_fild01, b: yuno_fild04, side: E, text: "ein_fild01 moved left by its overlap with yuno_fild04 (abuts, no overlap)"}
+  - {id: R44, kind: no_overlap, maps: [lhz_fild02, lhz_fild03, ein_fild08, ein_fild09, einbech, einbroch, ein_fild10, ein_fild01, yuno_fild04], text: "Einbroch-Lighthalzen block: no overlaps (ein_fild08 moved south by the lhz overlap)"}
+  - {id: R45, kind: flush, a: lhz_fild03, b: lhz_fild02, side: N, text: "lhz_fild03 abuts lhz_fild02"}
+  - {id: R46, kind: seam_walk, a: lhz_fild03, b: lhz_fild02, max: 3, text: "lhz_fild03 gorge lines up with lhz_fild02 (walkable seam smooth)"}
+  # Hugel / Yuno
+  - {id: R47, kind: no_overlap, a: yuno_fild06, b: yuno_fild03, text: "yuno_fild06 clear of yuno_fild03"}
+  - {id: R48, kind: seam_walk, a: yuno_fild06, b: yuno_fild03, max: 3, text: "yuno_fild06 meets yuno_fild03 smoothly"}
+  - {id: R49, kind: flush, a: hu_fild02, b: hu_fild04, text: "hu_fild02 connects with hu_fild04"}
+  - {id: R50, kind: flush, a: hu_fild01, b: yuno_fild06, text: "hu_fild01 connects with yuno_fild06"}
+  - {id: R51, kind: flush, a: hu_fild05, b: hu_fild06, text: "hu_fild05 - hu_fild06 chain"}
+  - {id: R52, kind: flush, a: hu_fild06, b: hugel, text: "hu_fild06 - hugel chain"}
+  - {id: R53, kind: no_overlap, a: hu_fild04, b: yuno_fild06, text: "hu_fild04 placed clear of yuno_fild06"}
+  # control: mjolnir_10 was untilted in t488u and accepted; the tilt metric must pass it
+  - {id: R54, kind: tilt, a: mjolnir_10, max: 8, text: "control: mjolnir_10 (accepted t488u untilt) measures as untilted"}

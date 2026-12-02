@@ -43,6 +43,11 @@ type viewerIndex struct {
 	// Presets are alternative height views: Raw drops the solved per-map
 	// offsets (terrain as stored), Drop lowers named maps on top.
 	Presets []viewerPreset `json:"presets,omitempty"`
+	// Override is the layout override already applied (tile editor input:
+	// it exports these plus the moves made in the editor). Drawn is each
+	// map's drawn-edge box, local cells [west, south, east, north].
+	Override map[string][2]int `json:"override,omitempty"`
+	Drawn    map[string][4]int `json:"drawn,omitempty"`
 }
 
 type viewerPreset struct {
@@ -477,6 +482,18 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 	if st.Models > 0 {
 		st.ModelZFit[0] /= float64(st.Models)
 		st.ModelZFit[1] /= float64(st.Models)
+	}
+	if len(w.Override) > 0 {
+		idx.Override = map[string][2]int{}
+		for n, d := range w.Override {
+			idx.Override[n] = [2]int{d.X, d.Y}
+		}
+	}
+	idx.Drawn = map[string][4]int{}
+	for n, d := range w.Drawn {
+		if _, ok := w.Pos[n]; ok && d.East >= d.West && d.North >= d.South {
+			idx.Drawn[n] = [4]int{d.West, d.South, d.East, d.North}
+		}
 	}
 	b, err := json.Marshal(idx)
 	if err != nil {

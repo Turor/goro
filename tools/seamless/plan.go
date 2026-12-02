@@ -44,7 +44,19 @@ type PlanFile struct {
 	Vanilla []string `yaml:"vanilla"`
 	// Sculpt lists hand-sculpt overrides (sculpt.go, relative to this
 	// file), applied in order after the seam sync (t471u).
-	Sculpt  []string    `yaml:"sculpt"`
+	Sculpt []string `yaml:"sculpt"`
+	// LayoutOverride is a yaml of whole-map world translations (cells)
+	// applied after the layout solve, relative to this file (t493u; the
+	// viewer's tile editor exports this format).
+	LayoutOverride string `yaml:"layout_override,omitempty"`
+	// WaterAlignOnly limits water-table alignment to these maps (t493u);
+	// every other map is offset to meet its neighbours at the entrances
+	// (EntranceAlign).
+	WaterAlignOnly []string `yaml:"water_align_only,omitempty"`
+	EntranceAlign  bool     `yaml:"entrance_align,omitempty"`
+	// Rules is a rule checklist (rules-*.yaml, relative to this file)
+	// evaluated on the finished world; PASS/FAIL per rule in the report.
+	Rules   string      `yaml:"rules,omitempty"`
 	Entries []PlanEntry `yaml:"entries"`
 	Focus   []PlanFocus `yaml:"focus"`
 }

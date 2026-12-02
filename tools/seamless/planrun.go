@@ -87,6 +87,8 @@ type PlanReport struct {
 	Corridors    *CorridorReport    `json:"corridors,omitempty"`
 	SeamCuts     *SeamCutReport     `json:"seam_cuts,omitempty"`
 	WaterAlign   *WaterAlign        `json:"water_align,omitempty"`
+	Entrance     *EntranceAlign     `json:"entrance_align,omitempty"`
+	Rules        *RuleReport        `json:"rules,omitempty"`
 	ValleyCliffs *ValleyCliffReport `json:"valley_cliffs,omitempty"`
 	Tiling       string             `json:"tiling,omitempty"`
 	Drawn        *DrawnReport       `json:"drawn_tiling,omitempty"`
@@ -176,8 +178,21 @@ func runPlan(args []string) error {
 			}
 		}
 	}
+	override, err := loadLayoutOverride(p, *planPath)
+	if err != nil {
+		return err
+	}
+	newNames := map[string]bool{}
 	opts := func(links []Link) Options {
 		return Options{Keep: keep, Links: links, Tiling: p.Tiling, Protect: protect}
+	}
+	// t493u: the layout override moves maps on the final solve only, so the
+	// earlier solves (new-map placement, connector sizing) and with them the
+	// solved layout the moves are measured from do not depend on it
+	optsA := func(links []Link) Options {
+		o := opts(links)
+		o.Override, o.NewMaps = override, newNames
+		return o
 	}
 	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(nil))
 	var res []PlanResult
@@ -314,7 +329,25 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
+	for _, nm := range newMaps {
+		newNames[nm.Name] = true
+	}
+	after := BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsA(links))
+	// t493u: with a layout override the rebuilds after terrain edits keep
+	// this layout (the drawn-edge solve reads the edited terrain and would
+	// otherwise drift from the positions the edits were made at)
+	optsR := optsA
+	if len(override) > 0 {
+		frozen := map[string]Pt{}
+		for n, q := range after.Pos {
+			frozen[n] = q
+		}
+		optsR = func(links []Link) Options {
+			o := optsA(links)
+			o.Freeze = frozen
+			return o
+		}
+	}
 	// height baseline: per-map constant offsets (server and client apply the
 	// same one); new maps carry world heights and get 0
 	isNew := map[string]bool{}
@@ -330,10 +363,26 @@ func runPlan(args []string) error {
 	}
 	// t465u: whole-map offsets so maps sharing water meet at one level
 	var walign *WaterAlign
+	var waterOnly map[string]bool // t493u: only these align by water table
+	if len(p.WaterAlignOnly) > 0 {
+		waterOnly = map[string]bool{}
+		for _, n := range p.WaterAlignOnly {
+			waterOnly[n] = true
+		}
+	}
+	after.WaterOnly = waterOnly
 	if p.WaterAlign && os.Getenv("SEAMLESS_WATER_ALIGN") != "off" {
 		wa := alignWater(after, zb, smoothPairs(p, res, before, after, newSide), isNew)
 		walign = &wa
 		fmt.Println("water align: " + wa.summary())
+	}
+	// t493u: every map outside the water list meets its neighbours at the
+	// entrances (seam floors), not at a water table
+	var ealign *EntranceAlign
+	if p.EntranceAlign {
+		ea := alignEntrances(after, zb, isNew)
+		ealign = &ea
+		fmt.Println("entrance align: " + ea.summary())
 	}
 	hw := *after
 	hw.Z = zb
@@ -395,7 +444,7 @@ func runPlan(args []string) error {
 		}
 	}
 	if carved {
-		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsR(links))
 		hw = *after
 		hw.Z = zb
 	}
@@ -416,7 +465,7 @@ func runPlan(args []string) error {
 				settleLake(m)
 			}
 		}
-		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(links))
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsR(links))
 		hw = *after
 		hw.Z = zb
 		hw.Cuts = cuts
@@ -548,7 +597,31 @@ func runPlan(args []string) error {
 			}
 		}
 	}
-	rep := PlanReport{Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	// t493u: no ridge where two water-listed maps' water meets
+	if p.WaterAlign && waterOnly != nil {
+		if c, n := fixWetRidges(&hw, waterOnly); c > 0 {
+			fmt.Printf("wet ridges: %d seam cells lowered under the water line on %d seams\n", c, n)
+		}
+	}
+	// t493u: entrances walk-smooth line by line (whole-map offsets alone
+	// cannot zero every seam of a map with several neighbours)
+	if p.EntranceAlign {
+		c, n := blendEntrances(&hw, 16, 80)
+		fmt.Printf("entrance blend: %d cells on %d seams\n", c, n)
+	}
+	var rules *RuleReport
+	if p.Rules != "" {
+		rr, err := checkRulesFile(filepath.Join(filepath.Dir(*planPath), p.Rules), &hw, walign, isNew, before)
+		if err != nil {
+			return err
+		}
+		rules = &rr
+		fmt.Println("rules: " + rr.summary())
+		for _, r := range rr.Results {
+			fmt.Println("  " + r.line())
+		}
+	}
+	rep := PlanReport{Rules: rules, Entrance: ealign, Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -768,8 +841,14 @@ func (r PlanReport) markdown() string {
 	if r.Cliffs != nil {
 		b.WriteString(r.Cliffs.markdown())
 	}
+	if r.Rules != nil {
+		b.WriteString(r.Rules.markdown() + "\n")
+	}
 	if r.WaterAlign != nil {
 		b.WriteString(r.WaterAlign.markdown() + "\n")
+	}
+	if r.Entrance != nil {
+		b.WriteString("## Entrance align\n\n" + r.Entrance.summary() + "\n\n")
 	}
 	if r.ValleyCliffs != nil {
 		b.WriteString(r.ValleyCliffs.markdown() + "\n")

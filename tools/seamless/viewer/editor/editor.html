@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Seamless tile editor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #15171a; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
+  #c { position: absolute; left: 0; top: 0; right: 320px; bottom: 0; cursor: default; }
+  #side { position: absolute; top: 0; right: 0; width: 320px; bottom: 0; overflow-y: auto; background: #1d2024; border-left: 1px solid #333; padding: 8px; box-sizing: border-box; }
+  h1 { font-size: 15px; margin: 4px 0 8px; }
+  h2 { font-size: 13px; margin: 12px 0 4px; color: #9cf; }
+  select, input, button, textarea { background: #2a2e33; color: #ddd; border: 1px solid #444; border-radius: 3px; font: inherit; }
+  button { padding: 3px 8px; margin: 2px 2px 2px 0; cursor: pointer; }
+  button:hover { background: #363b41; }
+  textarea { width: 100%; height: 160px; box-sizing: border-box; font: 12px ui-monospace, monospace; }
+  .row { margin: 4px 0; }
+  .ok { color: #6d6; } .warn { color: #fb5; } .bad { color: #f66; } .dim { color: #888; }
+  table { border-collapse: collapse; width: 100%; } td { padding: 1px 3px; vertical-align: top; }
+  kbd { background: #333; border-radius: 3px; padding: 0 3px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="side">
+  <h1>Seamless tile editor</h1>
+  <div class="row">Group <select id="group"></select></div>
+  <div class="row">Snap <select id="snap"><option>1</option><option>2</option><option>4</option><option>10</option><option>20</option></select> cells
+    &nbsp;<label><input type="checkbox" id="tex" checked> terrain</label>
+    &nbsp;<label><input type="checkbox" id="probs" checked> all problems</label></div>
+  <div class="row"><input id="find" placeholder="find map (Enter)" style="width: 60%"> <button id="undo">Undo</button></div>
+  <h2>Selection</h2>
+  <div id="sel" class="dim">Click a map. Ctrl/Cmd-click adds to the selection.</div>
+  <h2>Layout override</h2>
+  <div class="row"><button id="exp">Export yaml</button><button id="dl">Download</button><button id="imp">Import yaml</button><button id="reset">Reset all</button></div>
+  <textarea id="yaml" spellcheck="false"></textarea>
+  <h2>Help</h2>
+  <div class="dim">
+    Drag a map to move it (snaps to the grid). <kbd>Arrows</kbd> nudge the selection by the snap, <kbd>Shift</kbd>+arrows by 10x.
+    Drag empty space or use the right / middle button to pan, wheel to zoom. <kbd>Esc</kbd> clears the selection, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.<br><br>
+    White box: drawn terrain (what the solver tiles). Edges: <span class="ok">green</span> flush with a neighbour,
+    <span class="warn">orange</span> 1-3 cell gap, <span class="bad">red</span> overlap. Red fill: overlapping drawn terrain.
+    Strips named <i>map_*</i> (extensions, connectors) move with their map, as in the solver.<br><br>
+    Export writes the cumulative moves (the ones already in this build plus yours) as
+    <code>layout-override-*.yaml</code>; put it next to plan.yaml and point <code>layout_override:</code> at it, then re-run the plan.
+  </div>
+</div>
+<script>
+'use strict';
+const P = new URLSearchParams(location.search);
+const DATA = (P.get('data') || 'data/').replace(/\/?$/, '/');
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+let idx, maps = [], byName = {}, group = 0, sel = new Set(), undo = [];
+let cam = { x: 0, y: 0, z: 0.5 };
+const tex = {}, texBusy = {};
+const $ = id => document.getElementById(id);
+
+function box(m) { // drawn box in world cells, inclusive
+  const d = (idx.drawn && idx.drawn[m.name]) || [0, 0, m.w - 1, m.h - 1];
+  return { x0: m.x + m.dx + d[0], y0: m.y + m.dy + d[1], x1: m.x + m.dx + d[2], y1: m.y + m.dy + d[3] };
+}
+function children(m) { return maps.filter(o => o !== m && o.name.startsWith(m.name + '_') && o.gen); }
+function facing(a, b) { // side of a facing b, gap (0 = flush, <0 overlap), lateral overlap
+  const gx = Math.max(b.x0 - a.x1, a.x0 - b.x1), gy = Math.max(b.y0 - a.y1, a.y0 - b.y1);
+  if (gx > gy) {
+    const lat = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1;
+    return b.x0 > a.x0 ? ['E', b.x0 - a.x1 - 1, lat] : ['W', a.x0 - b.x1 - 1, lat];
+  }
+  const lat = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+  return b.y0 > a.y0 ? ['N', b.y0 - a.y1 - 1, lat] : ['S', a.y0 - b.y1 - 1, lat];
+}
+function inter(a, b) { return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) }; }
+function area(r) { return r.x1 < r.x0 || r.y1 < r.y0 ? 0 : (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1); }
+function inGroup() { return maps.filter(m => m.group === group); }
+
+// world (cells, +y north) <-> screen
+function sx(x) { return (x - cam.x) * cam.z + cv.width / 2; }
+function sy(y) { return (cam.y - y) * cam.z + cv.height / 2; }
+function wx(px) { return (px - cv.width / 2) / cam.z + cam.x; }
+function wy(py) { return cam.y - (py - cv.height / 2) / cam.z; }
+
+async function loadTex(m) {
+  if (tex[m.name] || texBusy[m.name]) return;
+  texBusy[m.name] = true;
+  try {
+    const b = await (await fetch(DATA + m.file)).arrayBuffer();
+    const v = new DataView(b);
+    const w = v.getUint16(4, true), h = v.getUint16(6, true), fl = v.getUint16(10, true);
+    let o = 12 + w * h * 2 + w * h + (fl & 1 ? w * h * 2 : 0) + 4;
+    const n = v.getUint32(o, true); o += 4 + n * 28;
+    const ln = v.getUint32(o, true); o += 4;
+    if (ln) tex[m.name] = await createImageBitmap(new Blob([b.slice(o, o + ln)], { type: 'image/jpeg' }));
+  } catch (e) { console.warn(m.name, e); }
+  draw();
+}
+
+function problems(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i], b = list[j];
+    if (a.gen && b.name.startsWith(a.name + '_') || b.gen && a.name.startsWith(b.name + '_')) continue;
+    const ba = box(a), bb = box(b), r = inter(ba, bb);
+    if (area(r) > 0) { out.push({ kind: 'overlap', a, b, r }); continue; }
+    const [s, g, lat] = facing(ba, bb);
+    if (g >= 1 && g <= 3 && lat >= 10) out.push({ kind: 'gap', a, b, side: s, g });
+  }
+  return out;
+}
+
+function draw() {
+  cv.width = cv.clientWidth; cv.height = cv.clientHeight;
+  cx.fillStyle = '#15171a'; cx.fillRect(0, 0, cv.width, cv.height);
+  const list = inGroup();
+  // grid every 100 cells
+  cx.strokeStyle = '#22262b'; cx.lineWidth = 1; cx.beginPath();
+  const g = 100;
+  for (let x = Math.floor(wx(0) / g) * g; x < wx(cv.width); x += g) { cx.moveTo(sx(x), 0); cx.lineTo(sx(x), cv.height); }
+  for (let y = Math.floor(wy(cv.height) / g) * g; y < wy(0); y += g) { cx.moveTo(0, sy(y)); cx.lineTo(cv.width, sy(y)); }
+  cx.stroke();
+  const order = list.slice().sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const m of order) {
+    const X = sx(m.x + m.dx), Y = sy(m.y + m.dy + m.h), W = m.w * cam.z, H = m.h * cam.z;
+    if (X > cv.width || Y > cv.height || X + W < 0 || Y + H < 0) continue;
+    if ($('tex').checked && cam.z > 0.08) {
+      if (tex[m.name]) { cx.globalAlpha = 0.9; cx.drawImage(tex[m.name], X, Y, W, H); cx.globalAlpha = 1; }
+      else loadTex(m);
+    }
+    if (!tex[m.name] || !$('tex').checked) { cx.fillStyle = m.cls === 'town' ? '#3a3f55' : m.gen ? '#2c3a33' : '#30353b'; cx.fillRect(X, Y, W, H); }
+    cx.setLineDash([4, 4]); cx.strokeStyle = '#555'; cx.strokeRect(X, Y, W, H); cx.setLineDash([]);
+    const b = box(m);
+    cx.strokeStyle = sel.has(m) ? '#ffd23f' : 'rgba(255,255,255,0.75)'; cx.lineWidth = sel.has(m) ? 2.5 : 1;
+    cx.strokeRect(sx(b.x0), sy(b.y1 + 1), (b.x1 - b.x0 + 1) * cam.z, (b.y1 - b.y0 + 1) * cam.z);
+    cx.lineWidth = 1;
+    if (cam.z > 0.12 && !m.gen || cam.z > 0.6) {
+      cx.fillStyle = sel.has(m) ? '#ffd23f' : '#fff'; cx.font = (m.gen ? 10 : 12) + 'px system-ui';
+      cx.shadowColor = '#000'; cx.shadowBlur = 3;
+      const moved = m.dx || m.dy ? ` (${m.dx > 0 ? '+' : ''}${m.dx}, ${m.dy > 0 ? '+' : ''}${m.dy})` : '';
+      cx.fillText(m.name + moved, sx(b.x0) + 4, sy(b.y1) + 14); cx.shadowBlur = 0;
+    }
+  }
+  const probs = $('probs').checked ? problems(list) : problems(list).filter(p => sel.has(p.a) || sel.has(p.b));
+  for (const p of probs) {
+    if (p.kind === 'overlap') {
+      cx.fillStyle = 'rgba(255,60,60,0.45)';
+      cx.fillRect(sx(p.r.x0), sy(p.r.y1 + 1), (p.r.x1 - p.r.x0 + 1) * cam.z, (p.r.y1 - p.r.y0 + 1) * cam.z);
+    } else edge(p.a, p.side, '#ffb347', 3);
+  }
+  for (const m of sel) { // per-side flush indicators of the selection
+    const a = box(m);
+    for (const o of list) {
+      if (o === m || sel.has(o)) continue;
+      const [s, gp, lat] = facing(a, box(o));
+      if (lat < 10 || gp > 3) continue;
+      edge(m, s, gp === 0 ? '#5d5' : gp < 0 ? '#f55' : '#ffb347', 4, box(o));
+    }
+  }
+  panel(probs);
+}
+function edge(m, side, color, w, other) {
+  const b = box(m);
+  let lo, hi;
+  if (side === 'N' || side === 'S') { lo = b.x0; hi = b.x1 + 1; if (other) { lo = Math.max(lo, other.x0); hi = Math.min(hi, other.x1 + 1); } }
+  else { lo = b.y0; hi = b.y1 + 1; if (other) { lo = Math.max(lo, other.y0); hi = Math.min(hi, other.y1 + 1); } }
+  cx.strokeStyle = color; cx.lineWidth = w; cx.beginPath();
+  if (side === 'E') { cx.moveTo(sx(b.x1 + 1), sy(lo)); cx.lineTo(sx(b.x1 + 1), sy(hi)); }
+  if (side === 'W') { cx.moveTo(sx(b.x0), sy(lo)); cx.lineTo(sx(b.x0), sy(hi)); }
+  if (side === 'N') { cx.moveTo(sx(lo), sy(b.y1 + 1)); cx.lineTo(sx(hi), sy(b.y1 + 1)); }
+  if (side === 'S') { cx.moveTo(sx(lo), sy(b.y0)); cx.lineTo(sx(hi), sy(b.y0)); }
+  cx.stroke(); cx.lineWidth = 1;
+}
+function panel(probs) {
+  if (!sel.size) { $('sel').innerHTML = `<span class="dim">Click a map. Ctrl/Cmd-click adds to the selection.</span><br>${probs.length} problems in this group (${probs.filter(p => p.kind === 'overlap').length} overlaps).`; return; }
+  let h = '';
+  for (const m of sel) {
+    const a = box(m), tot = total(m);
+    h += `<b>${m.name}</b> <span class="dim">${m.cls}</span><br>edit move ${m.dx}, ${m.dy}; override total <b>${tot[0]}, ${tot[1]}</b><br>drawn X ${a.x0}..${a.x1} Y ${a.y0}..${a.y1}<table>`;
+    for (const o of inGroup()) {
+      if (o === m) continue;
+      const [s, gp, lat] = facing(a, box(o));
+      if (lat < 10 || gp > 3) continue;
+      const c = gp === 0 ? 'ok' : gp < 0 ? 'bad' : 'warn';
+      const ov = area(inter(a, box(o)));
+      h += `<tr><td>${s}</td><td>${o.name}</td><td class="${c}">${gp === 0 ? 'flush' : gp < 0 ? 'overlap ' + (-gp) + (ov ? ' (' + ov + ' cells)' : '') : 'gap ' + gp}</td></tr>`;
+    }
+    h += '</table>';
+  }
+  $('sel').innerHTML = h;
+}
+function total(m) { const o = (idx.override && idx.override[m.name]) || [0, 0]; return [o[0] + m.dx, o[1] + m.dy]; }
+function moveSel(dx, dy, record = true) {
+  if (!sel.size || (!dx && !dy)) return;
+  const moved = new Set();
+  for (const m of sel) { moved.add(m); for (const c of children(m)) if (!(idx.override && idx.override[c.name])) moved.add(c); }
+  if (record) undo.push([...moved].map(m => [m, m.dx, m.dy]));
+  for (const m of moved) { m.dx += dx; m.dy += dy; }
+  draw();
+}
+function exportYaml() {
+  const lines = ['# seamless tile editor export (' + new Date().toISOString().slice(0, 16) + 'Z): whole-map world moves,', '# cells, +x east, +y north; strips named <map>_* move with their map', 'version: 1', 'moves:'];
+  const names = new Set(Object.keys(idx.override || {}));
+  for (const m of maps) if (m.dx || m.dy) names.add(m.name);
+  for (const n of [...names].sort()) {
+    const m = byName[n]; if (!m) continue;
+    if (m.gen && maps.some(p => n.startsWith(p.name + '_') && !p.gen && (p.dx || p.dy)) && !(idx.override || {})[n]) continue;
+    const t = total(m); if (t[0] || t[1]) lines.push(`  ${n}: {x: ${t[0]}, y: ${t[1]}}`);
+  }
+  $('yaml').value = lines.join('\n') + '\n';
+  localStorage.setItem('sv-editor-' + location.pathname, JSON.stringify(maps.filter(m => m.dx || m.dy).map(m => [m.name, m.dx, m.dy])));
+}
+function importYaml() {
+  const re = /^\s+([A-Za-z0-9_@\-]+):\s*\{\s*x:\s*(-?\d+),\s*y:\s*(-?\d+)\s*\}/;
+  const rec = maps.map(m => [m, m.dx, m.dy]);
+  for (const m of maps) { m.dx = 0; m.dy = 0; }
+  for (const ln of $('yaml').value.split('\n')) {
+    const k = ln.match(re); if (!k || !byName[k[1]]) continue;
+    const m = byName[k[1]], o = (idx.override && idx.override[m.name]) || [0, 0];
+    m.dx = +k[2] - o[0]; m.dy = +k[3] - o[1];
+    for (const c of children(m)) if (!(idx.override && idx.override[c.name])) { c.dx += m.dx; c.dy += m.dy; }
+  }
+  undo.push(rec); draw();
+}
+
+// input
+let drag = null;
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('mousedown', e => {
+  const X = wx(e.offsetX), Y = wy(e.offsetY);
+  if (e.button !== 0) { drag = { pan: true, px: e.offsetX, py: e.offsetY, cx: cam.x, cy: cam.y }; return; }
+  const hit = inGroup().filter(m => { const b = box(m); return X >= b.x0 && X <= b.x1 + 1 && Y >= b.y0 && Y <= b.y1 + 1; })
+    .sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  if (!hit) { if (!e.ctrlKey && !e.metaKey) sel.clear(); drag = { pan: true, px: e.offsetX, py: e.offsetY, cx: cam.x, cy: cam.y }; draw(); return; }
+  if (e.ctrlKey || e.metaKey) { sel.has(hit) ? sel.delete(hit) : sel.add(hit); }
+  else if (!sel.has(hit)) { sel.clear(); sel.add(hit); }
+  drag = { X, Y, done: 0, rec: null }; draw();
+});
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const r = cv.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+  if (drag.pan) { cam.x = drag.cx - (ox - drag.px) / cam.z; cam.y = drag.cy + (oy - drag.py) / cam.z; draw(); return; }
+  const s = +$('snap').value;
+  const tx = Math.round((wx(ox) - drag.X) / s) * s, ty = Math.round((wy(oy) - drag.Y) / s) * s;
+  const ddx = tx - (drag.tx || 0), ddy = ty - (drag.ty || 0);
+  if (ddx || ddy) { moveSel(ddx, ddy, !drag.recorded); drag.recorded = true; drag.tx = tx; drag.ty = ty; }
+});
+window.addEventListener('mouseup', () => { drag = null; });
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const X = wx(e.offsetX), Y = wy(e.offsetY), f = Math.exp(-e.deltaY * 0.0015);
+  cam.z = Math.min(8, Math.max(0.02, cam.z * f));
+  cam.x = X - (e.offsetX - cv.width / 2) / cam.z; cam.y = Y + (e.offsetY - cv.height / 2) / cam.z; draw();
+}, { passive: false });
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  const s = +$('snap').value * (e.shiftKey ? 10 : 1);
+  const k = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
+  if (k) { e.preventDefault(); moveSel(k[0], k[1]); }
+  if (e.key === 'Escape') { sel.clear(); draw(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); }
+});
+function doUndo() { const r = undo.pop(); if (!r) return; for (const [m, dx, dy] of r) { m.dx = dx; m.dy = dy; } draw(); }
+$('undo').onclick = doUndo;
+$('exp').onclick = exportYaml;
+$('imp').onclick = importYaml;
+$('reset').onclick = () => { undo.push(maps.map(m => [m, m.dx, m.dy])); for (const m of maps) { m.dx = 0; m.dy = 0; } draw(); };
+$('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'layout-override.yaml'; a.click(); };
+for (const id of ['snap', 'tex', 'probs']) $(id).onchange = draw;
+$('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
+$('find').onkeydown = e => {
+  if (e.key !== 'Enter') return;
+  const m = byName[$('find').value.trim()]; if (!m) return;
+  group = m.group; $('group').value = group; sel.clear(); sel.add(m);
+  const b = box(m); cam.x = (b.x0 + b.x1) / 2; cam.y = (b.y0 + b.y1) / 2; cam.z = Math.max(cam.z, 0.6); draw();
+};
+window.addEventListener('resize', draw);
+function fit() {
+  const l = inGroup(); if (!l.length) return;
+  const x0 = Math.min(...l.map(m => m.x)), x1 = Math.max(...l.map(m => m.x + m.w)), y0 = Math.min(...l.map(m => m.y)), y1 = Math.max(...l.map(m => m.y + m.h));
+  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2; cam.z = Math.min(cv.clientWidth / (x1 - x0), cv.clientHeight / (y1 - y0)) * 0.95; draw();
+}
+
+fetch(DATA + 'index.json').then(r => r.json()).then(j => {
+  idx = j;
+  maps = j.maps.map(m => ({ ...m, cls: m.class, dx: 0, dy: 0, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
+  for (const m of maps) byName[m.name] = m;
+  const groups = [...new Set(maps.map(m => m.group))].sort((a, b) => a - b);
+  const title = {};
+  for (const m of maps) title[m.group] = title[m.group] || m.name;
+  const counts = {};
+  for (const m of maps) counts[m.group] = (counts[m.group] || 0) + 1;
+  $('group').innerHTML = groups.map(g => `<option value="${g}">${g}: ${counts[g]} maps (${title[g]}...)</option>`).join('');
+  const saved = JSON.parse(localStorage.getItem('sv-editor-' + location.pathname) || '[]');
+  for (const [n, dx, dy] of saved) if (byName[n]) { byName[n].dx = dx; byName[n].dy = dy; }
+  group = groups[0]; fit(); exportYaml();
+});
+</script>
+</body>
+</html>

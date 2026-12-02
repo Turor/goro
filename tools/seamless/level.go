@@ -32,6 +32,12 @@ import (
 type LevelSpec struct {
 	Mode  string   `yaml:"mode"`
 	Match []string `yaml:"match"`
+	// Plane (untilt): "local" removes the median local slope of the planar
+	// 20-cell tiles (the tilt rule's measure; terraces and steps are not
+	// slope), pivoting on the map centre. "trend" fits the plane through
+	// every tile's low floor (p10, trimmed least squares). Default is the
+	// robust plane with the plain split (t488u mjolnir_10).
+	Plane string `yaml:"plane,omitempty"`
 }
 
 // LevelResult is what a level entry did.
@@ -55,6 +61,7 @@ type LevelResult struct {
 	TiltDir  string             `json:"tilt_dir,omitempty"`
 	Offset   float64            `json:"offset,omitempty"`
 	Skip     string             `json:"skip,omitempty"`
+	Note     string             `json:"note,omitempty"`
 }
 
 // seamFloors is the median walkable (dry) world height on a's drawn edge
@@ -215,9 +222,16 @@ func applyLevels(p *PlanFile, res []PlanResult, w *World, z map[string]float64) 
 		if lr.Islands > 0 {
 			res[i].Detail += fmt.Sprintf("; %d islands left just above the water", lr.Islands)
 		}
+		if lr.Note != "" {
+			res[i].Detail += "; " + lr.Note
+		}
 		if lr.Mode == "untilt" && lr.TiltRise > 0 {
-			res[i].Detail += fmt.Sprintf("; removed a planar tilt of %.1f toward %s (R² %.2f; x %+.1f, y %+.1f), offset %+.2f",
-				lr.TiltRise, lr.TiltDir, lr.TiltR2, lr.TiltX, lr.TiltY, lr.Offset)
+			r2 := fmt.Sprintf("R² %.2f; ", lr.TiltR2)
+			if e.Level.Plane == "local" {
+				r2 = "median local slope; "
+			}
+			res[i].Detail += fmt.Sprintf("; removed a planar tilt of %.1f toward %s (%sx %+.1f, y %+.1f), offset %+.2f",
+				lr.TiltRise, lr.TiltDir, r2, lr.TiltX, lr.TiltY, lr.Offset)
 		}
 		fmt.Println(e.ID + ": " + res[i].Detail)
 	}
@@ -523,22 +537,44 @@ func levelUntilt(w *World, z map[string]float64, n string, sp LevelSpec, r *Leve
 		r.Seams[o] = round2(b)
 		own, neigh = append(own, a), append(neigh, b)
 	}
-	if len(neigh) == 0 {
-		r.Skip = fmt.Sprintf("%s shares no walkable seam with %s", n, strings.Join(sp.Match, ", "))
-		return
-	}
+	// t493u: a map walled off from its match maps (moc_fild17, ra_fild12)
+	// still loses its tilt; it lands on its own low floor (p15) and keeps
+	// its offset, since there is no seam floor to meet
+	noSeam := len(neigh) == 0
 	pl := fitRobustFloorPlane(m, z[n])
 	r.TiltX = round2(pl.ax * float64(max(1, m.W-1)))
 	r.TiltY = round2(pl.ay * float64(max(1, m.H-1)))
 	r.TiltRise, r.TiltR2 = round2(pl.rise), round2(pl.r2)
 	r.TiltDir = tiltDir(r.TiltX, r.TiltY)
 	r.Before = round2(mean(own))
-	cells, maxd, pl := untiltByPlane(m, z[n], pl, percentile(walkableHeights(m, z[n]), 15))
+	var cells int
+	var maxd float64
+	if sp.Plane == "local" {
+		// t493u: remove the median local slope (the tilt rule's measure),
+		// pivoting on the map centre; terraces and steps stay
+		if ax, ay, ok := localSlope(m); ok {
+			low := percentile(walkableHeights(m, z[n]), 15)
+			pl = floorPlane{ax: ax, ay: ay, n: 1, med: low}
+			pl.c = low - ax*float64(m.W-1)/2 - ay*float64(m.H-1)/2
+			pl.rise = math.Hypot(ax*float64(m.W-1), ay*float64(m.H-1))
+			cells, maxd, pl = untiltByPlaneMode(m, z[n], pl, low, false)
+		}
+	} else if sp.Plane == "trend" {
+		pl = fitTrendPlane(m, z[n])
+		cells, maxd, pl = untiltByPlaneMode(m, z[n], pl, percentile(walkableHeights(m, z[n]), 15), false)
+	} else {
+		cells, maxd, pl = untiltByPlane(m, z[n], pl, percentile(walkableHeights(m, z[n]), 15))
+	}
 	r.TiltX = round2(pl.ax * float64(max(1, m.W-1)))
 	r.TiltY = round2(pl.ay * float64(max(1, m.H-1)))
 	r.TiltRise, r.TiltR2 = round2(pl.rise), round2(pl.r2)
 	r.TiltDir = tiltDir(r.TiltX, r.TiltY)
 
+	if noSeam {
+		r.Note = fmt.Sprintf("%s shares no walkable seam with %s: untilted in place, no seam offset", n, strings.Join(sp.Match, ", "))
+		r.Cells, r.MaxShift = cells, round2(maxd)
+		return
+	}
 	// remeasure our seams on the untilted floor, then one offset
 	own = own[:0]
 	for _, o := range sp.Match {
@@ -573,7 +609,17 @@ func levelUntilt(w *World, z map[string]float64, n string, sp LevelSpec, r *Leve
 // boundary; the plain is left alone. Otherwise the plane is fit on the
 // whole walkable floor and subtracted everywhere, landing at low.
 func untiltByPlane(m *MapInfo, z float64, pl floorPlane, low float64) (cells int, maxd float64, used floorPlane) {
-	plain, upland, hasPlain := plainAndUpland(m, z)
+	return untiltByPlaneMode(m, z, pl, low, true)
+}
+
+// untiltByPlaneMode is untiltByPlane; split false skips the plain/upland
+// split and removes pl from the whole map.
+func untiltByPlaneMode(m *MapInfo, z float64, pl floorPlane, low float64, split bool) (cells int, maxd float64, used floorPlane) {
+	var plain, upland []bool
+	hasPlain := false
+	if split {
+		plain, upland, hasPlain = plainAndUpland(m, z)
+	}
 	if hasPlain {
 		if up := fitLowEnvelopePlane(m, z, upland); up.n >= 6 && up.rise >= 4 {
 			pl = up
@@ -940,4 +986,72 @@ func distTo(m *MapInfo, seed []bool) []int {
 		}
 	}
 	return d
+}
+
+// fitTrendPlane fits z = ax + ay y + c (world) through the low floor of
+// each 20-cell tile (p10 of its walkable dry cells), dropping tiles more
+// than max(3, 2.5 MAD) off the fit (cliff tops, pits) for three rounds.
+func fitTrendPlane(m *MapInfo, z float64) floorPlane {
+	const ts = 20
+	var xs, ys, zs []float64
+	for ty := 0; ty < m.H; ty += ts {
+		for tx := 0; tx < m.W; tx += ts {
+			var v []float64
+			for y := ty; y < min(m.H, ty+ts); y++ {
+				for x := tx; x < min(m.W, tx+ts); x++ {
+					if i := y*m.W + x; m.Walk[i] != 0 && !isWater(m, i) {
+						v = append(v, z+float64(m.Height[i]))
+					}
+				}
+			}
+			if len(v) < 20 {
+				continue
+			}
+			xs, ys, zs = append(xs, float64(tx)+ts/2), append(ys, float64(ty)+ts/2), append(zs, percentile(v, 10))
+		}
+	}
+	pl := floorPlane{n: len(zs)}
+	if len(zs) < 6 {
+		return pl
+	}
+	pl.med = median(zs)
+	use := make([]bool, len(zs))
+	for i := range use {
+		use[i] = true
+	}
+	for round := 0; round < 3; round++ {
+		var sx, sy, sz, sxx, syy, sxy, sxz, syz, nn float64
+		for t := range zs {
+			if use[t] {
+				sx, sy, sz = sx+xs[t], sy+ys[t], sz+zs[t]
+				sxx, syy, sxy = sxx+xs[t]*xs[t], syy+ys[t]*ys[t], sxy+xs[t]*ys[t]
+				sxz, syz = sxz+xs[t]*zs[t], syz+ys[t]*zs[t]
+				nn++
+			}
+		}
+		ax, ay, c, ok := solve3(sxx, sxy, sx, sxz, sxy, syy, sy, syz, sx, sy, nn, sz)
+		if !ok {
+			break
+		}
+		pl.ax, pl.ay, pl.c, pl.n = ax, ay, c, int(nn)
+		var res []float64
+		for t := range zs {
+			res = append(res, math.Abs(zs[t]-(ax*xs[t]+ay*ys[t]+c)))
+		}
+		cut := math.Max(3, 2.5*median(res))
+		for t := range zs {
+			use[t] = res[t] <= cut
+		}
+	}
+	pl.rise = math.Hypot(pl.ax*float64(m.W-1), pl.ay*float64(m.H-1))
+	var ss, st float64
+	for t := range zs {
+		r := zs[t] - (pl.ax*xs[t] + pl.ay*ys[t] + pl.c)
+		ss += r * r
+		st += (zs[t] - pl.med) * (zs[t] - pl.med)
+	}
+	if st > 0 {
+		pl.r2 = 1 - ss/st
+	}
+	return pl
 }
