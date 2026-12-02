@@ -42,6 +42,20 @@ water_align_only: [gef_fild10, gef_fild11, gef_fild03, gef_fild01, gef_fild09, g
 entrance_align: true
 # t493u: tile moves (tile editor export), applied after every solve
 layout_override: layout-override-t493u.yaml
+# t493u: these drawn gaps are filled by growing the first map (an
+# ext:parent strip), not by a transition zone
+extend_gaps:
+  - {parent: gef_fild09, to: gef_fild10}
+  - {parent: prt_fild11, to: gef_fild11}
+  - {parent: prt_fild10, to: prt_fild11}
+  - {parent: ein_fild03, to: ra_fild06}
+  - {parent: ve_fild03, to: veins}
+  - {parent: moc_fild12, to: cmd_fild08}
+  - {parent: moc_fild11, to: moc_fild12}
+  - {parent: moc_fild18, to: cmd_fild09}
+  - {parent: ein_fild05, to: ein_fild06}
+  - {parent: ein_fild08, to: lhz_fild03}
+  - {parent: hu_fild04, to: yuno_fild02}
 # t469u / t470u: generated valleys keep flanking entrance cliffs continuous
 valley_cliffs: true
 # t473u / t474u / t475u: portal (default) places maps so matched portals

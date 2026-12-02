@@ -56,9 +56,13 @@ type PlanFile struct {
 	EntranceAlign  bool     `yaml:"entrance_align,omitempty"`
 	// Rules is a rule checklist (rules-*.yaml, relative to this file)
 	// evaluated on the finished world; PASS/FAIL per rule in the report.
-	Rules   string      `yaml:"rules,omitempty"`
-	Entries []PlanEntry `yaml:"entries"`
-	Focus   []PlanFocus `yaml:"focus"`
+	Rules string `yaml:"rules,omitempty"`
+	// ExtendGaps names drawn gaps that must be filled by growing parent
+	// (an ext:parent strip over the whole gap), not by a transition zone
+	// or a split extension (t493u)
+	ExtendGaps []ExtendGap `yaml:"extend_gaps,omitempty"`
+	Entries    []PlanEntry `yaml:"entries"`
+	Focus      []PlanFocus `yaml:"focus"`
 }
 
 // PlanEntry is one requested edit.
@@ -1103,4 +1107,10 @@ func contactWidth(a, b *MapInfo, off Pt, s Side) int {
 		}
 	}
 	return len(seen)
+}
+
+// ExtendGap is one forced extension: Parent grows across the drawn gap to To.
+type ExtendGap struct {
+	Parent string `yaml:"parent"`
+	To     string `yaml:"to"`
 }
