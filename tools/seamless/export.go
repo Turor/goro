@@ -48,6 +48,11 @@ type viewerIndex struct {
 	// map's drawn-edge box, local cells [west, south, east, north].
 	Override map[string][2]int `json:"override,omitempty"`
 	Drawn    map[string][4]int `json:"drawn,omitempty"`
+	// ZOverride is the vertical offsets already applied (height editor
+	// input: it exports these plus its own edits); ZSeams are the joins
+	// whose floor heights the editor compares live (t508u).
+	ZOverride map[string]float64 `json:"z_override,omitempty"`
+	ZSeams    []ZSeam            `json:"z_seams,omitempty"`
 }
 
 type viewerPreset struct {
@@ -67,6 +72,10 @@ type viewerMap struct {
 	W     int     `json:"w"`
 	H     int     `json:"h"`
 	File  string  `json:"file"`
+	// Wl is the map's water plane in local height (add Z for the world
+	// plane); WList marks the maps on the water-table list (t508u).
+	Wl    *float64 `json:"wl,omitempty"`
+	WList bool     `json:"wlist,omitempty"`
 }
 
 type viewerSeam struct {
@@ -323,7 +332,7 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		if p, ok := extOf[n]; ok {
 			cls = "ext:" + p
 		}
-		idx.Maps = append(idx.Maps, viewerMap{n, cls, w.Component[n], o.X, o.Y, round2(w.Z[n]), m.W, m.H, file})
+		idx.Maps = append(idx.Maps, viewerMap{Name: n, Class: cls, Group: w.Component[n], X: o.X, Y: o.Y, Z: round2(w.Z[n]), W: m.W, H: m.H, File: file, WList: w.WaterOnly[n]})
 		t := terr[n]
 		grid, gs := GridOverlay(w, res, n)
 		st.Grid.Valley += gs.Valley
@@ -353,6 +362,8 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		}
 		if t != nil && t.Water != nil {
 			st.Water++
+			wl := round2(*t.Water)
+			idx.Maps[len(idx.Maps)-1].Wl = &wl
 		}
 		if t != nil && (len(m.Smoothed) > 0 || len(m.Hidden) > 0) {
 			// models follow the blended ground; the ones past a blended
@@ -489,6 +500,21 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 			idx.Override[n] = [2]int{d.X, d.Y}
 		}
 	}
+	if len(w.ZOverride) > 0 {
+		idx.ZOverride = map[string]float64{}
+		for n, d := range w.ZOverride {
+			idx.ZOverride[n] = d
+		}
+	}
+	gen := map[string]string{}
+	for _, vm := range idx.Maps {
+		if strings.HasPrefix(vm.Class, "ext:") {
+			gen[vm.Name] = strings.TrimPrefix(vm.Class, "ext:")
+		} else if vm.Class == "new" || vm.Class == "valley" || vm.Class == "fill" || vm.Class == "lake" || isNew[vm.Name] {
+			gen[vm.Name] = ""
+		}
+	}
+	idx.ZSeams = zSeams(w, gen)
 	idx.Drawn = map[string][4]int{}
 	for n, d := range w.Drawn {
 		if _, ok := w.Pos[n]; ok && d.East >= d.West && d.North >= d.South {

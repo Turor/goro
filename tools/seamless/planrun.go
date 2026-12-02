@@ -93,6 +93,7 @@ type PlanReport struct {
 	SeamCuts      *SeamCutReport     `json:"seam_cuts,omitempty"`
 	WaterAlign    *WaterAlign        `json:"water_align,omitempty"`
 	Entrance      *EntranceAlign     `json:"entrance_align,omitempty"`
+	ZOffsets      *ZOffsetReport     `json:"z_offsets,omitempty"`
 	Rules         *RuleReport        `json:"rules,omitempty"`
 	ValleyCliffs  *ValleyCliffReport `json:"valley_cliffs,omitempty"`
 	Tiling        string             `json:"tiling,omitempty"`
@@ -202,6 +203,11 @@ func runPlan(args []string) error {
 		for n, d := range snaps {
 			override[n] = override[n].Add(d)
 		}
+	}
+	// t508u: whole-map vertical offsets from the height editor
+	zoff, err := loadZOffsets(p, *planPath)
+	if err != nil {
+		return err
 	}
 	newNames := map[string]bool{}
 	opts := func(links []Link) Options {
@@ -702,6 +708,17 @@ func runPlan(args []string) error {
 	if fr.Flattened > 0 || fr.DryMoved > 0 {
 		fmt.Println("floors: " + fr.summary())
 	}
+	// t508u: the height editor's offsets land on top of the solved offsets,
+	// before the cliff matching, strips and every edit that reads them
+	var zrep *ZOffsetReport
+	if len(zoff) > 0 {
+		zr := applyZOffsets(&hw, zb, isNew, zoff)
+		zrep = &zr
+		fmt.Println("z offsets: " + zr.summary())
+		for n, why := range zr.Ignored {
+			fmt.Printf("z offsets: %s ignored (%s)\n", n, why)
+		}
+	}
 	// t427u: join the cliffs on both sides of every crossing
 	var cliffs *CliffReport
 	var gaps map[gapKey][2]int
@@ -883,7 +900,7 @@ func runPlan(args []string) error {
 			fmt.Println("  " + r.line())
 		}
 	}
-	rep := PlanReport{Rules: rules, Entrance: ealign, Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Extensions: measureExtensions(&hw, gapFills, vcliffs), ExtCarves: extCarves, ExtBanks: extBanks, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Rules: rules, Entrance: ealign, ZOffsets: zrep, Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Extensions: measureExtensions(&hw, gapFills, vcliffs), ExtCarves: extCarves, ExtBanks: extBanks, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}

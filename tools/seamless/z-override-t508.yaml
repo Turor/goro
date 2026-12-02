@@ -1,0 +1,5 @@
+# seamless height editor export (editor.html > Height): whole-map vertical offsets in cells,
+# added to the solved offset of each map; cumulative and absolute, safe to apply twice.
+# Replace this file with the editor download; empty means the plan is unchanged.
+version: 1
+z_offsets: {}

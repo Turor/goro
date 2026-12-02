@@ -42,6 +42,9 @@ water_align_only: [gef_fild10, gef_fild11, gef_fild03, gef_fild01, gef_fild09, g
 entrance_align: true
 # t493u: tile moves (tile editor export), applied after every solve
 layout_override: layout-override-t493u.yaml
+# t508u: whole-map vertical offsets (height editor export); cumulative and absolute, so it is safe to
+# apply twice and to name the same file in the layout override too
+z_override: z-override-t508.yaml
 # t493u: these drawn gaps are filled by growing the first map (an
 # ext:parent strip), not by a transition zone
 # t500u: every extension is dropped; the tile layout is authoritative
