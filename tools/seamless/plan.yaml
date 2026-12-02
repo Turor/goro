@@ -44,6 +44,8 @@ entrance_align: true
 layout_override: layout-override-t493u.yaml
 # t493u: these drawn gaps are filled by growing the first map (an
 # ext:parent strip), not by a transition zone
+# t500u: every extension is dropped; the tile layout is authoritative
+no_extensions: true
 extend_gaps:
   - {parent: gef_fild09, to: gef_fild10}
   - {parent: prt_fild11, to: gef_fild11}

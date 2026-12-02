@@ -61,8 +61,13 @@ type PlanFile struct {
 	// (an ext:parent strip over the whole gap), not by a transition zone
 	// or a split extension (t493u)
 	ExtendGaps []ExtendGap `yaml:"extend_gaps,omitempty"`
-	Entries    []PlanEntry `yaml:"entries"`
-	Focus      []PlanFocus `yaml:"focus"`
+	// NoExtensions drops every ext:parent strip after the layout solve and
+	// leaves the drawn gaps unfilled (t500u: the tile layout is authoritative
+	// and extensions are chosen afterwards, one gap at a time). The layout
+	// is solved with the strips present so the override offsets stay valid.
+	NoExtensions bool        `yaml:"no_extensions,omitempty"`
+	Entries      []PlanEntry `yaml:"entries"`
+	Focus        []PlanFocus `yaml:"focus"`
 }
 
 // PlanEntry is one requested edit.
