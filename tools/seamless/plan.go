@@ -49,6 +49,11 @@ type PlanFile struct {
 	// applied after the layout solve, relative to this file (t493u; the
 	// viewer's tile editor exports this format).
 	LayoutOverride string `yaml:"layout_override,omitempty"`
+	// ZOverride is a yaml of whole-map vertical offsets (z_offsets, cells,
+	// relative to this file) added to the solved height offsets (t508u; the
+	// viewer's height editor exports this format). Cumulative: applying it
+	// twice, or naming the layout override file too, does not stack.
+	ZOverride string `yaml:"z_override,omitempty"`
 	// WaterAlignOnly limits water-table alignment to these maps (t493u);
 	// every other map is offset to meet its neighbours at the entrances
 	// (EntranceAlign).

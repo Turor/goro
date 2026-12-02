@@ -27,6 +27,7 @@
 <canvas id="c"></canvas>
 <div id="side">
   <h1>Seamless tile editor</h1>
+  <div class="row dim"><a id="toheight" href="height.html" style="color:#9cf">Height (vertical offset) editor &rarr;</a></div>
   <div class="row">Group <select id="group"></select></div>
   <div class="row">Snap <select id="snap"><option>1</option><option>2</option><option>4</option><option>10</option><option>20</option></select> cells
     &nbsp;<label><input type="checkbox" id="tex" checked> terrain</label>
@@ -53,6 +54,7 @@
 'use strict';
 const P = new URLSearchParams(location.search);
 const DATA = (P.get('data') || 'data/').replace(/\/?$/, '/');
+document.getElementById('toheight').href = 'height.html' + (P.get('data') ? '?data=' + encodeURIComponent(P.get('data')) : '');
 const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let idx, maps = [], byName = {}, group = 0, sel = new Set(), undo = [];
 let cam = { x: 0, y: 0, z: 0.5 };

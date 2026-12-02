@@ -149,6 +149,7 @@ type World struct {
 	Tiling         string               // "portal" or "drawn_edge"
 	Drawn          map[string]DrawnBox  // furthest authored terrain per map
 	Override       map[string]Pt        // layout override applied after the solve (t493u)
+	ZOverride      map[string]float64   // vertical offsets applied to the solved z (t508u); non-nil once applied
 	WaterOnly      map[string]bool      // water-table alignment limited to these maps (t493u)
 	OnlyGaps       map[[2]string]bool   // when set, only these drawn gaps are filled (t505u)
 	ProjectGaps    map[[2]string]bool   // drawn gaps whose strip projects the parent terrain (t506u)

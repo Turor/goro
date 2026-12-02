@@ -143,6 +143,27 @@ join A* walked are green markers (`[valley ok]` in the seam list). The counts ar
   overlay, and an export of the cumulative layout override yaml for the plan.
   Deployed next to the web viewer as `editor.html`.
 
+### Height (vertical offset) editor (t508u)
+
+- `viewer/editor/height.html` is the sibling of the tile editor (linked both ways,
+  same `data/index.json`, same canvas, zoom, pan and group selector). Select a map and
+  raise or lower it with PgUp / PgDn, Alt+Up/Down or Up/Down by the step (Shift = 10x),
+  the number box, or by dragging the map up or down. Tiles are coloured by their height
+  offset (z); each join shows the step a walker meets (median walkable floor on the far
+  side minus ours over the shared drawn edge) in green / yellow / orange / red (red is
+  over the walk limit of 3). Extension strips and connectors bridge two real maps and
+  join them (dashed). "Match" snaps the selection to a neighbour (water tables for two
+  maps on the water-table list, floors otherwise); entrance floors under a neighbour's
+  water plane are flagged as drowned and steps over 3 as stranded.
+- It reads `z_seams`, `z_override` and per-map `wl` / `wlist` from `index.json`.
+- Export writes `z_offsets: {map: dz}` (cells, added to the solved offset of the map,
+  cumulative, so the file already holds the offsets in the build). Point `z_override:`
+  in plan.yaml at it (relative to the plan), or put `z_offsets:` in the layout override
+  file; a `z_override` file wins per map. Applied once after the water / entrance
+  alignment and the level / floor fixes and before the cliff matching and the strips,
+  so generated maps follow. Offsets for generated maps, portal-only maps and unknown
+  names are ignored and listed in `plan-report.json` (`z_offsets`).
+
 ## 3D pilot viewer (`viewer/`)
 
 A Godot 4.3 project (GL Compatibility, so it also exports to the web).

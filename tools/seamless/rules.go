@@ -197,6 +197,8 @@ func checkRulesFile(path string, w *World, wa *WaterAlign, isNew map[string]bool
 type LayoutOverride struct {
 	Version int           `yaml:"version"`
 	Moves   map[string]Pt `yaml:"moves"`
+	// ZOffsets are whole-map vertical offsets (t508u), see zoffsets.go
+	ZOffsets map[string]float64 `yaml:"z_offsets"`
 }
 
 func loadLayoutOverride(p *PlanFile, planPath string) (map[string]Pt, error) {
