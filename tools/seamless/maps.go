@@ -153,6 +153,8 @@ type MapInfo struct {
 	// must not drop that plane; the viewer adds the map z so it moves
 	// with the terrain.
 	HadWater bool `json:"-"`
+	// Projected marks an extension strip made by projecting its parent's edge terrain (t506u)
+	Projected bool `json:"-"`
 }
 
 func (m *MapInfo) walk(x, y int) bool {

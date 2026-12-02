@@ -490,6 +490,7 @@ func placeExtension(w *World, z map[string]float64, isNew map[string]bool, p *Pa
 			w.Projected = map[string]bool{}
 		}
 		w.Projected[name] = true
+		nm.Projected = true
 	}
 	ext := stripExtension(w.Maps[parent], side, depth, edgeLen(r, side))
 	w.Maps[name] = nm

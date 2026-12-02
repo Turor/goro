@@ -217,6 +217,8 @@ func projectStrip(w *World, z map[string]float64, p *Pair, parent string, side S
 			_ = from
 		}
 	}
+	raiseStripCliffs(nm, side, pm, om)
+	rampSteepFaces(nm, side)
 	if pm != nil && pm.WaterLevel != nil {
 		lvl := *pm.WaterLevel + pz
 		nm.WaterLevel = &lvl
