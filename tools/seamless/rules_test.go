@@ -175,3 +175,22 @@ func TestRulesDroppedMaps(t *testing.T) {
 		t.Fatalf("want 2 skipped (pair rule, square) and 1 list rule passing: %+v", rep)
 	}
 }
+
+func TestPlanYamlIslandsAndPortalOnly(t *testing.T) {
+	raw, err := os.ReadFile("plan.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p PlanFile
+	if err := yaml.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Islands) != 1 || len(p.Islands[0]) != 2 || p.Islands[0][0] != "moc_fild19" || p.Islands[0][1] != "moc_ruins" {
+		t.Fatalf("islands = %v", p.Islands)
+	}
+	for _, n := range p.PortalOnly {
+		if n == "moc_ruins" || n == "moc_fild19" || n == "ve_fild06" || n == "ve_fild07" {
+			t.Fatalf("%s must stay in the world", n)
+		}
+	}
+}

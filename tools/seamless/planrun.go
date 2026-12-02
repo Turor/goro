@@ -340,8 +340,8 @@ func runPlan(args []string) error {
 	// this layout (the drawn-edge solve reads the edited terrain and would
 	// otherwise drift from the positions the edits were made at)
 	optsR := optsA
+	frozen := map[string]Pt{}
 	if len(override) > 0 {
-		frozen := map[string]Pt{}
 		for n, q := range after.Pos {
 			frozen[n] = q
 		}
@@ -407,6 +407,39 @@ func runPlan(args []string) error {
 				ends[l.B] = append(ends[l.B], l.A)
 			}
 		}
+		islandOf := map[string]int{}
+		for i, is := range p.Islands {
+			for _, n := range is {
+				islandOf[n] = i + 1
+			}
+		}
+		// island members after the first sit flush against it: the
+		// drawn-edge offset of their pair, from the first map's position
+		for i, is := range p.Islands {
+			for _, n := range is[1:] {
+				found := false
+				for _, pr := range after.Pairs {
+					var d Pt
+					switch {
+					case pr.A == is[0] && pr.B == n:
+						d = pr.Offset
+					case pr.B == is[0] && pr.A == n:
+						d = Pt{-pr.Offset.X, -pr.Offset.Y}
+					default:
+						continue
+					}
+					if q, ok := frozen[is[0]]; ok && len(frozen) > 0 {
+						frozen[n] = q.Add(d)
+						found = true
+						fmt.Printf("island %d: %s placed flush against %s at (%d,%d) (override move on it ignored)\n", i+1, n, is[0], d.X, d.Y)
+					}
+					break
+				}
+				if !found {
+					fmt.Printf("island %d: no portal pair between %s and %s, left where the layout put it\n", i+1, is[0], n)
+				}
+			}
+		}
 		var keptLinks []Link
 		for _, l := range links {
 			if !drop[l.A] && !drop[l.B] {
@@ -421,6 +454,9 @@ func runPlan(args []string) error {
 			}
 			for i := 1; i < len(es); i++ {
 				a, b := es[0], es[i]
+				if islandOf[a] != 0 && islandOf[a] == islandOf[b] {
+					continue
+				}
 				if _, ok := oldPos[a]; !ok {
 					continue
 				}
@@ -503,6 +539,17 @@ func runPlan(args []string) error {
 			after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsR(links))
 			fmt.Printf("no_extensions: %d maps only held by a strip kept in place: %s\n", len(orphans), strings.Join(orphans, ", "))
 		}
+		// a focus view of only dropped maps has nothing to draw
+		var keptFocus []PlanFocus
+		for _, f := range p.Focus {
+			for _, n := range f.Maps {
+				if _, ok := after.Pos[n]; ok {
+					keptFocus = append(keptFocus, f)
+					break
+				}
+			}
+		}
+		p.Focus = keptFocus
 		fmt.Printf("no_extensions: %d maps removed after the solve (extension strips, portal-only, removed): %s\n", len(drop), strings.Join(sortedKeys(drop), ", "))
 	}
 	// height baseline: per-map constant offsets (server and client apply the

@@ -1,17 +1,15 @@
-# t501u: the designer's tile layout (tile editor export 2026-12-02 00:44 CT,
-# 141 entries, authoritative over the t493u rules where they conflict). Whole-
-# map world moves in cells, +x east, +y north, from the solved layout; applied
-# after every solve (plan layout_override). The portal-only maps (plan
-# portal_only) are dragged far off the world here and are dropped from the
-# tiling after the solve; extension strips and removed maps have no effect.
-# seamless tile editor export (2026-12-02T06:44Z): whole-map world moves,
+# t503u: layout-override(5).yaml (2026-12-02 00:51 CT), supersedes v4. Applied relative to the solved layout; moves on portal-only maps and on island members after the first are ignored.
+# seamless tile editor export (2026-12-02T06:51Z): whole-map world moves,
 # cells, +x east, +y north; strips named <map>_* move with their map
 version: 1
 moves:
   alberta: {x: -3176, y: -563}
   alde_gld: {x: -1704, y: -4090}
   aldebaran: {x: -2485, y: -4050}
+  ama_fild01: {x: -5, y: -3}
   aru_gld: {x: 74, y: 118}
+  ayo_fild01: {x: 0, y: 5}
+  bif_fild01: {x: 24, y: 40}
   cmd_fild01: {x: 107, y: 222}
   cmd_fild02: {x: 110, y: 223}
   cmd_fild03: {x: 107, y: 224}
@@ -20,6 +18,14 @@ moves:
   cmd_fild07: {x: 146, y: 240}
   cmd_fild08: {x: 93, y: 220}
   cmd_fild09: {x: 138, y: 223}
+  dali: {x: 72, y: 4}
+  dali02: {x: 48, y: 36}
+  dewata: {x: -3, y: 1}
+  dic_fild01: {x: 78, y: -1}
+  dic_fild02: {x: 80, y: 3}
+  dicastes01: {x: 84, y: 49}
+  ecl_fild01: {x: -24, y: 63}
+  eclage: {x: -66, y: 85}
   ein_fild01: {x: 14, y: 114}
   ein_fild03: {x: 77, y: 114}
   ein_fild04: {x: 77, y: 109}
@@ -46,6 +52,8 @@ moves:
   gef_fild13: {x: -50, y: 122}
   geffen: {x: -1063, y: -3396}
   glast_01: {x: -347, y: -2683}
+  gonryun: {x: -5, y: 18}
+  gw_fild01: {x: 0, y: -9}
   hu_fild01: {x: 73, y: 114}
   hu_fild02: {x: 68, y: 97}
   hu_fild04: {x: 76, y: 97}
@@ -57,6 +65,13 @@ moves:
   lhz_fild02: {x: 100, y: 114}
   lhz_fild03: {x: 63, y: 95}
   lighthalzen: {x: -740, y: -3752}
+  louyang: {x: 1, y: -2}
+  ma_fild02: {x: -3, y: -2}
+  malaya: {x: -62, y: 5}
+  man_fild01: {x: 27, y: -40}
+  man_fild02: {x: 24, y: -6}
+  man_fild03: {x: 8, y: -30}
+  mid_camp: {x: 31, y: 0}
   mjolnir_01: {x: 14, y: 192}
   mjolnir_02: {x: 73, y: 123}
   mjolnir_03: {x: 70, y: 93}
@@ -80,9 +95,11 @@ moves:
   moc_fild17: {x: 126, y: 218}
   moc_fild18: {x: 134, y: 221}
   moc_fild19: {x: 394, y: -1892}
+  moc_fild22: {x: 110, y: 14}
   moc_fild23: {x: 334, y: -196}
   moc_fild25: {x: 342, y: 911}
   moc_ruins: {x: 346, y: -1955}
+  mora: {x: -403, y: 297}
   morocc: {x: 538, y: -1839}
   pay_arche: {x: -1901, y: -3255}
   pay_fild01: {x: -40, y: 62}
@@ -121,6 +138,9 @@ moves:
   ra_fild12: {x: 105, y: 120}
   rachel: {x: 564, y: -4508}
   sch_gld: {x: -2012, y: -6829}
+  spl_fild01: {x: -4, y: -2}
+  spl_fild03: {x: -6, y: 2}
+  splendide: {x: 2, y: 12}
   trans_ein_fild06_yuno_fild04: {x: -370, y: 1014}
   trans_ein_fild08_einbroch: {x: 333, y: -380}
   trans_gef_fild00_mjolnir_06: {x: 306, y: 999}
