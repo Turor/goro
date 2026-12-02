@@ -506,7 +506,8 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 // frame as the map's heights. The viewer adds the map z, so the plane
 // moves with the terrain when a map is offset. Source maps that had
 // visible water keep that plane even if later height edits lift every
-// cell above it. Leftover GND/RSW levels on dry maps stay omitted.
+// cell above it. Leftover GND/RSW levels on dry maps stay omitted, and so do
+// generated strips (they have no source water).
 func mapWaterPlane(m *MapInfo, t *Terrain) *float64 {
 	if t != nil && t.Water != nil {
 		return t.Water
@@ -524,7 +525,10 @@ func mapWaterPlane(m *MapInfo, t *Terrain) *float64 {
 	if m.Fill != nil && m.Fill.WaterLevel != nil {
 		return m.Fill.WaterLevel
 	}
-	if m.WaterLevel != nil && (m.HadWater || hasVisibleWater(m)) {
+	// only what the source map showed at load: re-testing the edited
+	// terrain would add planes to dry towns whose leftover GND/RSW level
+	// has a few cells under it (geffen, yuno) and to generated strips
+	if m.WaterLevel != nil && m.HadWater {
 		return m.WaterLevel
 	}
 	return nil

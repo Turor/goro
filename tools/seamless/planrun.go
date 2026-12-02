@@ -348,6 +348,71 @@ func runPlan(args []string) error {
 			return o
 		}
 	}
+	if p.NoExtensions {
+		drop := map[string]bool{}
+		for _, r := range res {
+			for _, nm := range r.NewMaps {
+				if nm.Extension != nil {
+					drop[nm.Name] = true
+				}
+			}
+		}
+		var keptNew []*MapInfo
+		for _, nm := range newMaps {
+			if !drop[nm.Name] {
+				keptNew = append(keptNew, nm)
+			}
+		}
+		newMaps = keptNew
+		var keptLinks []Link
+		for _, l := range links {
+			if !drop[l.A] && !drop[l.B] {
+				keptLinks = append(keptLinks, l)
+			}
+		}
+		links = keptLinks
+		for n := range drop {
+			delete(maps, n)
+			delete(newSide, n)
+			delete(fields, n)
+			delete(newNames, n)
+		}
+		for i := range res {
+			for _, nm := range res[i].NewMaps {
+				if drop[nm.Name] {
+					res[i].Status, res[i].Detail = "dropped", "extension removed by no_extensions: "+nm.Name
+				}
+			}
+		}
+		oldPos := after.Pos
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsR(links))
+		// a map that was placed only through a strip (pay_arche) keeps its
+		// tile where the layout put it: a portal-less link to the nearest
+		// placed map holds it in the world without a strip
+		var orphans []string
+		for n := range oldPos {
+			if _, ok := after.Pos[n]; !ok && !drop[n] && maps[n] != nil {
+				orphans = append(orphans, n)
+			}
+		}
+		sort.Strings(orphans)
+		for _, n := range orphans {
+			best, bd := "", math.MaxFloat64
+			for _, o := range sortedKeys(after.Pos) {
+				if d := dist(oldPos[n], oldPos[o]); d < bd {
+					best, bd = o, d
+				}
+			}
+			if best != "" {
+				links = append(links, Link{ID: "orphan:" + n, A: best, B: n, Offset: oldPos[n].Sub(oldPos[best])})
+			}
+		}
+		if len(orphans) > 0 {
+			after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsR(links))
+			fmt.Printf("no_extensions: %d maps only held by a strip kept in place: %s\n", len(orphans), strings.Join(orphans, ", "))
+		}
+		fmt.Printf("no_extensions: %d extension strips removed after the solve: %s\n", len(drop), strings.Join(sortedKeys(drop), ", "))
+	}
 	// height baseline: per-map constant offsets (server and client apply the
 	// same one); new maps carry world heights and get 0
 	isNew := map[string]bool{}
@@ -501,7 +566,7 @@ func runPlan(args []string) error {
 	// t478u: drawn-edge gaps prefer extending the neighbouring maps;
 	// a generated transition is only used when an extension cannot work.
 	var gapFills *GapFillReport
-	if after.Tiling == "drawn_edge" {
+	if after.Tiling == "drawn_edge" && !p.NoExtensions {
 		if len(p.ExtendGaps) > 0 {
 			hw.ForceExtend = map[[2]string]string{}
 			for _, e := range p.ExtendGaps {
@@ -621,7 +686,7 @@ func runPlan(args []string) error {
 	}
 	var rules *RuleReport
 	if p.Rules != "" {
-		rr, err := checkRulesFile(filepath.Join(filepath.Dir(*planPath), p.Rules), &hw, walign, isNew, before)
+		rr, err := checkRulesFile(filepath.Join(filepath.Dir(*planPath), p.Rules), &hw, walign, isNew, before, map[string]bool{"no_extensions": p.NoExtensions})
 		if err != nil {
 			return err
 		}

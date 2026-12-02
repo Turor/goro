@@ -22,7 +22,7 @@ func wetMap(name string, lvl float64, wet, dryH float32) *MapInfo {
 		}
 	}
 	m.Walkable = W * H
-	m.HadWater = hasVisibleWater(m)
+	m.HadWater = hasSourceWater(m)
 	return m
 }
 
@@ -214,4 +214,36 @@ func TestExportedWaterMatchesSourceMaps(t *testing.T) {
 		t.Fatalf("too few source maps with water in the sample: %d (loaded ok %d)", len(want), len(got))
 	}
 	t.Logf("water plane count: %d of %d sampled source maps; presence matches per map", len(got), len(names))
+}
+
+// a dry town whose leftover water level sits just under the ground has no
+// source water: it must not gain a plane (geffen, yuno), while a map with a
+// real shore keeps its plane (t500u)
+func TestSourceWaterIgnoresPhantomLevel(t *testing.T) {
+	if !hasSourceWater(wetMap("shore", -2, -8, 5)) {
+		t.Fatal("a shore with 160 wet cells has source water")
+	}
+	lvl := 0.0
+	dry := &MapInfo{Name: "geffen", Class: "town", W: 20, H: 20, WaterLevel: &lvl, Height: make([]float32, 400), Water: make([]byte, 400), Walk: make([]byte, 400)}
+	for i := range dry.Height {
+		dry.Height[i] = 0.1 // ground meets the leftover level
+	}
+	for i := 0; i < 5; i++ {
+		dry.Height[i] = -3 // a few cells under it
+	}
+	if hasSourceWater(dry) {
+		t.Fatal("5 cells under a leftover level are not source water")
+	}
+}
+
+func TestRulesSupersededAreSkipped(t *testing.T) {
+	w := pairWorld(0, 0)
+	f := &RuleFile{Rules: []Rule{
+		{ID: "c", Kind: "connect", A: "a", B: "zz", Superseded: "no_extensions", skip: true},
+		{ID: "f", Kind: "flush", A: "a", B: "b", Side: "E"},
+	}}
+	rep := checkRules(f, w, nil, nil)
+	if rep.Fail != 0 || rep.Pass != 1 || rep.Skipped != 1 || !rep.Results[0].Skipped {
+		t.Fatalf("superseded rule should be skipped, not failed: %+v", rep)
+	}
 }

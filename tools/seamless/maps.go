@@ -148,7 +148,8 @@ type MapInfo struct {
 	WaterLevel *float64 `json:"-"`
 	WaterType  int      `json:"-"`
 	// HadWater is set at load when the source map actually shows water
-	// (GAT water cells, or a plane close to the ground). Height edits
+	// (20+ GAT water cells or cells under the plane; a plane that only sits
+	// near the ground does not count). Height edits
 	// must not drop that plane; the viewer adds the map z so it moves
 	// with the terrain.
 	HadWater bool `json:"-"`
@@ -303,6 +304,29 @@ func loadCells(a *Archive, mi *MapInfo) error {
 			}
 		}
 	}
-	mi.HadWater = hasVisibleWater(mi)
+	mi.HadWater = hasSourceWater(mi)
 	return nil
+}
+
+// hasSourceWater is true when the source map itself shows water: at least 20
+// cells that GAT marks as water or that lie under the water level. Unlike
+// hasVisibleWater it does not count a level that merely sits near the ground
+// (phantom planes of dry towns), which would add planes to maps that never
+// had any.
+func hasSourceWater(m *MapInfo) bool {
+	if m == nil {
+		return false
+	}
+	wet := 0
+	for i, h := range m.Height {
+		if m.Water != nil && i < len(m.Water) && m.Water[i] != 0 {
+			wet++
+		} else if m.WaterLevel != nil && float64(h) < *m.WaterLevel-0.2 {
+			wet++
+		}
+		if wet >= 20 {
+			return true
+		}
+	}
+	return false
 }

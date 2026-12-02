@@ -56,6 +56,10 @@ type Rule struct {
 	Max   float64  `yaml:"max,omitempty"`
 	Min   int      `yaml:"min,omitempty"`
 	Pct   float64  `yaml:"pct,omitempty"` // seam_walk / connect percentile of the per-line step (default 50)
+	// Superseded names a plan option that retires the rule (no_extensions):
+	// with that option on, the rule is listed as SKIP and not counted.
+	Superseded string `yaml:"superseded,omitempty"`
+	skip       bool
 }
 
 // RuleResult is one rule's verdict.
@@ -66,12 +70,17 @@ type RuleResult struct {
 	Pass   bool   `json:"pass"`
 	Value  string `json:"value"`
 	Detail string `json:"detail,omitempty"`
+	// Skipped marks a rule superseded by a plan option; it counts neither way.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 func (r RuleResult) line() string {
 	v := "FAIL"
 	if r.Pass {
 		v = "PASS"
+	}
+	if r.Skipped {
+		v = "SKIP"
 	}
 	s := fmt.Sprintf("%-4s %-8s %s: %s", v, r.ID, r.Kind, r.Value)
 	if r.Detail != "" {
@@ -85,10 +94,14 @@ type RuleReport struct {
 	File    string       `json:"file"`
 	Pass    int          `json:"pass"`
 	Fail    int          `json:"fail"`
+	Skipped int          `json:"skipped,omitempty"`
 	Results []RuleResult `json:"results"`
 }
 
 func (r RuleReport) summary() string {
+	if r.Skipped > 0 {
+		return fmt.Sprintf("%d of %d rules pass, %d superseded (%s)", r.Pass, r.Pass+r.Fail, r.Skipped, r.File)
+	}
 	return fmt.Sprintf("%d of %d rules pass (%s)", r.Pass, r.Pass+r.Fail, r.File)
 }
 
@@ -99,6 +112,9 @@ func (r RuleReport) markdown() string {
 		v := "FAIL"
 		if x.Pass {
 			v = "PASS"
+		}
+		if x.Skipped {
+			v = "SKIP"
 		}
 		val := x.Value
 		if x.Detail != "" {
@@ -129,10 +145,13 @@ func LoadRules(path string) (*RuleFile, error) {
 	return &f, nil
 }
 
-func checkRulesFile(path string, w *World, wa *WaterAlign, isNew map[string]bool, orig *World) (RuleReport, error) {
+func checkRulesFile(path string, w *World, wa *WaterAlign, isNew map[string]bool, orig *World, superseded map[string]bool) (RuleReport, error) {
 	f, err := LoadRules(path)
 	if err != nil {
 		return RuleReport{}, err
+	}
+	for i := range f.Rules {
+		f.Rules[i].skip = f.Rules[i].Superseded != "" && superseded[f.Rules[i].Superseded]
 	}
 	o := map[string]bool{}
 	if orig != nil {
@@ -379,6 +398,12 @@ func checkRules(f *RuleFile, w *World, wa *WaterAlign, orig map[string]bool) Rul
 	}
 	for _, r := range f.Rules {
 		res := RuleResult{ID: r.ID, Kind: r.Kind, Text: r.Text}
+		if r.skip {
+			res.Skipped, res.Value = true, "superseded by "+r.Superseded
+			rep.Skipped++
+			rep.Results = append(rep.Results, res)
+			continue
+		}
 		if len(r.Maps) == 1 && r.Maps[0] == "*" {
 			r.Maps = all
 		}

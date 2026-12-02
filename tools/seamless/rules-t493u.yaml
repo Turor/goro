@@ -67,19 +67,19 @@ rules:
   - id: R28
     kind: no_gaps
     text: "Payon zones: no 1-tile gaps between neighbours"
-    maps: [payon, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild15, payon_south, pay_fild08_south, pay_fild09_south, pay_fild08, pay_fild09, pay_fild10, pay_arche, alberta, moc_fild01, moc_fild02, moc_fild03]
+    maps: [payon, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild15, pay_fild08, pay_fild09, pay_fild10, pay_arche, alberta, moc_fild01, moc_fild02, moc_fild03]
   # extensions (class ext:parent, not new maps)
-  - {id: R29, kind: connect, a: moc_fild12, b: cmd_fild08, text: "moc_fild12 extended west to cmd_fild08"}
-  - {id: R30, kind: connect, a: gef_fild09, b: gef_fild10, text: "gef_fild09 extended south to gef_fild10"}
-  - {id: R31, kind: connect, a: prt_fild11, b: gef_fild11, text: "prt_fild11 extended west to gef_fild11"}
-  - {id: R32, kind: connect, a: prt_fild10, b: prt_fild11, text: "prt_fild10 extended west to prt_fild11"}
-  - {id: R33, kind: connect, a: ein_fild03, b: ra_fild06, text: "ein_fild03 extended west to ra_fild06"}
-  - {id: R34, kind: connect, a: ve_fild03, b: veins, text: "ve_fild03 extended south to veins"}
-  - {id: R35, kind: connect, a: ein_fild05, b: ein_fild06, text: "ein_fild05 still connects to ein_fild06 after ein_fild01 moves"}
-  - {id: R36, kind: connect, a: ein_fild08, b: lhz_fild03, text: "ein_fild08 extended west to lhz_fild03"}
-  - {id: R37, kind: connect, a: hu_fild04, b: yuno_fild02, text: "hu_fild04 extended south to yuno_fild02"}
-  - {id: R38, kind: connect, a: moc_fild18, b: cmd_fild09, text: "moc_fild18 extended to cmd_fild09"}
-  - {id: R39, kind: connect, a: moc_fild11, b: moc_fild12, text: "moc_fild11 extended to moc_fild12"}
+  - {id: R29, superseded: no_extensions, kind: connect, a: moc_fild12, b: cmd_fild08, text: "moc_fild12 extended west to cmd_fild08"}
+  - {id: R30, superseded: no_extensions, kind: connect, a: gef_fild09, b: gef_fild10, text: "gef_fild09 extended south to gef_fild10"}
+  - {id: R31, superseded: no_extensions, kind: connect, a: prt_fild11, b: gef_fild11, text: "prt_fild11 extended west to gef_fild11"}
+  - {id: R32, superseded: no_extensions, kind: connect, a: prt_fild10, b: prt_fild11, text: "prt_fild10 extended west to prt_fild11"}
+  - {id: R33, superseded: no_extensions, kind: connect, a: ein_fild03, b: ra_fild06, text: "ein_fild03 extended west to ra_fild06"}
+  - {id: R34, superseded: no_extensions, kind: connect, a: ve_fild03, b: veins, text: "ve_fild03 extended south to veins"}
+  - {id: R35, superseded: no_extensions, kind: connect, a: ein_fild05, b: ein_fild06, text: "ein_fild05 still connects to ein_fild06 after ein_fild01 moves"}
+  - {id: R36, superseded: no_extensions, kind: connect, a: ein_fild08, b: lhz_fild03, text: "ein_fild08 extended west to lhz_fild03"}
+  - {id: R37, superseded: no_extensions, kind: connect, a: hu_fild04, b: yuno_fild02, text: "hu_fild04 extended south to yuno_fild02"}
+  - {id: R38, superseded: no_extensions, kind: connect, a: moc_fild18, b: cmd_fild09, text: "moc_fild18 extended to cmd_fild09"}
+  - {id: R39, superseded: no_extensions, kind: connect, a: moc_fild11, b: moc_fild12, text: "moc_fild11 extended to moc_fild12"}
   # Einbroch / Lighthalzen
   - {id: R40, kind: flush, a: einbech, b: einbroch, text: "einbech next to einbroch"}
   - {id: R41, kind: flush, a: ein_fild09, b: ein_fild08, side: W, text: "ein_fild09 west side meets ein_fild08 east side"}
