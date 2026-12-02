@@ -1,24 +1,25 @@
-# t500u: the designer's tile layout (tile editor export, all 141 entries are
-# authoritative over the t493u rules where they conflict). Whole-map world
-# moves in cells, +x east, +y north, from the solved layout; applied after
-# every solve (plan layout_override). Extensions are all dropped (plan
-# no_extensions), so the old <map>_* strip entries have no effect.
-# seamless tile editor export (2026-12-02T06:30Z): whole-map world moves,
+# t501u: the designer's tile layout (tile editor export 2026-12-02 00:44 CT,
+# 141 entries, authoritative over the t493u rules where they conflict). Whole-
+# map world moves in cells, +x east, +y north, from the solved layout; applied
+# after every solve (plan layout_override). The portal-only maps (plan
+# portal_only) are dragged far off the world here and are dropped from the
+# tiling after the solve; extension strips and removed maps have no effect.
+# seamless tile editor export (2026-12-02T06:44Z): whole-map world moves,
 # cells, +x east, +y north; strips named <map>_* move with their map
 version: 1
 moves:
-  alberta: {x: -76, y: 63}
-  alde_gld: {x: 69, y: 88}
-  aldebaran: {x: 69, y: 88}
-  aru_gld: {x: 108, y: 119}
-  cmd_fild01: {x: 108, y: -79}
-  cmd_fild02: {x: 107, y: -80}
-  cmd_fild03: {x: 103, y: -76}
-  cmd_fild04: {x: 104, y: -76}
-  cmd_fild06: {x: 100, y: -77}
-  cmd_fild07: {x: 139, y: -58}
-  cmd_fild08: {x: 90, y: -79}
-  cmd_fild09: {x: 135, y: -76}
+  alberta: {x: -3176, y: -563}
+  alde_gld: {x: -1704, y: -4090}
+  aldebaran: {x: -2485, y: -4050}
+  aru_gld: {x: 74, y: 118}
+  cmd_fild01: {x: 107, y: 222}
+  cmd_fild02: {x: 110, y: 223}
+  cmd_fild03: {x: 107, y: 224}
+  cmd_fild04: {x: 106, y: 224}
+  cmd_fild06: {x: 101, y: 222}
+  cmd_fild07: {x: 146, y: 240}
+  cmd_fild08: {x: 93, y: 220}
+  cmd_fild09: {x: 138, y: 223}
   ein_fild01: {x: 14, y: 114}
   ein_fild03: {x: 77, y: 114}
   ein_fild04: {x: 77, y: 109}
@@ -28,8 +29,8 @@ moves:
   ein_fild08: {x: 63, y: 87}
   ein_fild09: {x: -9, y: 499}
   ein_fild10: {x: 86, y: 99}
-  einbech: {x: -20, y: 499}
-  einbroch: {x: 76, y: 109}
+  einbech: {x: -20, y: 495}
+  einbroch: {x: 132, y: -4930}
   gef_fild00: {x: 77, y: 94}
   gef_fild01: {x: 72, y: 84}
   gef_fild02: {x: 69, y: 100}
@@ -43,19 +44,19 @@ moves:
   gef_fild10: {x: 71, y: 103}
   gef_fild11: {x: 78, y: 103}
   gef_fild13: {x: -50, y: 122}
-  geffen: {x: 8, y: 101}
-  glast_01: {x: 65, y: 201}
+  geffen: {x: -1063, y: -3396}
+  glast_01: {x: -347, y: -2683}
   hu_fild01: {x: 73, y: 114}
   hu_fild02: {x: 68, y: 97}
   hu_fild04: {x: 76, y: 97}
   hu_fild05: {x: 75, y: 110}
   hu_fild06: {x: 75, y: 104}
-  hugel: {x: 105, y: 104}
-  izlude: {x: 108, y: 56}
+  hugel: {x: -2449, y: -6953}
+  izlude: {x: -3139, y: -2235}
   lhz_fild01: {x: 100, y: 115}
   lhz_fild02: {x: 100, y: 114}
   lhz_fild03: {x: 63, y: 95}
-  lighthalzen: {x: 100, y: 115}
+  lighthalzen: {x: -740, y: -3752}
   mjolnir_01: {x: 14, y: 192}
   mjolnir_02: {x: 73, y: 123}
   mjolnir_03: {x: 70, y: 93}
@@ -71,40 +72,40 @@ moves:
   moc_fild01: {x: 114, y: 56}
   moc_fild02: {x: 127, y: 56}
   moc_fild03: {x: 127, y: 57}
-  moc_fild07: {x: 88, y: -64}
-  moc_fild11: {x: 122, y: -72}
-  moc_fild12: {x: 87, y: -64}
+  moc_fild07: {x: 926, y: -1772}
+  moc_fild11: {x: 120, y: 213}
+  moc_fild12: {x: 86, y: 221}
   moc_fild13: {x: 121, y: 56}
-  moc_fild16: {x: 125, y: -66}
-  moc_fild17: {x: 128, y: -69}
-  moc_fild18: {x: 134, y: -66}
-  moc_fild19: {x: 89, y: -64}
-  moc_fild23: {x: 120, y: 48}
+  moc_fild16: {x: 122, y: 221}
+  moc_fild17: {x: 126, y: 218}
+  moc_fild18: {x: 134, y: 221}
+  moc_fild19: {x: 394, y: -1892}
+  moc_fild23: {x: 334, y: -196}
   moc_fild25: {x: 342, y: 911}
-  moc_ruins: {x: 42, y: -129}
-  morocc: {x: 89, y: -64}
-  pay_arche: {x: -38, y: -16}
+  moc_ruins: {x: 346, y: -1955}
+  morocc: {x: 538, y: -1839}
+  pay_arche: {x: -1901, y: -3255}
   pay_fild01: {x: -40, y: 62}
   pay_fild02: {x: -44, y: 62}
   pay_fild03: {x: -44, y: 62}
   pay_fild04: {x: 114, y: 59}
   pay_fild06: {x: -46, y: 60}
   pay_fild07: {x: -40, y: 61}
-  pay_fild08: {x: -40, y: 57}
-  pay_fild09: {x: -40, y: 56}
-  pay_fild09_south: {x: -43, y: 56}
+  pay_fild08: {x: -39, y: 18}
+  pay_fild09: {x: -39, y: 17}
+  pay_fild09_south: {x: 290, y: 83}
   pay_fild10: {x: -40, y: 60}
   pay_fild15: {x: -147, y: -84}
-  pay_gld: {x: 424, y: 787}
-  payon: {x: -40, y: 62}
-  prontera: {x: 109, y: 82}
+  pay_gld: {x: -3016, y: -2687}
+  payon: {x: -2473, y: -2387}
+  prontera: {x: -2308, y: -2524}
   prt_fild00: {x: 77, y: 84}
   prt_fild01: {x: 77, y: 89}
   prt_fild02: {x: 61, y: 86}
   prt_fild03: {x: 58, y: 79}
   prt_fild04: {x: 72, y: 91}
   prt_fild05: {x: 72, y: 85}
-  prt_fild06: {x: 109, y: 82}
+  prt_fild06: {x: 196, y: 134}
   prt_fild07: {x: 66, y: 85}
   prt_fild08: {x: 110, y: 56}
   prt_fild09: {x: 76, y: 85}
@@ -118,26 +119,26 @@ moves:
   ra_fild06: {x: 95, y: 119}
   ra_fild08: {x: 121, y: 117}
   ra_fild12: {x: 105, y: 120}
-  rachel: {x: 105, y: 117}
-  sch_gld: {x: -41, y: 125}
+  rachel: {x: 564, y: -4508}
+  sch_gld: {x: -2012, y: -6829}
   trans_ein_fild06_yuno_fild04: {x: -370, y: 1014}
   trans_ein_fild08_einbroch: {x: 333, y: -380}
   trans_gef_fild00_mjolnir_06: {x: 306, y: 999}
   trans_gef_fild02_gef_fild03: {x: -516, y: -736}
   trans_moc_fild19_moc_ruins: {x: -290, y: 17}
-  um_fild01: {x: 103, y: -75}
-  um_fild02: {x: 103, y: -79}
-  um_fild03: {x: 103, y: -80}
-  um_fild04: {x: 103, y: -79}
-  umbala: {x: 35, y: -79}
-  ve_fild01: {x: 106, y: 99}
-  ve_fild02: {x: 104, y: 117}
-  ve_fild03: {x: 97, y: 78}
-  ve_fild04: {x: 97, y: 104}
+  um_fild01: {x: 101, y: 197}
+  um_fild02: {x: 105, y: 191}
+  um_fild03: {x: 101, y: 206}
+  um_fild04: {x: 99, y: 191}
+  umbala: {x: -943, y: -2233}
+  ve_fild01: {x: 73, y: 98}
+  ve_fild02: {x: 70, y: 117}
+  ve_fild03: {x: 61, y: 77}
+  ve_fild04: {x: 61, y: 102}
   ve_fild06: {x: 41, y: 104}
-  ve_fild07: {x: 48, y: 248}
-  veins: {x: 41, y: 247}
-  yuno: {x: -9, y: 174}
+  ve_fild07: {x: 255, y: -969}
+  veins: {x: 939, y: -1517}
+  yuno: {x: -1753, y: -6863}
   yuno_fild01: {x: 69, y: 98}
   yuno_fild02: {x: 71, y: 97}
   yuno_fild03: {x: 81, y: 91}

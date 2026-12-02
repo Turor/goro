@@ -265,7 +265,9 @@ function exportYaml() {
   const names = new Set(Object.keys(idx.override || {}));
   for (const m of maps) if (m.dx || m.dy) names.add(m.name);
   for (const n of [...names].sort()) {
-    const m = byName[n]; if (!m) continue;
+    const m = byName[n];
+    // maps outside the tiling (portal-only, removed) are not on the canvas; their moves stay in the export as they were loaded
+    if (!m) { const o = (idx.override || {})[n]; if (o && (o[0] || o[1])) lines.push(`  ${n}: {x: ${o[0]}, y: ${o[1]}}`); continue; }
     if (m.gen && maps.some(p => n.startsWith(p.name + '_') && !p.gen && (p.dx || p.dy)) && !(idx.override || {})[n]) continue;
     const t = total(m); if (t[0] || t[1]) lines.push(`  ${n}: {x: ${t[0]}, y: ${t[1]}}`);
   }

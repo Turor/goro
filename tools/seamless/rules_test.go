@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // two 60x60 maps side by side: a at (0,0), b at (60, dy)
@@ -148,5 +150,28 @@ func TestLoadRulesAndOverride(t *testing.T) {
 	// the repo's checklist parses
 	if f, err := LoadRules("rules-t493u.yaml"); err != nil || len(f.Rules) < 50 {
 		t.Fatalf("rules-t493u.yaml: %v", err)
+	}
+}
+
+// rules naming a portal-only or removed map are skipped, and region lists
+// lose those maps (t501u)
+func TestRulesDroppedMaps(t *testing.T) {
+	w := pairWorld(0, 0)
+	f := &RuleFile{Rules: []Rule{
+		{ID: "gone", Kind: "flush", A: "a", B: "town", Side: "E"},
+		{ID: "list", Kind: "no_overlap", Maps: []string{"a", "b", "town"}},
+		{ID: "sq", Kind: "square", Maps: []string{"a", "b", "town", "x"}},
+	}}
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	raw, _ := yaml.Marshal(f)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := checkRulesFile(path, w, nil, nil, nil, nil, map[string]bool{"town": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Skipped != 2 || rep.Pass != 1 || rep.Fail != 0 || rep.Results[0].Value == "" {
+		t.Fatalf("want 2 skipped (pair rule, square) and 1 list rule passing: %+v", rep)
 	}
 }

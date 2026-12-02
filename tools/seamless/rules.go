@@ -60,6 +60,7 @@ type Rule struct {
 	// with that option on, the rule is listed as SKIP and not counted.
 	Superseded string `yaml:"superseded,omitempty"`
 	skip       bool
+	skipWhy    string
 }
 
 // RuleResult is one rule's verdict.
@@ -145,13 +146,41 @@ func LoadRules(path string) (*RuleFile, error) {
 	return &f, nil
 }
 
-func checkRulesFile(path string, w *World, wa *WaterAlign, isNew map[string]bool, orig *World, superseded map[string]bool) (RuleReport, error) {
+func checkRulesFile(path string, w *World, wa *WaterAlign, isNew map[string]bool, orig *World, superseded, dropped map[string]bool) (RuleReport, error) {
 	f, err := LoadRules(path)
 	if err != nil {
 		return RuleReport{}, err
 	}
 	for i := range f.Rules {
-		f.Rules[i].skip = f.Rules[i].Superseded != "" && superseded[f.Rules[i].Superseded]
+		r := &f.Rules[i]
+		if r.Superseded != "" && superseded[r.Superseded] {
+			r.skip, r.skipWhy = true, "superseded by "+r.Superseded
+			continue
+		}
+		// t501u: a rule about a map that left the tiling (portal-only or
+		// removed) is superseded; region lists just lose those maps
+		for _, n := range []string{r.A, r.B} {
+			if n != "" && dropped[n] {
+				r.skip, r.skipWhy = true, "superseded: "+n+" is portal-only or removed"
+			}
+		}
+		if !r.skip && len(r.Maps) > 0 && r.Maps[0] != "*" {
+			var keep, gone []string
+			for _, n := range r.Maps {
+				if dropped[n] {
+					gone = append(gone, n)
+				} else {
+					keep = append(keep, n)
+				}
+			}
+			switch {
+			case len(gone) == 0:
+			case r.Kind == "square" || len(keep) < 2 && r.Kind != "tilt":
+				r.skip, r.skipWhy = true, "superseded: "+strings.Join(gone, ", ")+" portal-only or removed"
+			default:
+				r.Maps = keep
+			}
+		}
 	}
 	o := map[string]bool{}
 	if orig != nil {
@@ -399,7 +428,7 @@ func checkRules(f *RuleFile, w *World, wa *WaterAlign, orig map[string]bool) Rul
 	for _, r := range f.Rules {
 		res := RuleResult{ID: r.ID, Kind: r.Kind, Text: r.Text}
 		if r.skip {
-			res.Skipped, res.Value = true, "superseded by "+r.Superseded
+			res.Skipped, res.Value = true, r.skipWhy
 			rep.Skipped++
 			rep.Results = append(rep.Results, res)
 			continue

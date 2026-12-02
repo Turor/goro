@@ -46,6 +46,11 @@ layout_override: layout-override-t493u.yaml
 # ext:parent strip), not by a transition zone
 # t500u: every extension is dropped; the tile layout is authoritative
 no_extensions: true
+# t501u: these leave the seamless tiling (classic portals stay), like prt_gld;
+# moc_fild07 is the "moc_fild" of the request. Removed after the solve.
+portal_only: [lighthalzen, umbala, glast_01, aldebaran, alde_gld, izlude, rachel, prontera, sch_gld, geffen, yuno, hugel, payon, pay_gld, alberta, morocc, moc_ruins, moc_fild07, pay_arche]
+# t501u: generated maps the plan no longer makes
+remove_maps: [moc_fild23, pay_fild15]
 extend_gaps:
   - {parent: gef_fild09, to: gef_fild10}
   - {parent: prt_fild11, to: gef_fild11}
