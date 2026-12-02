@@ -91,6 +91,7 @@ type paintTarget struct {
 	assign  []tref
 	src     int // its own source map index (-1 for new maps)
 	extOf   string
+	proj    bool           // projected extension strip: paint from the parent's interior patterns, not a mirror of its edge column
 	allow   map[int32]bool // paint_style: only these source maps (nil = any)
 	allowL  []int32
 }
@@ -421,7 +422,7 @@ func (p *painter) clsOf(r tref) pClass {
 // addTarget registers a map to paint. want = nil paints every tile that
 // has a visible (not hidden) cell.
 func (p *painter) addTarget(m *MapInfo, kind string, want map[int]bool, roadAll bool, extOf string) *paintTarget {
-	t := &paintTarget{name: m.Name, kind: kind, m: m, tw: (m.W + 1) / 2, th: (m.H + 1) / 2, roadAll: roadAll, src: -1, extOf: extOf}
+	t := &paintTarget{name: m.Name, kind: kind, m: m, tw: (m.W + 1) / 2, th: (m.H + 1) / 2, roadAll: roadAll, src: -1, extOf: extOf, proj: m.Projected}
 	if si, ok := p.idx[m.Name]; ok {
 		t.src = si
 	}
@@ -646,12 +647,13 @@ func (p *painter) paint(t *paintTarget, uses map[tref]int) {
 			r    tref
 			d    Pt
 			tkey int32
+			own  bool // a tile of this same target, painted earlier
 		}
 		var nbs []nb
 		for _, d := range nbr8 {
 			if r := p.refAt(t.name, tx+d.X, ty+d.Y); r.m >= 0 {
 				s := p.maps[r.m]
-				nbs = append(nbs, nb{r, d, s.texKey[s.surf[s.top[int(r.y)*s.tw+int(r.x)]].TextureID]})
+				nbs = append(nbs, nb{r, d, s.texKey[s.surf[s.top[int(r.y)*s.tw+int(r.x)]].TextureID], tx+d.X >= 0 && ty+d.Y >= 0 && tx+d.X < t.tw && ty+d.Y < t.th})
 			}
 		}
 		var cands []tref
@@ -666,9 +668,17 @@ func (p *painter) paint(t *paintTarget, uses map[tref]int) {
 			}
 		}
 		for _, b := range nbs {
+			if t.proj && !b.own {
+				// a projected strip is painted from its home map's interior
+				// patterns, not by continuing or mirroring the edge column
+				continue
+			}
 			// the neighbour's source patch continued, or mirrored back at
 			// the source map's edge
 			add(tref{b.r.m, b.r.x - int16(b.d.X), b.r.y - int16(b.d.Y)})
+			if t.proj {
+				continue
+			}
 			add(tref{b.r.m, b.r.x + int16(b.d.X), b.r.y + int16(b.d.Y)})
 		}
 		hm := home[i]

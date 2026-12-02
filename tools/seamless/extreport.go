@@ -17,6 +17,10 @@ type ExtSeam struct {
 	BankMatch  float64 `json:"bank_match"`   // blocked cells on one side that stay blocked on the other (0..1)
 	NbDepthMin int     `json:"nb_depth_min"` // cells the neighbour is blocked inward from its drawn edge before the first walkable cell (min/max over walkable laterals)
 	NbDepthMax int     `json:"nb_depth_max"`
+	// WallCells blocked lanes at the seam stand at WallStepP50/Max apart in height (0 = the wall meets the neighbour's wall edge exactly)
+	WallCells   int     `json:"wall_cells"`
+	WallStepP50 float64 `json:"wall_step_p50"`
+	WallStepMax float64 `json:"wall_step_max"`
 }
 
 // ExtReport is the t505 per-extension measurement: floor steps at both
@@ -36,6 +40,9 @@ type ExtReport struct {
 	PathLen      int     `json:"path_len,omitempty"`
 	ValleyResult string  `json:"valley_cliffs,omitempty"`
 	Mode         string  `json:"mode"`
+	WallRise     float64 `json:"wall_rise_p90"` // p90 height of the strip's blocked cells above the nearest floor
+	BlockedCells int     `json:"blocked_cells"`
+	SheerFaces   int     `json:"sheer_faces"` // lane-to-lane walkable steps over 3 (vertical walls)
 }
 
 func measureExtSeam(w *World, strip, nb string) ExtSeam {
@@ -106,14 +113,26 @@ func measureExtSeam(w *World, strip, nb string) ExtSeam {
 		out.NbDepthMin = -1
 	}
 	one, both := 0, 0
+	var wsteps []float64
 	for t := lo; t <= hi; t++ {
 		a, b := blocked(strip, bs, edgeS, inS, t), blocked(nb, bn, edgeN, inN, t)
 		if a || b {
 			one++
 			if a && b {
 				both++
+				sx, sy := at2(horiz, edgeS, t)
+				nx, ny := at2(horiz, edgeN, t)
+				hs, _, ok1 := worldH(w, strip, sx, sy)
+				hn, _, ok2 := worldH(w, nb, nx, ny)
+				if ok1 && ok2 {
+					wsteps = append(wsteps, math.Abs(hs-hn))
+				}
 			}
 		}
+	}
+	out.WallCells = len(wsteps)
+	if len(wsteps) > 0 {
+		out.WallStepP50, out.WallStepMax = percentile(wsteps, 50), percentile(wsteps, 100)
 	}
 	if one > 0 {
 		out.BankMatch = float64(both) / float64(one)
@@ -228,6 +247,12 @@ func measureExtensions(w *World, gr *GapFillReport, vc *ValleyCliffReport) []Ext
 			r.Mode = "blend"
 			if w.Projected[strip] {
 				r.Mode = "project"
+				r.WallRise, r.SheerFaces = wallRise(m), sheerFaces(m)
+				for _, v := range m.Walk {
+					if v == 0 {
+						r.BlockedCells++
+					}
+				}
 			}
 			r.ParentSeam = measureExtSeam(w, strip, parent)
 			r.FarSeam = measureExtSeam(w, strip, far)
@@ -506,4 +531,11 @@ func shapeExtensionBanks(w *World, z map[string]float64, gr *GapFillReport) []Ex
 		}
 	}
 	return out
+}
+
+func at2(horiz bool, a, t int) (int, int) {
+	if horiz {
+		return a, t
+	}
+	return t, a
 }
