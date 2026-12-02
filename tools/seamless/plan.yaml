@@ -57,13 +57,15 @@ islands:
   - [moc_fild19, moc_ruins]
 # t505u: snaps for the 1-6 cell slivers, and the only gaps that get extensions
 layout_snaps: layout-snaps-t505.yaml
+# t506u: each strip projects its parent's edge terrain across the gap (the side with
+# more real walkable lanes; the blocked border band is a map-edge artifact); payon blends
 fill_gaps:
-  - {maps: [pay_fild03, pay_fild07]}
-  - {maps: [gef_fild02, prt_fild10]}
-  - {maps: [gef_fild03, prt_fild11]}
-  - {maps: [prt_fild09, prt_fild10]}
-  - {maps: [cmd_fild08, moc_fild12], parent: moc_fild12}
-  - {maps: [moc_fild11, moc_fild12], parent: moc_fild11}
+  - {maps: [pay_fild03, pay_fild07], parent: pay_fild03, mode: blend}
+  - {maps: [gef_fild02, prt_fild10], parent: prt_fild10}
+  - {maps: [gef_fild03, prt_fild11], parent: prt_fild11}
+  - {maps: [prt_fild09, prt_fild10], parent: prt_fild10}
+  - {maps: [cmd_fild08, moc_fild12], parent: cmd_fild08}
+  - {maps: [moc_fild11, moc_fild12], parent: moc_fild12}
 extend_gaps:
   - {parent: gef_fild09, to: gef_fild10}
   - {parent: prt_fild11, to: gef_fild11}

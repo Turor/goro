@@ -734,6 +734,12 @@ func runPlan(args []string) error {
 			hw.OnlyGaps = map[[2]string]bool{}
 			for _, f := range p.FillGaps {
 				hw.OnlyGaps[pairKey(f.Maps[0], f.Maps[1])] = true
+				if f.Mode != "blend" {
+					if hw.ProjectGaps == nil {
+						hw.ProjectGaps = map[[2]string]bool{}
+					}
+					hw.ProjectGaps[pairKey(f.Maps[0], f.Maps[1])] = true
+				}
 				if f.Parent != "" {
 					if hw.ForceExtend == nil {
 						hw.ForceExtend = map[[2]string]string{}

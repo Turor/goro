@@ -35,6 +35,7 @@ type ExtReport struct {
 	PathStep3    bool    `json:"path_step_le3"`
 	PathLen      int     `json:"path_len,omitempty"`
 	ValleyResult string  `json:"valley_cliffs,omitempty"`
+	Mode         string  `json:"mode"`
 }
 
 func measureExtSeam(w *World, strip, nb string) ExtSeam {
@@ -224,6 +225,10 @@ func measureExtensions(w *World, gr *GapFillReport, vc *ValleyCliffReport) []Ext
 					r.WalkCells++
 				}
 			}
+			r.Mode = "blend"
+			if w.Projected[strip] {
+				r.Mode = "project"
+			}
 			r.ParentSeam = measureExtSeam(w, strip, parent)
 			r.FarSeam = measureExtSeam(w, strip, far)
 			r.PathAnyStep, r.PathLen = extPath(w, parent, strip, far, 0)
@@ -266,6 +271,20 @@ func carveExtensionEntrances(w *World, z map[string]float64, gr *GapFillReport) 
 	var out []ExtCarve
 	for _, s := range gr.Seams {
 		for _, strip := range s.Maps {
+			// t506u: a projected strip is only opened when it does not already walk
+			if w.Projected[strip] {
+				parent := strip
+				if i := strings.Index(strip, "_ext_"); i > 0 {
+					parent = strip[:i]
+				}
+				far := s.A
+				if far == parent {
+					far = s.B
+				}
+				if ok, _ := extPath(w, parent, strip, far, 3); ok {
+					continue
+				}
+			}
 			bs, ok := drawnWorld(w, strip)
 			if !ok {
 				continue
@@ -298,9 +317,31 @@ func carveExtensionEntrances(w *World, z map[string]float64, gr *GapFillReport) 
 				}
 				p := w.Pos[nb]
 				rec := ExtCarve{Strip: strip, Map: nb}
+				pls := portalLaterals(w, s.A, s.B, horiz)
+				// deep entrance scan only for an edge with almost no lane
+				lanes := 0
+				for t := lo; t <= hi; t++ {
+					for d := 0; d < seamDepth; d++ {
+						wx, wy := edgeN+inN*d, t
+						if !horiz {
+							wx, wy = t, edgeN+inN*d
+						}
+						x, y := wx-p.X, wy-p.Y
+						if x < 0 || y < 0 || x >= m.W || y >= m.H {
+							break
+						}
+						if m.Walk[y*m.W+x] != 0 && !m.Hidden[y*m.W+x] {
+							lanes++
+							break
+						}
+					}
+				}
+				if lanes >= 3 {
+					pls = nil
+				}
 				for t := lo; t <= hi; t++ {
 					found := -1
-					for d := 0; d < seamDepth; d++ {
+					for d := 0; d < laneDepth(t, pls); d++ {
 						wx, wy := edgeN+inN*d, t
 						if !horiz {
 							wx, wy = t, edgeN+inN*d
@@ -370,6 +411,9 @@ func shapeExtensionBanks(w *World, z map[string]float64, gr *GapFillReport) []Ex
 	for _, s := range gr.Seams {
 		for _, strip := range s.Maps {
 			sm := w.Maps[strip]
+			if w.Projected[strip] {
+				continue // projection already carries both banks
+			}
 			bs, ok := drawnWorld(w, strip)
 			if sm == nil || !ok || len(sm.Walk) != sm.W*sm.H {
 				continue

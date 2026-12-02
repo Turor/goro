@@ -485,6 +485,12 @@ func placeExtension(w *World, z map[string]float64, isNew map[string]bool, p *Pa
 		return "", 0
 	}
 	nm.Name = name
+	if w.ProjectGaps[pairKey(p.A, p.B)] {
+		if w.Projected == nil {
+			w.Projected = map[string]bool{}
+		}
+		w.Projected[name] = true
+	}
 	ext := stripExtension(w.Maps[parent], side, depth, edgeLen(r, side))
 	w.Maps[name] = nm
 	w.Pos[name] = Pt{r.X0, r.Y0}
@@ -615,6 +621,9 @@ func makeStrip(w *World, z map[string]float64, p *Pair, parent string, side Side
 	}
 	nm := &MapInfo{Class: "field", W: ww, H: hh, HasGAT: true, Walk: make([]byte, ww*hh), Height: make([]float32, ww*hh), Water: make([]byte, ww*hh), Hidden: map[int]bool{}}
 	pm := w.Maps[parent]
+	if w.ProjectGaps[pairKey(p.A, p.B)] {
+		return projectStrip(w, z, p, parent, side, r, full, nm)
+	}
 	omName := p.B
 	if parent == p.B {
 		omName = p.A
