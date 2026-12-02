@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"math/rand"
 	"strings"
 )
 
@@ -115,8 +116,8 @@ func applyFloorFixes(w *World, z map[string]float64) FloorReport {
 			}
 		}
 	}
-	// t485u: mjolnir_10 is levelled by its plan entry (type level), which
-	// takes every walkable cell, not only those near the old median
+	// t488u: mjolnir_10's diagonal tilt is removed by its plan entry
+	// (type level, mode untilt), which keeps terraces and hills
 	return rep
 }
 
@@ -232,6 +233,109 @@ func flattenFloor(m *MapInfo, pl floorPlane) {
 			m.Height[y*m.W+x] += float32(pl.med - want)
 		}
 	}
+}
+
+// fitRobustFloorPlane fits z = ax + ay y + c to the largest set of
+// walkable dry cells that lie on one plane (RANSAC, then least-squares
+// on the inliers). Hills, terrace steps and a flat plain that does not
+// continue the slope are outliers, so a map-wide diagonal (mjolnir_10)
+// is found without being pulled by them.
+func fitRobustFloorPlane(m *MapInfo, z float64) floorPlane {
+	var xs, ys, zs []float64
+	for y := 0; y < m.H; y++ {
+		for x := 0; x < m.W; x++ {
+			if !m.walk(x, y) || isWater(m, y*m.W+x) {
+				continue
+			}
+			xs = append(xs, float64(x))
+			ys = append(ys, float64(y))
+			zs = append(zs, z+float64(m.height(x, y)))
+		}
+	}
+	pl := floorPlane{n: len(zs), med: median(zs)}
+	if pl.n < 50 {
+		return pl
+	}
+	const band, tries = 1.0, 600
+	rng := rand.New(rand.NewSource(1))
+	bestN := 0
+	var bax, bay, bc float64
+	for try := 0; try < tries; try++ {
+		i, j, k := rng.Intn(len(zs)), rng.Intn(len(zs)), rng.Intn(len(zs))
+		if i == j || j == k || i == k {
+			continue
+		}
+		ax, ay, c, ok := solve3(
+			xs[i], ys[i], 1, zs[i],
+			xs[j], ys[j], 1, zs[j],
+			xs[k], ys[k], 1, zs[k],
+		)
+		if !ok {
+			continue
+		}
+		n := 0
+		for t := range zs {
+			if math.Abs(zs[t]-(ax*xs[t]+ay*ys[t]+c)) < band {
+				n++
+			}
+		}
+		if n > bestN {
+			bestN, bax, bay, bc = n, ax, ay, c
+		}
+	}
+	if bestN < 50 {
+		return pl
+	}
+	var sx, sy, sz, sxx, syy, sxy, sxz, syz float64
+	var in []int
+	for t := range zs {
+		if math.Abs(zs[t]-(bax*xs[t]+bay*ys[t]+bc)) < band {
+			in = append(in, t)
+			sx += xs[t]
+			sy += ys[t]
+			sz += zs[t]
+			sxx += xs[t] * xs[t]
+			syy += ys[t] * ys[t]
+			sxy += xs[t] * ys[t]
+			sxz += xs[t] * zs[t]
+			syz += ys[t] * zs[t]
+		}
+	}
+	n := float64(len(in))
+	if ax, ay, c, ok := solve3(sxx, sxy, sx, sxz, sxy, syy, sy, syz, sx, sy, n, sz); ok {
+		pl.ax, pl.ay, pl.c, pl.n = ax, ay, c, len(in)
+	} else {
+		pl.ax, pl.ay, pl.c, pl.n = bax, bay, bc, bestN
+	}
+	pl.rise = math.Hypot(math.Abs(pl.ax*float64(max(1, m.W-1))), math.Abs(pl.ay*float64(max(1, m.H-1))))
+	var ssRes, ssTot, mean float64
+	for _, t := range in {
+		mean += zs[t]
+	}
+	mean /= float64(len(in))
+	for _, t := range in {
+		d, u := zs[t]-(pl.ax*xs[t]+pl.ay*ys[t]+pl.c), zs[t]-mean
+		ssRes += d * d
+		ssTot += u * u
+	}
+	if ssTot > 1e-9 {
+		pl.r2 = 1 - ssRes/ssTot
+	}
+	return pl
+}
+
+// tiltDir is the compass point the plane rises toward (x east, y north).
+func tiltDir(dx, dy float64) string {
+	if math.Hypot(dx, dy) < 1 {
+		return ""
+	}
+	// 8-wind, 0 = east, 90 = north
+	deg := math.Atan2(dy, dx) * 180 / math.Pi
+	if deg < 0 {
+		deg += 360
+	}
+	names := []string{"east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"}
+	return names[int(math.Round(deg/45))%8]
 }
 
 func edgeFloorMean(m *MapInfo, z float64) float64 {
