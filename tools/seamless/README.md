@@ -136,9 +136,12 @@ join A* walked are green markers (`[valley ok]` in the seam list). The counts ar
 - `level: {mode: untilt, plane: local}` removes the median local slope (the
   tilt rule's measure) and keeps terraces.
 - `viewer/editor/editor.html` is a standalone tile editor that reads the
-  viewer's `data/index.json`: drag tiles (snap to cells), arrow-key nudges,
-  flush / gap / overlap indicators, and an export of the cumulative layout
-  override yaml for the plan. Deployed next to the web viewer as `editor.html`.
+  viewer's `data/index.json`: the map canvas fills the window (minus the side
+  panel), starts zoomed to fit the group, and resizes with the window. Drag
+  tiles (snap to cells), arrow-key nudges, wheel zoom, pan (empty space, right
+  / middle button, or Space+drag), flush / gap / overlap indicators, a water
+  overlay, and an export of the cumulative layout override yaml for the plan.
+  Deployed next to the web viewer as `editor.html`.
 
 ## 3D pilot viewer (`viewer/`)
 
