@@ -5,9 +5,12 @@
 <title>Seamless tile editor</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  html, body { margin: 0; height: 100%; background: #15171a; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
-  #c { position: absolute; left: 0; top: 0; right: 320px; bottom: 0; cursor: default; }
-  #side { position: absolute; top: 0; right: 0; width: 320px; bottom: 0; overflow-y: auto; background: #1d2024; border-left: 1px solid #333; padding: 8px; box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #15171a; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; }
+  body { display: flex; }
+  /* canvas is a replaced element: left/right/top/bottom alone leave it at the
+     intrinsic 300x150 in the corner, so it must have an explicit CSS size. */
+  #c { flex: 1 1 auto; min-width: 0; min-height: 0; width: 0; height: 100%; display: block; cursor: default; touch-action: none; }
+  #side { flex: 0 0 320px; width: 320px; height: 100%; overflow-y: auto; background: #1d2024; border-left: 1px solid #333; padding: 8px; box-sizing: border-box; }
   h1 { font-size: 15px; margin: 4px 0 8px; }
   h2 { font-size: 13px; margin: 12px 0 4px; color: #9cf; }
   select, input, button, textarea { background: #2a2e33; color: #ddd; border: 1px solid #444; border-radius: 3px; font: inherit; }
@@ -27,6 +30,7 @@
   <div class="row">Group <select id="group"></select></div>
   <div class="row">Snap <select id="snap"><option>1</option><option>2</option><option>4</option><option>10</option><option>20</option></select> cells
     &nbsp;<label><input type="checkbox" id="tex" checked> terrain</label>
+    &nbsp;<label><input type="checkbox" id="wat" checked> water</label>
     &nbsp;<label><input type="checkbox" id="probs" checked> all problems</label></div>
   <div class="row"><input id="find" placeholder="find map (Enter)" style="width: 60%"> <button id="undo">Undo</button></div>
   <h2>Selection</h2>
@@ -37,8 +41,8 @@
   <h2>Help</h2>
   <div class="dim">
     Drag a map to move it (snaps to the grid). <kbd>Arrows</kbd> nudge the selection by the snap, <kbd>Shift</kbd>+arrows by 10x.
-    Drag empty space or use the right / middle button to pan, wheel to zoom. <kbd>Esc</kbd> clears the selection, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.<br><br>
-    White box: drawn terrain (what the solver tiles). Edges: <span class="ok">green</span> flush with a neighbour,
+    Wheel zooms toward the cursor. Pan with empty-space drag, right / middle button, or <kbd>Space</kbd>+drag (so a left-drag on a tile still moves it). <kbd>Esc</kbd> clears the selection, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>F</kbd> fits the group in the window.<br><br>
+    Blue is the map's water plane (the ground texture under water often looks like sand or grass; the 3D viewer and this overlay show the plane). White box: drawn terrain (what the solver tiles). Edges: <span class="ok">green</span> flush with a neighbour,
     <span class="warn">orange</span> 1-3 cell gap, <span class="bad">red</span> overlap. Red fill: overlapping drawn terrain.
     Strips named <i>map_*</i> (extensions, connectors) move with their map, as in the solver.<br><br>
     Export writes the cumulative moves (the ones already in this build plus yours) as
@@ -49,11 +53,26 @@
 'use strict';
 const P = new URLSearchParams(location.search);
 const DATA = (P.get('data') || 'data/').replace(/\/?$/, '/');
-const cv = document.getElementById('c'), cx = cv.getContext('2d');
+const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let idx, maps = [], byName = {}, group = 0, sel = new Set(), undo = [];
 let cam = { x: 0, y: 0, z: 0.5 };
-const tex = {}, texBusy = {};
+let view = { w: 1, h: 1, dpr: 1 };
+let space = false, drag = null;
+const tex = {}, wat = {}, texBusy = {};
 const $ = id => document.getElementById(id);
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, cv.clientWidth), h = Math.max(1, cv.clientHeight);
+  const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
+  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  view = { w, h, dpr };
+  return view;
+}
+function setCursor() {
+  cv.style.cursor = (space || (drag && drag.pan)) ? (drag && drag.pan ? 'grabbing' : 'grab') : 'default';
+}
 
 function box(m) { // drawn box in world cells, inclusive
   const d = (idx.drawn && idx.drawn[m.name]) || [0, 0, m.w - 1, m.h - 1];
@@ -73,12 +92,45 @@ function inter(a, b) { return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y
 function area(r) { return r.x1 < r.x0 || r.y1 < r.y0 ? 0 : (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1); }
 function inGroup() { return maps.filter(m => m.group === group); }
 
-// world (cells, +y north) <-> screen
-function sx(x) { return (x - cam.x) * cam.z + cv.width / 2; }
-function sy(y) { return (cam.y - y) * cam.z + cv.height / 2; }
-function wx(px) { return (px - cv.width / 2) / cam.z + cam.x; }
-function wy(py) { return cam.y - (py - cv.height / 2) / cam.z; }
+// world (cells, +y north) <-> CSS pixels of the canvas (not the backing store)
+function sx(x) { return (x - cam.x) * cam.z + view.w / 2; }
+function sy(y) { return (cam.y - y) * cam.z + view.h / 2; }
+function wx(px) { return (px - view.w / 2) / cam.z + cam.x; }
+function wy(py) { return cam.y - (py - view.h / 2) / cam.z; }
 
+function waterFromGrid(grid) {
+  const c = document.createElement('canvas');
+  c.width = grid.width; c.height = grid.height;
+  const x = c.getContext('2d');
+  x.drawImage(grid, 0, 0);
+  const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 2] > 180 && d[i + 1] < 160 && d[i] < 90) {
+      d[i] = 25; d[i + 1] = 105; d[i + 2] = 215; d[i + 3] = 165; n++;
+    } else d[i + 3] = 0;
+  }
+  if (!n) return null;
+  x.putImageData(id, 0, 0);
+  return c;
+}
+function waterFromHeights(v, w, h, lvl) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d'), id = x.createImageData(w, h), d = id.data;
+  let n = 0;
+  for (let y = 0; y < h; y++) for (let x0 = 0; x0 < w; x0++) {
+    // SWM row 0 is south; albedo / this canvas are north-up
+    const hv = v.getInt16(12 + ((h - 1 - y) * w + x0) * 2, true) / 4;
+    if (hv < lvl) {
+      const i = (y * w + x0) * 4;
+      d[i] = 25; d[i + 1] = 105; d[i + 2] = 215; d[i + 3] = 165; n++;
+    }
+  }
+  if (!n) return null;
+  x.putImageData(id, 0, 0);
+  return c;
+}
 async function loadTex(m) {
   if (tex[m.name] || texBusy[m.name]) return;
   texBusy[m.name] = true;
@@ -86,10 +138,19 @@ async function loadTex(m) {
     const b = await (await fetch(DATA + m.file)).arrayBuffer();
     const v = new DataView(b);
     const w = v.getUint16(4, true), h = v.getUint16(6, true), fl = v.getUint16(10, true);
-    let o = 12 + w * h * 2 + w * h + (fl & 1 ? w * h * 2 : 0) + 4;
+    const waterOff = 12 + w * h * 2 + w * h + (fl & 1 ? w * h * 2 : 0);
+    const lvl = v.getFloat32(waterOff, true);
+    let o = waterOff + 4;
     const n = v.getUint32(o, true); o += 4 + n * 28;
     const ln = v.getUint32(o, true); o += 4;
     if (ln) tex[m.name] = await createImageBitmap(new Blob([b.slice(o, o + ln)], { type: 'image/jpeg' }));
+    o += ln;
+    const gln = v.getUint32(o, true); o += 4;
+    if (gln) {
+      const grid = await createImageBitmap(new Blob([b.slice(o, o + gln)], { type: 'image/png' }));
+      wat[m.name] = waterFromGrid(grid);
+    }
+    if (!wat[m.name] && !Number.isNaN(lvl)) wat[m.name] = waterFromHeights(v, w, h, lvl);
   } catch (e) { console.warn(m.name, e); }
   draw();
 }
@@ -108,24 +169,28 @@ function problems(list) {
 }
 
 function draw() {
-  cv.width = cv.clientWidth; cv.height = cv.clientHeight;
-  cx.fillStyle = '#15171a'; cx.fillRect(0, 0, cv.width, cv.height);
+  const { w: vw, h: vh } = resizeCanvas();
+  cx.fillStyle = '#15171a'; cx.fillRect(0, 0, vw, vh);
   const list = inGroup();
   // grid every 100 cells
   cx.strokeStyle = '#22262b'; cx.lineWidth = 1; cx.beginPath();
   const g = 100;
-  for (let x = Math.floor(wx(0) / g) * g; x < wx(cv.width); x += g) { cx.moveTo(sx(x), 0); cx.lineTo(sx(x), cv.height); }
-  for (let y = Math.floor(wy(cv.height) / g) * g; y < wy(0); y += g) { cx.moveTo(0, sy(y)); cx.lineTo(cv.width, sy(y)); }
+  for (let x = Math.floor(wx(0) / g) * g; x < wx(vw); x += g) { cx.moveTo(sx(x), 0); cx.lineTo(sx(x), vh); }
+  for (let y = Math.floor(wy(vh) / g) * g; y < wy(0); y += g) { cx.moveTo(0, sy(y)); cx.lineTo(vw, sy(y)); }
   cx.stroke();
   const order = list.slice().sort((a, b) => b.w * b.h - a.w * a.h);
   for (const m of order) {
     const X = sx(m.x + m.dx), Y = sy(m.y + m.dy + m.h), W = m.w * cam.z, H = m.h * cam.z;
-    if (X > cv.width || Y > cv.height || X + W < 0 || Y + H < 0) continue;
+    if (X > vw || Y > vh || X + W < 0 || Y + H < 0) continue;
     if ($('tex').checked && cam.z > 0.08) {
       if (tex[m.name]) { cx.globalAlpha = 0.9; cx.drawImage(tex[m.name], X, Y, W, H); cx.globalAlpha = 1; }
       else loadTex(m);
     }
     if (!tex[m.name] || !$('tex').checked) { cx.fillStyle = m.cls === 'town' ? '#3a3f55' : m.gen ? '#2c3a33' : '#30353b'; cx.fillRect(X, Y, W, H); }
+    if ($('wat').checked) {
+      if (wat[m.name]) cx.drawImage(wat[m.name], X, Y, W, H);
+      else if (!texBusy[m.name]) loadTex(m);
+    }
     cx.setLineDash([4, 4]); cx.strokeStyle = '#555'; cx.strokeRect(X, Y, W, H); cx.setLineDash([]);
     const b = box(m);
     cx.strokeStyle = sel.has(m) ? '#ffd23f' : 'rgba(255,255,255,0.75)'; cx.lineWidth = sel.has(m) ? 2.5 : 1;
@@ -221,49 +286,63 @@ function importYaml() {
 }
 
 // input
-let drag = null;
+function canvasXY(e) {
+  const r = cv.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('mousedown', e => {
-  const X = wx(e.offsetX), Y = wy(e.offsetY);
-  if (e.button !== 0) { drag = { pan: true, px: e.offsetX, py: e.offsetY, cx: cam.x, cy: cam.y }; return; }
+  const [ox, oy] = canvasXY(e);
+  const X = wx(ox), Y = wy(oy);
+  if (e.button !== 0 || space) {
+    drag = { pan: true, px: ox, py: oy, cx: cam.x, cy: cam.y };
+    setCursor();
+    return;
+  }
   const hit = inGroup().filter(m => { const b = box(m); return X >= b.x0 && X <= b.x1 + 1 && Y >= b.y0 && Y <= b.y1 + 1; })
     .sort((a, b) => a.w * a.h - b.w * b.h)[0];
-  if (!hit) { if (!e.ctrlKey && !e.metaKey) sel.clear(); drag = { pan: true, px: e.offsetX, py: e.offsetY, cx: cam.x, cy: cam.y }; draw(); return; }
+  if (!hit) { if (!e.ctrlKey && !e.metaKey) sel.clear(); drag = { pan: true, px: ox, py: oy, cx: cam.x, cy: cam.y }; setCursor(); draw(); return; }
   if (e.ctrlKey || e.metaKey) { sel.has(hit) ? sel.delete(hit) : sel.add(hit); }
   else if (!sel.has(hit)) { sel.clear(); sel.add(hit); }
   drag = { X, Y, done: 0, rec: null }; draw();
 });
 window.addEventListener('mousemove', e => {
   if (!drag) return;
-  const r = cv.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+  const [ox, oy] = canvasXY(e);
   if (drag.pan) { cam.x = drag.cx - (ox - drag.px) / cam.z; cam.y = drag.cy + (oy - drag.py) / cam.z; draw(); return; }
   const s = +$('snap').value;
   const tx = Math.round((wx(ox) - drag.X) / s) * s, ty = Math.round((wy(oy) - drag.Y) / s) * s;
   const ddx = tx - (drag.tx || 0), ddy = ty - (drag.ty || 0);
   if (ddx || ddy) { moveSel(ddx, ddy, !drag.recorded); drag.recorded = true; drag.tx = tx; drag.ty = ty; }
 });
-window.addEventListener('mouseup', () => { drag = null; });
+window.addEventListener('mouseup', () => { drag = null; setCursor(); });
 cv.addEventListener('wheel', e => {
   e.preventDefault();
-  const X = wx(e.offsetX), Y = wy(e.offsetY), f = Math.exp(-e.deltaY * 0.0015);
+  const [ox, oy] = canvasXY(e);
+  const X = wx(ox), Y = wy(oy), f = Math.exp(-e.deltaY * 0.0015);
   cam.z = Math.min(8, Math.max(0.02, cam.z * f));
-  cam.x = X - (e.offsetX - cv.width / 2) / cam.z; cam.y = Y + (e.offsetY - cv.height / 2) / cam.z; draw();
+  cam.x = X - (ox - view.w / 2) / cam.z; cam.y = Y + (oy - view.h / 2) / cam.z; draw();
 }, { passive: false });
+function inField(e) { return e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT'; }
 window.addEventListener('keydown', e => {
-  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space' && !inField(e)) { e.preventDefault(); if (!space) { space = true; setCursor(); } return; }
+  if (inField(e)) return;
   const s = +$('snap').value * (e.shiftKey ? 10 : 1);
   const k = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
   if (k) { e.preventDefault(); moveSel(k[0], k[1]); }
   if (e.key === 'Escape') { sel.clear(); draw(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); }
+  if (e.key === 'f' || e.key === 'F') { e.preventDefault(); fit(); }
 });
+window.addEventListener('keyup', e => { if (e.code === 'Space') { space = false; setCursor(); } });
+window.addEventListener('blur', () => { space = false; setCursor(); });
 function doUndo() { const r = undo.pop(); if (!r) return; for (const [m, dx, dy] of r) { m.dx = dx; m.dy = dy; } draw(); }
 $('undo').onclick = doUndo;
 $('exp').onclick = exportYaml;
 $('imp').onclick = importYaml;
 $('reset').onclick = () => { undo.push(maps.map(m => [m, m.dx, m.dy])); for (const m of maps) { m.dx = 0; m.dy = 0; } draw(); };
 $('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'layout-override.yaml'; a.click(); };
-for (const id of ['snap', 'tex', 'probs']) $(id).onchange = draw;
+for (const id of ['snap', 'tex', 'wat', 'probs']) $(id).onchange = draw;
 $('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
 $('find').onkeydown = e => {
   if (e.key !== 'Enter') return;
@@ -271,11 +350,20 @@ $('find').onkeydown = e => {
   group = m.group; $('group').value = group; sel.clear(); sel.add(m);
   const b = box(m); cam.x = (b.x0 + b.x1) / 2; cam.y = (b.y0 + b.y1) / 2; cam.z = Math.max(cam.z, 0.6); draw();
 };
-window.addEventListener('resize', draw);
+function onViewChange() { if (idx) draw(); }
+new ResizeObserver(onViewChange).observe(cv);
+window.addEventListener('resize', onViewChange);
+if (window.visualViewport) visualViewport.addEventListener('resize', onViewChange);
 function fit() {
   const l = inGroup(); if (!l.length) return;
-  const x0 = Math.min(...l.map(m => m.x)), x1 = Math.max(...l.map(m => m.x + m.w)), y0 = Math.min(...l.map(m => m.y)), y1 = Math.max(...l.map(m => m.y + m.h));
-  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2; cam.z = Math.min(cv.clientWidth / (x1 - x0), cv.clientHeight / (y1 - y0)) * 0.95; draw();
+  resizeCanvas();
+  const x0 = Math.min(...l.map(m => m.x + m.dx)), x1 = Math.max(...l.map(m => m.x + m.dx + m.w));
+  const y0 = Math.min(...l.map(m => m.y + m.dy)), y1 = Math.max(...l.map(m => m.y + m.dy + m.h));
+  const pad = 0.95;
+  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2;
+  cam.z = Math.min(view.w / Math.max(1, x1 - x0), view.h / Math.max(1, y1 - y0)) * pad;
+  draw();
+  document.documentElement.dataset.ready = '1';
 }
 
 fetch(DATA + 'index.json').then(r => r.json()).then(j => {
