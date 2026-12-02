@@ -558,14 +558,14 @@ entries:
       it, so Prontera's fields (prt_fild00/04, 05/mjolnir_09, 02/06) meet by their own seams again.
 
   - id: P64
-    request: "mjolnir 10 needs to be leveled out (t485u)"
+    request: "mjolnir shouldn’t be sloped towards the opposite corner. Fully flat isn’t desireable. (t488u)"
     type: level
     maps: [mjolnir_10]
-    level: {mode: floor, match: [mjolnir_05, mjolnir_11, prt_fild01, mjolnir_08]}
+    level: {mode: untilt, match: [mjolnir_05, mjolnir_11, prt_fild01, mjolnir_08]}
     notes: >-
-      the t479u flatten only moved walkable cells within 8 of the median, so the terraces from about 0 up to
-      60 stayed; every walkable cell now goes to one level (the mean of the four neighbours' seam floors, the
-      last 12 cells before each seam meeting that neighbour) and blocked relief keeps its height above the old floor
+      t485u mode floor flattened every walkable cell; t488u only subtracts the map-wide diagonal tilt (a
+      robust plane fit on the walkable floor) and keeps the authored terraces, hills and relief. A single
+      offset then meets the four neighbours, with a short seam ramp if needed.
   - id: P65
     request: "Can you drop the terrain of prt_fild03 so its flush with the adjacent maps of prt_fild02 and prt_monk? (t485u)"
     type: level
