@@ -1,0 +1,38 @@
+# t493u layout override: whole-map world moves (cells, +x east, +y north)
+# applied after the solve on every rebuild (plan layout_override). A map's
+# generated strips (<map>_*) move with it. The seamless viewer tile editor
+# (viewer editor.html) exports this same format with the cumulative moves.
+version: 1
+moves:
+  # Rachel: ra_fild08 in line with ra_fild12 (ra_fild04 is 8 further east;
+  # both are fixed by request), ra_fild01 west and ra_fild03 south in line
+  # with ra_fild04
+  ra_fild08: {x: 16, y: 0}
+  ra_fild01: {x: -16, y: 0}
+  ra_fild03: {x: 0, y: -10}
+  # Veins: ve_fild01 north edge with ve_fild02 (ve_fild04 and the column
+  # under it follow, or ve_fild01 would overlap it), ve_fild03 north edge
+  # with ve_fild04, ve_fild06 west edge with ve_fild04 (veins and ve_fild07
+  # follow west so they stay clear), ve_fild07 east edge with veins
+  ve_fild01: {x: 0, y: -19}
+  ve_fild04: {x: 0, y: -19}
+  ve_fild03: {x: 0, y: -45}
+  ve_fild06: {x: -36, y: -19}
+  veins: {x: -36, y: -19}
+  ve_fild07: {x: -32, y: -19}
+  # Yuno / Hugel edges
+  yuno_fild12: {x: 0, y: -7}
+  hu_fild05: {x: 0, y: 15}
+  # Comodo 2x2: bottom row 781 wide vs top 800 -> top row centred over it
+  cmd_fild06: {x: -36, y: 1}
+  cmd_fild08: {x: -36, y: 0}
+  cmd_fild07: {x: 0, y: -2}
+  cmd_fild09: {x: 0, y: -18}
+  # moc_fild12 on moc_fild18's corridor; the gaps it opens to cmd_fild08 and
+  # moc_fild11 are for the extensions
+  moc_fild12: {x: -47, y: 3}
+  # Payon: close the 1-cell gap pay_fild02 / pay_fild07
+  pay_fild07: {x: 0, y: -1}
+  # the frozen layout (solve before the terrain edits) puts alberta 6 west
+  # of main's; keep main's place so it stays flush with pay_fild06
+  alberta: {x: 6, y: 0}

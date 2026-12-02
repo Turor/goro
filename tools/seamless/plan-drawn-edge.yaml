@@ -26,6 +26,23 @@ widen_crossings: true
 seam_cut: true
 # t465u: whole-map height offsets so maps sharing water meet at one level
 water_align: true
+# t493u: rule checklist evaluated on every run (PASS/FAIL in plan-report)
+rules: rules-t493u.yaml
+# t493u: water tables align only these maps ("gef fild 0" = gef_fild00,
+# "einbeck" = einbech); every other map meets its neighbours at the
+# entrances (entrance_align: seam floors, walk-smooth)
+water_align_only: [gef_fild10, gef_fild11, gef_fild03, gef_fild01, gef_fild09, gef_fild13, gef_fild07, gef_fild00, gef_fild04, gef_fild05, gef_fild06, glast_01,
+  mjolnir_07, mjolnir_06, mjolnir_09, mjolnir_08, mjolnir_10, mjolnir_01,
+  prt_fild04, prt_fild05, prt_fild08, prt_fild06, prt_fild03, prt_monk, izlude,
+  pay_fild10, pay_fild09, pay_gld, pay_fild04,
+  moc_fild02, moc_fild13, moc_fild23, moc_fild16, moc_fild17, moc_fild18,
+  cmd_fild08, cmd_fild09, cmd_fild06, cmd_fild07, cmd_fild04, cmd_fild02,
+  ein_fild08, ein_fild09, einbech, ein_fild10,
+  yuno_fild11, yuno_fild12, yuno_fild01,
+  hu_fild06, hugel]
+entrance_align: true
+# t493u: tile moves (tile editor export), applied after every solve
+layout_override: layout-override-t493u.yaml
 # t469u / t470u: generated valleys keep flanking entrance cliffs continuous
 valley_cliffs: true
 # t473u / t474u / t475u: portal (default) places maps so matched portals
@@ -597,6 +614,31 @@ entries:
       gef_fild08's south road (walkable 208..218 on its south edge, the pre-renewal gef_fild12 exit at 215,18)
       lands on gef_fild13's north road (0..44, centre 41): gef_fild13 abuts gef_fild08's drawn south edge with
       x 41 under x 213
+
+  - id: P71
+    request: "moc_fild17 is tilted from south to north, can you fix that? (t493u)"
+    type: level
+    maps: [moc_fild17]
+    level: {mode: untilt, match: [moc_fild11, moc_fild18], plane: local}
+    notes: untilt only (map-wide plane removed, terraces kept), as P64
+  - id: P72
+    request: "yuno_fild07 needs to have its skew from sw to ne corrected. (t493u)"
+    type: level
+    maps: [yuno_fild07]
+    level: {mode: untilt, match: [yuno_fild11, yuno_fild02, ein_fild06], plane: local}
+    notes: untilt only, as P64
+  - id: P73
+    request: "Flatten the North south skew of ra_fild08 and ra_fild12 (t493u)"
+    type: level
+    maps: [ra_fild08]
+    level: {mode: untilt, match: [ra_fild04, ra_fild12], plane: local}
+    notes: untilt only (flatten = remove the tilt, never fully flat), as P64
+  - id: P74
+    request: "Flatten the North south skew of ra_fild08 and ra_fild12 (t493u)"
+    type: level
+    maps: [ra_fild12]
+    level: {mode: untilt, match: [ra_fild08, rachel], plane: local}
+    notes: untilt only, as P64
 
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}

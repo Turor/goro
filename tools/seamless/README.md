@@ -113,6 +113,30 @@ preset. Carved valley cells are green in the grid and painted as a path on
 the ground texture; valley fields get a baked hills texture, and seams whose
 join A* walked are green markers (`[valley ok]` in the seam list). The counts are in `summary.json` (`edges`) and the plan report.
 
+### Rule checklist, layout override, tile editor (t493u)
+
+- `rules: rules-t493u.yaml` in the plan makes every `plan` run check a numbered
+  rule checklist on the finished world (flush/align/no-overlap/square on the
+  drawn-edge boxes, tilt as the median local slope, walk-smooth seams, wet-seam
+  ridges, water-table list, 1-3 cell gaps, extension connections, portal
+  corridors) and print PASS/FAIL per rule; the table is in plan-report.md/json
+  (`rules`). Rule kinds are documented in `rules.go`.
+- `layout_override: layout-override-t493u.yaml` moves whole maps by cells
+  (`moves: {map: {x: dx, y: dy}}`, +y north) on the final solve; generated
+  strips `<map>_*` follow their map, and the rebuilds after terrain edits keep
+  that layout.
+- `water_align_only: [...]` limits the water-table solve to the listed maps;
+  `entrance_align: true` offsets every other map so seam floors meet (one
+  offset per map, weighted least squares against the anchors) and then blends
+  each seam line by line so entrances walk smoothly. Wet seams between listed
+  maps lose the rim ridge at the seam.
+- `level: {mode: untilt, plane: local}` removes the median local slope (the
+  tilt rule's measure) and keeps terraces.
+- `viewer/editor/editor.html` is a standalone tile editor that reads the
+  viewer's `data/index.json`: drag tiles (snap to cells), arrow-key nudges,
+  flush / gap / overlap indicators, and an export of the cumulative layout
+  override yaml for the plan. Deployed next to the web viewer as `editor.html`.
+
 ## 3D pilot viewer (`viewer/`)
 
 A Godot 4.3 project (GL Compatibility, so it also exports to the web).

@@ -139,6 +139,10 @@ func alignWater(w *World, z map[string]float64, pairs map[[2]string]bool, isNew 
 	}
 	var shared, planes []cand
 	for _, k := range sortedPairKeys(waterNeighbors(w, pairs)) {
+		// t493u: only the listed maps align by water table
+		if w.WaterOnly != nil && (!w.WaterOnly[k[0]] || !w.WaterOnly[k[1]]) {
+			continue
+		}
 		g, ok := touchSeam(w, k[0], k[1])
 		if !ok {
 			g, ok = pairSeam(w, k[0], k[1])

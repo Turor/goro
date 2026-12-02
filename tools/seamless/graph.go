@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"sort"
+	"strings"
 )
 
 // Side is the border of a map a portal sits on.
@@ -120,6 +121,13 @@ type Options struct {
 	// Protect names maps (the carve_region joins) whose seams the drawn-edge
 	// tree search may not make worse when it moves a loop's closure error.
 	Protect map[string]bool
+	// Override moves whole maps (world cells) after the solve (t493u);
+	// generated maps named <map>_* (extension strips) move with <map>.
+	Override map[string]Pt
+	NewMaps  map[string]bool
+	// Freeze keeps these world positions instead of the solve (t493u: the
+	// rebuilds after terrain edits keep the layout the edits were made on)
+	Freeze map[string]Pt
 }
 
 // World is the result of a scan.
@@ -140,6 +148,8 @@ type World struct {
 	Thresh         int
 	Tiling         string              // "portal" or "drawn_edge"
 	Drawn          map[string]DrawnBox // furthest authored terrain per map
+	Override       map[string]Pt       // layout override applied after the solve (t493u)
+	WaterOnly      map[string]bool     // water-table alignment limited to these maps (t493u)
 	DrawnPairs     []DrawnPair         // drawn_edge offsets that replaced portal offsets
 	DrawnConflicts []DrawnConflict     // loop residuals that violate portal-axis or no-overlap
 	PortalGaps     []PortalGap         // world distance between matched portals
@@ -307,6 +317,19 @@ func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor s
 		w.measureDrawnSeams()
 	} else {
 		w.solve(anchor)
+	}
+	if opt.Freeze != nil {
+		w.Override = opt.Override
+		for n := range w.Pos {
+			if p, ok := opt.Freeze[n]; ok {
+				w.Pos[n] = p
+			}
+		}
+	} else {
+		w.applyOverride(opt.Override, opt.NewMaps)
+	}
+	if w.Tiling == "drawn_edge" && len(opt.Override) > 0 {
+		w.measureDrawnSeams()
 	}
 	w.measurePortalGaps()
 	w.measureSeams()
@@ -705,4 +728,31 @@ func joinNames(n []string) string {
 		out += s
 	}
 	return out
+}
+
+// applyOverride moves the named maps by whole cells after the solve. A
+// generated map (extension strip, connector) whose name starts with the
+// moved map's name and "_" moves with it.
+func (w *World) applyOverride(ov map[string]Pt, isNew map[string]bool) {
+	if len(ov) == 0 {
+		return
+	}
+	w.Override = ov
+	moved := map[string]bool{}
+	for n, d := range ov {
+		if _, ok := w.Pos[n]; !ok || moved[n] {
+			continue
+		}
+		w.Pos[n] = w.Pos[n].Add(d)
+		moved[n] = true
+		for c := range w.Pos {
+			if isNew[c] && !moved[c] && strings.HasPrefix(c, n+"_") {
+				if _, own := ov[c]; own {
+					continue
+				}
+				w.Pos[c] = w.Pos[c].Add(d)
+				moved[c] = true
+			}
+		}
+	}
 }
