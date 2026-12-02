@@ -239,7 +239,7 @@ func TestSourceWaterIgnoresPhantomLevel(t *testing.T) {
 func TestRulesSupersededAreSkipped(t *testing.T) {
 	w := pairWorld(0, 0)
 	f := &RuleFile{Rules: []Rule{
-		{ID: "c", Kind: "connect", A: "a", B: "zz", Superseded: "no_extensions", skip: true},
+		{ID: "c", Kind: "connect", A: "a", B: "zz", Superseded: "no_extensions", skip: true, skipWhy: "x"},
 		{ID: "f", Kind: "flush", A: "a", B: "b", Side: "E"},
 	}}
 	rep := checkRules(f, w, nil, nil)

@@ -65,9 +65,21 @@ type PlanFile struct {
 	// leaves the drawn gaps unfilled (t500u: the tile layout is authoritative
 	// and extensions are chosen afterwards, one gap at a time). The layout
 	// is solved with the strips present so the override offsets stay valid.
-	NoExtensions bool        `yaml:"no_extensions,omitempty"`
-	Entries      []PlanEntry `yaml:"entries"`
-	Focus        []PlanFocus `yaml:"focus"`
+	NoExtensions bool `yaml:"no_extensions,omitempty"`
+	// PortalOnly lists maps that leave the seamless tiling after the layout
+	// solve (their classic portals stay), and RemoveMaps lists generated maps
+	// the plan no longer creates (t501u). Both are removed after the solve so
+	// the override offsets, measured from the full solved layout, stay valid.
+	PortalOnly []string `yaml:"portal_only,omitempty"`
+	RemoveMaps []string `yaml:"remove_maps,omitempty"`
+	// Islands lists groups of maps kept in the world as a small detached
+	// tile set (t503u: moc_fild19 + moc_ruins). The first map keeps its
+	// layout position; the others are placed flush against it by the
+	// drawn-edge pair offset and the layout override on them is ignored.
+	// No generated connector or held link ties an island to the rest.
+	Islands [][]string  `yaml:"islands,omitempty"`
+	Entries []PlanEntry `yaml:"entries"`
+	Focus   []PlanFocus `yaml:"focus"`
 }
 
 // PlanEntry is one requested edit.
