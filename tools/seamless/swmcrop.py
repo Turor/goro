@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Top-down crop of a seamless viewer export: swmcrop.py <vd dir> <x0> <y0> <x1> <y1> <out.png> [scale]
-world coords (cells, +y north). Ground albedo shaded by height; walkable cells tinted; hidden cells skipped."""
+world coords (cells, +y north). Ground albedo shaded by height, with the water plane in blue; walkable cells tinted; hidden cells skipped."""
 import sys, json, struct, io
 import numpy as np
 from PIL import Image
@@ -17,15 +17,18 @@ def load(f):
     hh = np.frombuffer(b, '<i2', w * h, o).reshape(h, w) / 4.0; o += w * h * 2
     fl = np.frombuffer(b, 'u1', w * h, o).reshape(h, w); o += w * h
     if flags & 1: o += w * h * 2
-    o += 4
+    wat = struct.unpack_from('<f', b, o)[0]; o += 4
     n = struct.unpack('<I', b[o:o + 4])[0]; o += 4 + n * 28
     ln = struct.unpack('<I', b[o:o + 4])[0]; o += 4
     tex = Image.open(io.BytesIO(b[o:o + ln])).convert('RGB') if ln else None
-    return w, h, step, hh, fl, tex
+    o += ln
+    gl = struct.unpack('<I', b[o:o + 4])[0]; o += 4
+    grid = Image.open(io.BytesIO(b[o:o + gl])).convert('RGBA') if gl else None
+    return w, h, step, hh, fl, tex, wat, grid
 for m in ix['maps']:
     mx, my, w, h = m['x'], m['y'], m['w'], m['h']
     if mx >= x1 or my >= y1 or mx + w <= x0 or my + h <= y0: continue
-    cw, ch, step, hh, fl, tex = load(m['file'])
+    cw, ch, step, hh, fl, tex, wat, grid = load(m['file'])
     pw, ph = w * scale, h * scale
     t = np.asarray(tex.resize((pw, ph), Image.BILINEAR), np.float32) if tex is not None else np.full((ph, pw, 3), 90, np.float32)
     k = np.ones((step * scale, step * scale))
@@ -36,6 +39,16 @@ for m in ix['maps']:
     col = t * sh[..., None]
     wk = (fz & 1) > 0
     col[wk] = col[wk] * 0.85 + 12
+    # water: GAT water cells (grid overlay, already north-up) and cells
+    # under the local water plane (SWM row 0 is south, so flip like hh)
+    wet = np.zeros((ph, pw), bool)
+    if grid is not None:
+        g = np.asarray(grid.resize((pw, ph), Image.NEAREST))
+        wet |= (g[..., 2] > 180) & (g[..., 1] < 160) & (g[..., 0] < 90) & (g[..., 3] > 80)
+    if wat == wat:  # not NaN
+        wet |= hz < wat
+    if wet.any():
+        col[wet] = col[wet] * 0.35 + np.array([20, 90, 200], np.float32) * 0.65
     hd = (fz & 2) > 0
     px0, py0 = (mx - x0) * scale, (y1 - (my + h)) * scale
     ys, xs = max(py0, 0), max(px0, 0)

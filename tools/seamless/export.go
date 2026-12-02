@@ -337,22 +337,22 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 				st.Textured++
 			}
 			st.Models += len(t.Models)
-			if t.Water != nil {
-				st.Water++
-			}
 			st.ModelOnWalk[0] += t.OnWalk[0]
 			st.ModelOnWalk[1] += t.OnWalk[1]
 			st.ModelZFit[0] += t.ZFit[0]
 			st.ModelZFit[1] += t.ZFit[1]
 		}
-		if len(m.Decor) > 0 || m.PondLevel != nil {
-			if t == nil {
-				t = &Terrain{}
+		if t == nil && (len(m.Decor) > 0 || mapWaterPlane(m, nil) != nil) {
+			t = &Terrain{}
+		}
+		if t != nil && t.Water == nil {
+			if lv := mapWaterPlane(m, nil); lv != nil {
+				v := *lv
+				t.Water = &v
 			}
-			if t.Water == nil && m.PondLevel != nil {
-				lv := *m.PondLevel
-				t.Water = &lv
-			}
+		}
+		if t != nil && t.Water != nil {
+			st.Water++
 		}
 		if t != nil && (len(m.Smoothed) > 0 || len(m.Hidden) > 0) {
 			// models follow the blended ground; the ones past a blended
@@ -502,6 +502,34 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 	return os.WriteFile(filepath.Join(dir, "index.json"), b, 0o644)
 }
 
+// mapWaterPlane is the water height stored in the SWM, in the same local
+// frame as the map's heights. The viewer adds the map z, so the plane
+// moves with the terrain when a map is offset. Source maps that had
+// visible water keep that plane even if later height edits lift every
+// cell above it. Leftover GND/RSW levels on dry maps stay omitted.
+func mapWaterPlane(m *MapInfo, t *Terrain) *float64 {
+	if t != nil && t.Water != nil {
+		return t.Water
+	}
+	if m == nil {
+		return nil
+	}
+	if m.PondLevel != nil {
+		return m.PondLevel
+	}
+	if m.Lake != nil {
+		lvl := m.Lake.Level
+		return &lvl
+	}
+	if m.Fill != nil && m.Fill.WaterLevel != nil {
+		return m.Fill.WaterLevel
+	}
+	if m.WaterLevel != nil && (m.HadWater || hasVisibleWater(m)) {
+		return m.WaterLevel
+	}
+	return nil
+}
+
 func writeSWM(path string, m *MapInfo, step int, t *Terrain, grid *image.NRGBA) error {
 	w, h := (m.W+step-1)/step, (m.H+step-1)/step
 	buf := make([]byte, 0, 32+w*h*5)
@@ -550,8 +578,8 @@ func writeSWM(path string, m *MapInfo, step int, t *Terrain, grid *image.NRGBA) 
 		})
 	}
 	water := float32(math.NaN())
-	if t != nil && t.Water != nil {
-		water = float32(*t.Water)
+	if lv := mapWaterPlane(m, t); lv != nil {
+		water = float32(*lv)
 	}
 	buf = binary.LittleEndian.AppendUint32(buf, math.Float32bits(water))
 	var models [][7]float32
