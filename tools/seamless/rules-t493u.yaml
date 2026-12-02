@@ -69,7 +69,7 @@ rules:
     text: "Payon zones: no 1-tile gaps between neighbours"
     maps: [payon, pay_gld, pay_fild01, pay_fild02, pay_fild03, pay_fild04, pay_fild06, pay_fild07, pay_fild15, pay_fild08, pay_fild09, pay_fild10, pay_arche, alberta, moc_fild01, moc_fild02, moc_fild03]
   # extensions (class ext:parent, not new maps)
-  - {id: R29, superseded: no_extensions, kind: connect, a: moc_fild12, b: cmd_fild08, text: "moc_fild12 extended west to cmd_fild08"}
+  - {id: R29, kind: connect, a: moc_fild12, b: cmd_fild08, text: "moc_fild12 extended west to cmd_fild08"}
   - {id: R30, superseded: no_extensions, kind: connect, a: gef_fild09, b: gef_fild10, text: "gef_fild09 extended south to gef_fild10"}
   - {id: R31, superseded: no_extensions, kind: connect, a: prt_fild11, b: gef_fild11, text: "prt_fild11 extended west to gef_fild11"}
   - {id: R32, superseded: no_extensions, kind: connect, a: prt_fild10, b: prt_fild11, text: "prt_fild10 extended west to prt_fild11"}
@@ -79,7 +79,7 @@ rules:
   - {id: R36, superseded: no_extensions, kind: connect, a: ein_fild08, b: lhz_fild03, text: "ein_fild08 extended west to lhz_fild03"}
   - {id: R37, superseded: no_extensions, kind: connect, a: hu_fild04, b: yuno_fild02, text: "hu_fild04 extended south to yuno_fild02"}
   - {id: R38, superseded: no_extensions, kind: connect, a: moc_fild18, b: cmd_fild09, text: "moc_fild18 extended to cmd_fild09"}
-  - {id: R39, superseded: no_extensions, kind: connect, a: moc_fild11, b: moc_fild12, text: "moc_fild11 extended to moc_fild12"}
+  - {id: R39, kind: connect, a: moc_fild11, b: moc_fild12, text: "moc_fild11 extended to moc_fild12"}
   # Einbroch / Lighthalzen
   - {id: R40, kind: flush, a: einbech, b: einbroch, text: "einbech next to einbroch"}
   - {id: R41, kind: flush, a: ein_fild09, b: ein_fild08, side: W, text: "ein_fild09 west side meets ein_fild08 east side"}
@@ -96,5 +96,18 @@ rules:
   - {id: R51, kind: flush, a: hu_fild05, b: hu_fild06, text: "hu_fild05 - hu_fild06 chain"}
   - {id: R52, kind: flush, a: hu_fild06, b: hugel, text: "hu_fild06 - hugel chain"}
   - {id: R53, kind: no_overlap, a: hu_fild04, b: yuno_fild06, text: "hu_fild04 placed clear of yuno_fild06"}
+  # t505u: the six extensions asked for after the v5 layout, and the sliver snaps
+  - {id: R55, kind: connect, a: pay_fild03, b: pay_fild07, text: "pay_fild03 extended north to pay_fild07"}
+  - {id: R56, kind: connect, a: gef_fild02, b: prt_fild10, text: "gef_fild02 extended south to prt_fild10"}
+  - {id: R57, kind: connect, a: gef_fild03, b: prt_fild11, text: "gef_fild03 extended south to prt_fild11"}
+  - {id: R58, kind: connect, a: prt_fild09, b: prt_fild10, text: "prt_fild09 extended west to prt_fild10"}
+  - {id: R59, kind: flush, a: ein_fild05, b: ein_fild06, text: "sliver snapped: ein_fild05 abuts ein_fild06"}
+  - {id: R60, kind: flush, a: lhz_fild01, b: ra_fild06, text: "sliver snapped: lhz_fild01 abuts ra_fild06"}
+  - {id: R61, kind: flush, a: um_fild01, b: um_fild02, text: "sliver snapped: um_fild01 abuts um_fild02"}
+  - {id: R62, kind: flush, a: yuno_fild08, b: yuno_fild12, text: "sliver snapped: yuno_fild08 abuts yuno_fild12"}
+  - {id: R63, kind: flush, a: moc_fild03, b: moc_fild13, text: "sliver snapped: moc_fild03 abuts moc_fild13"}
+  - {id: R64, kind: flush, a: pay_fild03, b: pay_fild06, text: "sliver snapped: pay_fild03 abuts pay_fild06"}
+  - {id: R65, kind: flush, a: mjolnir_07, b: prt_fild00, text: "sliver snapped: mjolnir_07 abuts prt_fild00"}
+  - {id: R66, kind: flush, a: moc_fild02, b: pay_fild04, text: "sliver snapped: moc_fild02 abuts pay_fild04"}
   # control: mjolnir_10 was untilted in t488u and accepted; the tilt metric must pass it
   - {id: R54, kind: tilt, a: mjolnir_10, max: 8, text: "control: mjolnir_10 (accepted t488u untilt) measures as untilted"}

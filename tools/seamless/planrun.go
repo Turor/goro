@@ -84,22 +84,27 @@ type PlanReport struct {
 	EstCellsTotal  int             `json:"est_cells_total"`
 	Alternatives   []Alternative   `json:"alternatives,omitempty"`
 	// Voids between placed zones before and after the fill patches
-	VoidsBefore  *VoidStats         `json:"voids_before,omitempty"`
-	VoidsAfter   *VoidStats         `json:"voids_after,omitempty"`
-	Cliffs       *CliffReport       `json:"cliffs,omitempty"`
-	Corridors    *CorridorReport    `json:"corridors,omitempty"`
-	SeamCuts     *SeamCutReport     `json:"seam_cuts,omitempty"`
-	WaterAlign   *WaterAlign        `json:"water_align,omitempty"`
-	Entrance     *EntranceAlign     `json:"entrance_align,omitempty"`
-	Rules        *RuleReport        `json:"rules,omitempty"`
-	ValleyCliffs *ValleyCliffReport `json:"valley_cliffs,omitempty"`
-	Tiling       string             `json:"tiling,omitempty"`
-	Drawn        *DrawnReport       `json:"drawn_tiling,omitempty"`
-	GapFills     *GapFillReport     `json:"gap_fills,omitempty"`
-	Floors       *FloorReport       `json:"floors,omitempty"`
-	Vanilla      []VanillaCheck     `json:"vanilla,omitempty"`
-	Cities       []CityCheck        `json:"cities_changed"`
-	CityMaps     []string           `json:"cities"`
+	VoidsBefore *VoidStats `json:"voids_before,omitempty"`
+	VoidsAfter  *VoidStats `json:"voids_after,omitempty"`
+	// OverlapOwners is how each authored overlap was resolved (t505u)
+	OverlapOwners []OverlapOwner     `json:"overlap_owners,omitempty"`
+	Cliffs        *CliffReport       `json:"cliffs,omitempty"`
+	Corridors     *CorridorReport    `json:"corridors,omitempty"`
+	SeamCuts      *SeamCutReport     `json:"seam_cuts,omitempty"`
+	WaterAlign    *WaterAlign        `json:"water_align,omitempty"`
+	Entrance      *EntranceAlign     `json:"entrance_align,omitempty"`
+	Rules         *RuleReport        `json:"rules,omitempty"`
+	ValleyCliffs  *ValleyCliffReport `json:"valley_cliffs,omitempty"`
+	Tiling        string             `json:"tiling,omitempty"`
+	Drawn         *DrawnReport       `json:"drawn_tiling,omitempty"`
+	GapFills      *GapFillReport     `json:"gap_fills,omitempty"`
+	Extensions    []ExtReport        `json:"extensions,omitempty"`
+	ExtCarves     []ExtCarve         `json:"extension_entrances,omitempty"`
+	ExtBanks      []ExtBanks         `json:"extension_banks,omitempty"`
+	Floors        *FloorReport       `json:"floors,omitempty"`
+	Vanilla       []VanillaCheck     `json:"vanilla,omitempty"`
+	Cities        []CityCheck        `json:"cities_changed"`
+	CityMaps      []string           `json:"cities"`
 }
 
 // Alternative is the layout with one link moved to its searched offset.
@@ -184,6 +189,19 @@ func runPlan(args []string) error {
 	override, err := loadLayoutOverride(p, *planPath)
 	if err != nil {
 		return err
+	}
+	// t505u: snaps are added to the tile moves of the same maps
+	if p.LayoutSnaps != "" {
+		snaps, err := loadLayoutMoves(filepath.Join(filepath.Dir(*planPath), p.LayoutSnaps))
+		if err != nil {
+			return err
+		}
+		if override == nil {
+			override = map[string]Pt{}
+		}
+		for n, d := range snaps {
+			override[n] = override[n].Add(d)
+		}
 	}
 	newNames := map[string]bool{}
 	opts := func(links []Link) Options {
@@ -705,11 +723,23 @@ func runPlan(args []string) error {
 	// t478u: drawn-edge gaps prefer extending the neighbouring maps;
 	// a generated transition is only used when an extension cannot work.
 	var gapFills *GapFillReport
-	if after.Tiling == "drawn_edge" && !p.NoExtensions {
-		if len(p.ExtendGaps) > 0 {
+	if after.Tiling == "drawn_edge" && (!p.NoExtensions || len(p.FillGaps) > 0) {
+		if len(p.ExtendGaps) > 0 && !p.NoExtensions {
 			hw.ForceExtend = map[[2]string]string{}
 			for _, e := range p.ExtendGaps {
 				hw.ForceExtend[pairKey(e.Parent, e.To)] = e.Parent
+			}
+		}
+		if p.NoExtensions {
+			hw.OnlyGaps = map[[2]string]bool{}
+			for _, f := range p.FillGaps {
+				hw.OnlyGaps[pairKey(f.Maps[0], f.Maps[1])] = true
+				if f.Parent != "" {
+					if hw.ForceExtend == nil {
+						hw.ForceExtend = map[[2]string]string{}
+					}
+					hw.ForceExtend[pairKey(f.Maps[0], f.Maps[1])] = f.Parent
+				}
 			}
 		}
 		gr := applyDrawnGaps(&hw, zb, isNew)
@@ -745,6 +775,18 @@ func runPlan(args []string) error {
 		}
 		vcliffs = &vr
 		fmt.Println("valley cliffs: " + vr.summary())
+	}
+	var extCarves []ExtCarve
+	var extBanks []ExtBanks
+	if p.NoExtensions && len(p.FillGaps) > 0 {
+		extCarves = carveExtensionEntrances(&hw, zb, gapFills)
+		for _, c := range extCarves {
+			fmt.Printf("extension entrance: %s opened %d cells (%d laterals, up to %d deep) toward %s\n", c.Map, c.Cells, c.Lats, c.Depth, c.Strip)
+		}
+		extBanks = shapeExtensionBanks(&hw, zb, gapFills)
+		for _, c := range extBanks {
+			fmt.Printf("extension banks: %s walled %d cells of %s (taper %d)\n", c.Map, c.Cells, c.Strip, c.Taper)
+		}
 	}
 	// re-assert crops over the seam blend, then the models and walls
 	applyCrops(p, res, &hw, false)
@@ -835,7 +877,7 @@ func runPlan(args []string) error {
 			fmt.Println("  " + r.line())
 		}
 	}
-	rep := PlanReport{Rules: rules, Entrance: ealign, Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
+	rep := PlanReport{Rules: rules, Entrance: ealign, Plan: *planPath, Cliffs: cliffs, Corridors: corr, SeamCuts: cutRep, WaterAlign: walign, ValleyCliffs: vcliffs, Extensions: measureExtensions(&hw, gapFills, vcliffs), ExtCarves: extCarves, ExtBanks: extBanks, Tiling: p.Tiling, Drawn: after.drawnReport(), GapFills: gapFills, Floors: floors, Heights: hs, Edges: c.edges, Entries: res, Before: before.metrics(), After: after.metrics(), WithoutNewMaps: withoutNew}
 	for _, r := range res {
 		rep.EstCellsTotal += r.EstCells
 	}
@@ -946,6 +988,23 @@ func runPlan(args []string) error {
 			return err
 		}
 		fmt.Printf("voids: %d cells between zones (%d in holes, %d in gaps between joined maps) -> %d after %d fill patches\n", vs.Cells, vs.HoleCells, vs.GapCells, va.Cells, vs.Patches)
+	}
+	// t505u: authored overlaps are deliberate; the composite takes the cells
+	// of the map whose interior they are
+	if p.NoExtensions {
+		rep.OverlapOwners = hideAuthoredOverlaps(ew, ew.Z, isNew)
+		hidden, amb := 0, 0
+		for _, o := range rep.OverlapOwners {
+			hidden += o.HiddenA + o.HiddenB
+			if o.Ambiguous {
+				amb++
+			}
+		}
+		fmt.Printf("overlaps: %d authored overlaps kept, %d cells hidden under the owning map, %d flagged\n", len(rep.OverlapOwners), hidden, amb)
+		b, _ := json.MarshalIndent(rep, "", "  ")
+		if err := os.WriteFile(filepath.Join(out, "plan-report.json"), append(b, '\n'), 0o644); err != nil {
+			return err
+		}
 	}
 	if v := os.Getenv("SEAMLESS_DUMP_END"); v != "" {
 		os.Setenv("SEAMLESS_DUMP", v)

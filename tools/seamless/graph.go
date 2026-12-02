@@ -150,6 +150,7 @@ type World struct {
 	Drawn          map[string]DrawnBox  // furthest authored terrain per map
 	Override       map[string]Pt        // layout override applied after the solve (t493u)
 	WaterOnly      map[string]bool      // water-table alignment limited to these maps (t493u)
+	OnlyGaps       map[[2]string]bool   // when set, only these drawn gaps are filled (t505u)
 	ForceExtend    map[[2]string]string // drawn gap pair -> map that grows over the whole gap (t493u)
 	DrawnPairs     []DrawnPair          // drawn_edge offsets that replaced portal offsets
 	DrawnConflicts []DrawnConflict      // loop residuals that violate portal-axis or no-overlap

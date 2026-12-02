@@ -1,0 +1,14 @@
+# t505u: small whole-map snaps that close the 1-6 cell slivers between
+# neighbours (cells, +x east, +y north), added on top of the tile layout.
+# Each map moved is the one whose move adds no overlap and the least change
+# to its other warp neighbours (snaps.py in the t505 notes).
+version: 1
+moves:
+  ein_fild06: {x: -6, y: 0}
+  ra_fild06: {x: 0, y: -4}
+  um_fild02: {x: -4, y: 0}
+  yuno_fild12: {x: 0, y: 4}
+  moc_fild13: {x: 3, y: 0}
+  pay_fild06: {x: 0, y: 2}
+  mjolnir_07: {x: 0, y: -1}
+  pay_fild04: {x: 0, y: -1}

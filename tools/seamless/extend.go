@@ -72,6 +72,9 @@ func applyDrawnGaps(w *World, z map[string]float64, isNew map[string]bool) GapFi
 		if seen[k] {
 			continue
 		}
+		if w.OnlyGaps != nil && !w.OnlyGaps[k] {
+			continue
+		}
 		seen[k] = true
 		gf := fillOneDrawnGap(w, z, isNew, p, side, g)
 		rep.Seams = append(rep.Seams, gf)

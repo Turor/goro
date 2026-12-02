@@ -203,13 +203,17 @@ func loadLayoutOverride(p *PlanFile, planPath string) (map[string]Pt, error) {
 	if p.LayoutOverride == "" {
 		return nil, nil
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(planPath), p.LayoutOverride))
+	return loadLayoutMoves(filepath.Join(filepath.Dir(planPath), p.LayoutOverride))
+}
+
+func loadLayoutMoves(path string) (map[string]Pt, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var lo LayoutOverride
 	if err := yaml.Unmarshal(raw, &lo); err != nil {
-		return nil, fmt.Errorf("%s: %w", p.LayoutOverride, err)
+		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	return lo.Moves, nil
 }
@@ -483,8 +487,14 @@ func checkRules(f *RuleFile, w *World, wa *WaterAlign, orig map[string]bool) Rul
 			ba, _ := drawnWorld(w, r.A)
 			bb, _ := drawnWorld(w, r.B)
 			sd, gap, lat := facing(ba, bb, r.Side)
-			res.Pass = math.Abs(float64(gap)) <= r.Tol && lat >= max(1, r.Min)
+			// t505u: an overlap between two real maps is the designer's
+			// (bad edge cells pushed past the neighbour), so it abuts
+			authored := gap < 0 && len(orig) > 0 && orig[r.A] && orig[r.B]
+			res.Pass = (math.Abs(float64(gap)) <= r.Tol || authored) && lat >= max(1, r.Min)
 			res.Value = fmt.Sprintf("%s side gap %d, lateral overlap %d", sd, gap, lat)
+			if authored {
+				res.Value += " (authored overlap, allowed)"
+			}
 		case "connect":
 			if missing(r.A, r.B) {
 				break
@@ -544,7 +554,10 @@ func checkRules(f *RuleFile, w *World, wa *WaterAlign, orig map[string]bool) Rul
 			if missing(ns...) {
 				break
 			}
-			var bad []string
+			// t505u: overlaps between two real maps are the designer's (a map's
+			// bad edge cells pushed past its neighbour) and are allowed; only an
+			// overlap that involves a generated map (extension, connector) fails
+			var bad, authored []string
 			for i, a := range ns {
 				for _, b := range ns[i+1:] {
 					if w.Component != nil && w.Component[a] != w.Component[b] {
@@ -553,14 +566,21 @@ func checkRules(f *RuleFile, w *World, wa *WaterAlign, orig map[string]bool) Rul
 					ba, _ := drawnWorld(w, a)
 					bb, _ := drawnWorld(w, b)
 					if c := ba.inter(bb).area(); float64(c) > r.Tol {
-						bad = append(bad, fmt.Sprintf("%s/%s %d", a, b, c))
+						item := fmt.Sprintf("%s/%s %d", a, b, c)
+						if len(orig) > 0 && orig[a] && orig[b] {
+							authored = append(authored, item)
+						} else {
+							bad = append(bad, item)
+						}
 					}
 				}
 			}
 			res.Pass = len(bad) == 0
 			res.Value = "overlap cells: none"
 			if len(bad) > 0 {
-				res.Value = "overlap cells: " + strings.Join(bad, ", ")
+				res.Value = "overlap cells with a generated map: " + strings.Join(bad, ", ")
+			} else if len(authored) > 0 {
+				res.Value = fmt.Sprintf("%d authored overlaps allowed: %s", len(authored), strings.Join(authored, ", "))
 			}
 		case "tilt":
 			if missing(r.A) {

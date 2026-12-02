@@ -194,3 +194,45 @@ func TestPlanYamlIslandsAndPortalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestRulesAuthoredOverlapAllowed(t *testing.T) {
+	w := pairWorld(0, 0)
+	w.Pos["b"] = Pt{58, 0} // b overlaps a by 2 columns
+	f := &RuleFile{Rules: []Rule{
+		{ID: "f", Kind: "flush", A: "a", B: "b", Side: "E"},
+		{ID: "o", Kind: "no_overlap", Maps: []string{"a", "b"}},
+	}}
+	real := map[string]bool{"a": true, "b": true}
+	rep := checkRules(f, w, nil, real)
+	if rep.Fail != 0 {
+		t.Fatalf("authored overlap between real maps should pass: %+v", rep.Results)
+	}
+	// b is a generated strip: the overlap is not the designer's
+	rep = checkRules(f, w, nil, map[string]bool{"a": true})
+	if rep.Pass != 0 {
+		t.Fatalf("an overlap with a generated map should fail: %+v", rep.Results)
+	}
+}
+
+func TestHideAuthoredOverlapsOwnerIsInterior(t *testing.T) {
+	w := pairWorld(0, 0)
+	w.Tiling = "drawn_edge"
+	w.Pos["b"] = Pt{50, 0} // 10 columns shared: x 50..59
+	for _, n := range []string{"a", "b"} {
+		m := w.Maps[n]
+		m.Walk = make([]byte, m.W*m.H)
+		m.Height = make([]float32, m.W*m.H)
+	}
+	out := hideAuthoredOverlaps(w, w.Z, nil)
+	if len(out) != 1 || out[0].Cells != 10*60 {
+		t.Fatalf("overlaps = %+v", out)
+	}
+	a, b := w.Maps["a"], w.Maps["b"]
+	// a owns the west half of the overlap (x 50..54), b the east half
+	if a.Hidden[30*a.W+52] || !b.Hidden[30*b.W+2] {
+		t.Fatalf("x=52 should be a's (b hidden), a hidden %v b hidden %v", a.Hidden[30*a.W+52], b.Hidden[30*b.W+2])
+	}
+	if !a.Hidden[30*a.W+57] || b.Hidden[30*b.W+7] {
+		t.Fatalf("x=57 should be b's (a hidden)")
+	}
+}
