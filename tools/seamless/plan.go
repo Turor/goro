@@ -77,9 +77,23 @@ type PlanFile struct {
 	// layout position; the others are placed flush against it by the
 	// drawn-edge pair offset and the layout override on them is ignored.
 	// No generated connector or held link ties an island to the rest.
-	Islands [][]string  `yaml:"islands,omitempty"`
-	Entries []PlanEntry `yaml:"entries"`
-	Focus   []PlanFocus `yaml:"focus"`
+	Islands [][]string `yaml:"islands,omitempty"`
+	// LayoutSnaps is a second layout override (same format, relative to this
+	// file) added on top of LayoutOverride: small whole-map snaps that close
+	// slivers between neighbours (t505u). The tile editor shows the sum.
+	LayoutSnaps string `yaml:"layout_snaps,omitempty"`
+	// FillGaps lists the drawn gaps filled even under NoExtensions (t505u):
+	// Parent grows over the whole gap, or the algorithm picks the side when
+	// Parent is empty. No other gap gets an extension or a transition zone.
+	FillGaps []FillGap   `yaml:"fill_gaps,omitempty"`
+	Entries  []PlanEntry `yaml:"entries"`
+	Focus    []PlanFocus `yaml:"focus"`
+}
+
+// FillGap names one drawn gap to fill with an extension (t505u).
+type FillGap struct {
+	Maps   [2]string `yaml:"maps"`
+	Parent string    `yaml:"parent,omitempty"`
 }
 
 // PlanEntry is one requested edit.
