@@ -99,7 +99,7 @@ func applyZOffsets(w *World, z map[string]float64, isNew map[string]bool, off ma
 		m := w.Maps[n]
 		switch _, placed := w.Pos[n]; {
 		case m == nil || !placed:
-			rep.Ignored[n] = "not in the tiling"
+			rep.Ignored[n] = "not a placed real map (portal-only, removed, generated later or unknown)"
 		case isNew[n] || w.Projected[n] || m.Class == "fill" || m.Lake != nil:
 			rep.Ignored[n] = "generated map follows its neighbours"
 		case d == 0:
