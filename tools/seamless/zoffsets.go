@@ -161,6 +161,18 @@ type ZSeam struct {
 func zSeams(w *World, gen map[string]string) []ZSeam {
 	var out []ZSeam
 	isGen := func(n string) bool { _, ok := gen[n]; return ok }
+	// generated maps have no drawn box of their own: seamOf reads the whole map
+	if w.Drawn == nil {
+		w.Drawn = map[string]DrawnBox{}
+	}
+	for n := range gen {
+		if m := w.Maps[n]; m != nil {
+			if d, has := w.Drawn[n]; !has || d.East < d.West || d.North < d.South {
+				w.Drawn[n] = DrawnBox{East: m.W - 1, North: m.H - 1}
+				defer delete(w.Drawn, n)
+			}
+		}
+	}
 	local := func(a, b string) (float64, float64, int, bool) {
 		fa, fb, n, ok := seamFloors(w, w.Z, a, b)
 		if !ok {

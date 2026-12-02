@@ -142,3 +142,31 @@ func TestZSeamsThroughGeneratedMap(t *testing.T) {
 		t.Fatalf("via seam: %+v", seams)
 	}
 }
+
+// An extension strip between a parent and a far map becomes one seam record
+// joining them (the parent first).
+func TestZSeamsThroughExtensionStrip(t *testing.T) {
+	a, b := box("a", 60, 60), box("b", 60, 60)
+	for i := range a.Height {
+		a.Height[i] = 10
+	}
+	for i := range b.Height {
+		b.Height[i] = 20
+	}
+	w := gapWorld(a, b, 40, East)
+	w.Drawn["a"] = DrawnBox{West: 0, South: 0, East: a.W - 1, North: a.H - 1}
+	w.Drawn["b"] = DrawnBox{West: 0, South: 0, East: b.W - 1, North: b.H - 1}
+	z := map[string]float64{"a": 0, "b": 0}
+	w.ForceExtend = map[[2]string]string{pairKey("a", "b"): "a"}
+	w.OnlyGaps = map[[2]string]bool{pairKey("a", "b"): true}
+	w.ProjectGaps = map[[2]string]bool{pairKey("a", "b"): true}
+	gr := applyDrawnGaps(w, z, map[string]bool{})
+	if gr.Extended != 1 {
+		t.Fatalf("report %+v", gr)
+	}
+	strip := gr.Seams[0].Maps[0]
+	seams := zSeams(w, map[string]string{strip: "a"})
+	if len(seams) != 1 || seams[0].Via != strip || seams[0].A != "a" || seams[0].B != "b" || seams[0].LA != 10 || seams[0].LB != 20 {
+		t.Fatalf("strip seams: %+v (strip %s)", seams, strip)
+	}
+}

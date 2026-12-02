@@ -317,7 +317,7 @@ function panel() {
   $('sel').innerHTML = h;
   const one = sel.size === 1 ? [...sel][0] : null;
   const zin = $('zin');
-  if (one) { zin.value = zfmt(total(one)); zin.onchange = () => { const v = parseFloat(zin.value); if (!Number.isFinite(v)) return; pushUndo(); one.dz = zround(v - (zov[one.name] || 0)); draw(); }; }
+  if (one) { zin.value = zfmt(total(one)); zin.onchange = () => { const v = parseFloat(zin.value); if (!Number.isFinite(v)) return; pushUndo(); one.dz = zround(v - (zov[one.name] || 0)); draw(); save(); }; }
   else { zin.disabled = true; zin.title = 'select one map to type an offset'; }
   $('zup').onclick = () => nudge(+$('step').value); $('zdn').onclick = () => nudge(-$('step').value);
   $('zclr').onclick = () => { pushUndo(); for (const m of sel) m.dz = 0; draw(); };
