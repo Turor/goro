@@ -52,7 +52,20 @@ no_extensions: true
 # t501u: these leave the seamless tiling (classic portals stay), like prt_gld;
 # moc_fild07 is the "moc_fild" of the request. Removed after the solve.
 portal_only: [lighthalzen, umbala, glast_01, aldebaran, alde_gld, izlude, rachel, prontera, sch_gld, geffen, yuno, hugel, payon, pay_gld, alberta, morocc, moc_fild07, pay_arche, einbroch,
-  malaya, ma_fild01, ma_fild02, niflheim, nif_fild01, nif_fild02, brasilis, bra_fild01, dewata, dew_fild01, gonryun, gon_fild01, louyang, lou_fild01]
+  malaya, ma_fild01, ma_fild02, niflheim, nif_fild01, nif_fild02, brasilis, bra_fild01, dewata, dew_fild01, gonryun, gon_fild01, louyang, lou_fild01,
+  bif_fild01, bif_fild02, ecl_fild01, eclage, mora]
+# t527u: all of group 3 (bif_fild01, bif_fild02, eclage + ecl_fild01, mora) is reached by classic warps only
+# t525u: these pairs keep their classic warps, and get no seamless edge, extension or strip, while both maps stay in the
+# open world for their other joins (applied after the solve, positions unchanged)
+portal_pairs:
+  - {maps: [ve_fild06, veins], why: "ve_fild6-1 (ve_fild06 153,220 -> veins 218,355) stays a warp"}
+  - {maps: [ve_fild05, ve_fild04], why: "ve_fild05 and ve_fild04 stay warp-linked"}
+# t528u: mid_camp to El Dicastes keeps its warps both ways. There is no direct warp: mid_camp <-> dali is dg001 and
+# dali <-> dic_fild02 is dg004 (dic_fild02 is the El Dicastes field the gap lands on; dicastes01 is the town behind it)
+  - {maps: [mid_camp, dali], why: "dg001 stays a warp"}
+  - {maps: [dali, dic_fild02], why: "dg004 stays a warp"}
+  - {maps: [mid_camp, dic_fild02], why: "mid_camp to El Dicastes: no seamless edge or extension"}
+  - {maps: [mid_camp, dicastes01], why: "mid_camp to El Dicastes town: no seamless edge or extension"}
 # t501u: generated maps the plan no longer makes
 remove_maps: [moc_fild23, pay_fild15, trans_moc_fild19_moc_ruins]
 # t503u: moc_fild19 and moc_ruins are one detached pair, flush at their shared seam; both keep their classic portals to morocc
@@ -736,6 +749,28 @@ entries:
     maps: [ve_fild03, ve_fild05]
     offset: {x: 0, y: -399}
     notes: classic pre-re placement; veins stays portal-detached and is not linked
+
+  - id: P84
+    request: "Add hu_fild03 east of hu_fild02 and north of hu_fild05 (t526u)"
+    type: link
+    maps: [hu_fild02, hu_fild03]
+    offset: {x: 394, y: 0}
+    notes: pre-re warps hugel010-hugel013 (hu_fild03 <-> hu_fild02 east edge, hu_fild03 <-> hu_fild05 north edge)
+
+  - id: P85
+    request: "Add hu_fild07 east of yuno_fild02, south of hu_fild05 and north of yuno_fild09 (t526u)"
+    type: link
+    maps: [yuno_fild02, hu_fild07]
+    offset: {x: 395, y: 0}
+    notes: pre-re warps hu007-hu010; the three neighbours sit on a tight pack, so it overlaps each by a few cells
+
+  - id: P86
+    request: "Add yuno_fild10 east of yuno_fild09 (t526u)"
+    type: link
+    maps: [yuno_fild09, yuno_fild10]
+    offset: {x: 394, y: 0}
+    notes: pre-re warp hugel014 (yuno_fild10 west edge <-> yuno_fild09 east edge)
+
 
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}

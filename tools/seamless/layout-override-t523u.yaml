@@ -49,9 +49,11 @@ moves:
   gw_fild01: {x: 15, y: -11}
   hu_fild01: {x: 78, y: 102}
   hu_fild02: {x: 70, y: 87}
+  hu_fild03: {x: 70, y: 87}
   hu_fild04: {x: 79, y: 90}
   hu_fild05: {x: 75, y: 106}
   hu_fild06: {x: 73, y: 102}
+  hu_fild07: {x: 73, y: 93}
   lhz_fild01: {x: 104, y: 115}
   lhz_fild02: {x: 102, y: 114}
   lhz_fild03: {x: 73, y: 100}
@@ -145,5 +147,6 @@ moves:
   yuno_fild07: {x: 79, y: 115}
   yuno_fild08: {x: 70, y: 95}
   yuno_fild09: {x: 66, y: 96}
+  yuno_fild10: {x: 66, y: 96}
   yuno_fild11: {x: 85, y: 104}
   yuno_fild12: {x: 70, y: 92}

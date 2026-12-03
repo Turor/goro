@@ -26,8 +26,10 @@ const P3 = (() => {
   const TERRAIN_VS = `#version 300 es
 in vec3 aPos; in vec2 aUV;
 uniform mat4 uVP; uniform vec3 uOrg; uniform float uExag; uniform float uAnchor;
+uniform vec2 uTilt; uniform vec2 uCen; uniform vec2 uWl;
 out vec2 vUV; out float vZ; out vec3 vP;
-void main(){ float wz = aPos.z + uOrg.z; vec3 p = vec3(uOrg.xy + aPos.xy, (wz - uAnchor) * uExag);
+void main(){ float td = dot(uTilt, aPos.xy - uCen); if (uWl.y > 0.5) td *= clamp((aPos.z - uWl.x) / (abs(td) + 1.0), 0.0, 1.0);
+  float wz = aPos.z + td + uOrg.z; vec3 p = vec3(uOrg.xy + aPos.xy, (wz - uAnchor) * uExag);
   vUV = aUV; vZ = wz; vP = p; gl_Position = uVP * vec4(p, 1.0); }`;
   const TERRAIN_FS = `#version 300 es
 precision highp float;
@@ -75,7 +77,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
     try {
       gl = cv.getContext('webgl2', { antialias: true, alpha: false });
       if (!gl) throw new Error('WebGL2 is not available in this browser');
-      progs.t = program(TERRAIN_VS, TERRAIN_FS, ['aPos', 'aUV'], ['uVP', 'uOrg', 'uExag', 'uAnchor', 'uTex', 'uUseTex', 'uMode', 'uZr', 'uContour', 'uContourOn', 'uEye', 'uTint', 'uTintA']);
+      progs.t = program(TERRAIN_VS, TERRAIN_FS, ['aPos', 'aUV'], ['uVP', 'uOrg', 'uExag', 'uAnchor', 'uTilt', 'uCen', 'uWl', 'uTex', 'uUseTex', 'uMode', 'uZr', 'uContour', 'uContourOn', 'uEye', 'uTint', 'uTintA']);
       progs.f = program(FLAT_VS, FLAT_FS, ['aPos', 'aCol'], ['uVP', 'uExag', 'uAnchor', 'uBias']);
       dyn = { vaoL: gl.createVertexArray(), bufL: gl.createBuffer(), vaoT: gl.createVertexArray(), bufT: gl.createBuffer(), vaoW: gl.createVertexArray(), bufW: gl.createBuffer() };
       for (const [v, b] of [[dyn.vaoL, dyn.bufL], [dyn.vaoT, dyn.bufT], [dyn.vaoW, dyn.bufW]]) {
@@ -137,7 +139,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
     }
     return [...out].slice(0, 26);
   }
-  function side(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m) }; }
+  function side(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m), tl: tiltOf(m) }; }
   function contactsOf(set) {
     const out = [];
     for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) {
@@ -234,6 +236,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
     for (const m of ready) {
       const r = terrainRes(m); if (!r) continue;
       gl.uniform3f(T.u.uOrg, m.x - anchor.x, m.y - anchor.y, zeff(m));
+      { const tl = tiltOf(m); gl.uniform2f(T.u.uTilt, tl ? tl.ax : 0, tl ? tl.ay : 0); gl.uniform2f(T.u.uCen, tl ? tl.cx : 0, tl ? tl.cy : 0); gl.uniform2f(T.u.uWl, tl && tl.wl !== null ? tl.wl : 0, tl && tl.wl !== null ? 1 : 0); }
       gl.uniform1f(T.u.uUseTex, r.tex ? 1 : 0);
       const s = sel.has(m), e = edited(m);
       const tint = s ? [1, 0.82, 0.25] : e ? [1, 0.6, 0.95] : [0, 0, 0];

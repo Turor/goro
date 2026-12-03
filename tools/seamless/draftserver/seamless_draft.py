@@ -1,7 +1,7 @@
 """Draft store for the seamless tile / height editors (t515u).
 
 One small JSON document, the editors' shared working state (whole-map moves and whole-map vertical
-offsets, absolute, each entry with a logical time), kept on the design-doc origin so a phone and a
+offsets and whole-map planar tilts, absolute, each entry with a logical time), kept on the design-doc origin so a phone and a
 laptop see the same edits. The editors merge per map and per field, newest time wins, and the server
 merges the same way, so a PUT never loses a newer edit made elsewhere.
 
@@ -21,6 +21,8 @@ DRAFT_MAX = 1000           # entries per section (moves / heights); the world ha
 NAME_RE = re.compile(r"^[A-Za-z0-9_@-]{1,48}$")
 BASE_RE = re.compile(r"^[0-9a-f]{0,16}$")
 MAX_STAMP = 2 ** 53 - 1
+KEYS = ("mv", "z", "tx", "ty")   # tx / ty (t524u): per-map tilt slopes; drafts from before have neither
+TILT_MAX = 1
 BACKUP_EVERY = 60          # seconds between backups of the previous state (a reset always backs up)
 BACKUP_KEEP = 300
 PRUNE_NULL_AFTER = 30 * 86400 * 1000   # ms: "no edit" tombstones older than this are dropped
@@ -35,7 +37,7 @@ def _num(v):
 
 
 def new_draft(base=""):
-    return {"v": 1, "base": base, "mv": {}, "z": {}}
+    return {"v": 1, "base": base, "mv": {}, "z": {}, "tx": {}, "ty": {}}
 
 
 def sanitize(o):
@@ -44,8 +46,10 @@ def sanitize(o):
         raise ValueError("not a draft")
     base = o.get("base")
     out = new_draft(base if isinstance(base, str) and BASE_RE.match(base) else "")
-    for k in ("mv", "z"):
+    for k in KEYS:
         src = o.get(k)
+        if src is None and k in ("tx", "ty"):
+            src = {}
         if not isinstance(src, dict):
             raise ValueError(k + " missing")
         if len(src) > DRAFT_MAX:
@@ -61,10 +65,16 @@ def sanitize(o):
                     if not (isinstance(v, list) and len(v) == 2 and all(_is_int(c) and abs(c) <= 100000 for c in v)):
                         raise ValueError("bad move")
                     v = [v[0], v[1]]
-                else:
+                elif k == "z":
                     if not _num(v) or abs(v) > 10000:
                         raise ValueError("bad height")
                     v = round(v * 100) / 100
+                    if v == int(v):
+                        v = int(v)
+                else:
+                    if not _num(v) or abs(v) > TILT_MAX:
+                        raise ValueError("bad tilt")
+                    v = round(v * 1e6) / 1e6
                     if v == int(v):
                         v = int(v)
             out[k][n] = {"v": v, "t": e["t"]}
@@ -86,24 +96,25 @@ def _pick(x, y):
 
 
 def max_t(d):
-    return max([e["t"] for k in ("mv", "z") for e in d[k].values()] or [0])
+    return max([e["t"] for k in KEYS for e in d.get(k, {}).values()] or [0])
 
 
 def merge(a, b):
     out = new_draft(b["base"] if max_t(b) >= max_t(a) else a["base"])
-    for k in ("mv", "z"):
-        for n in set(a[k]) | set(b[k]):
-            out[k][n] = _pick(a[k].get(n), b[k].get(n))
+    for k in KEYS:
+        ak, bk = a.get(k, {}), b.get(k, {})
+        for n in set(ak) | set(bk):
+            out[k][n] = _pick(ak.get(n), bk.get(n))
     return out
 
 
 def same(a, b):
-    return a["base"] == b["base"] and a["mv"] == b["mv"] and a["z"] == b["z"]
+    return a["base"] == b["base"] and all(a.get(k, {}) == b.get(k, {}) for k in KEYS)
 
 
 def prune(d, now_ms):
-    for k in ("mv", "z"):
-        for n in [n for n, e in d[k].items() if e["v"] is None and now_ms - e["t"] > PRUNE_NULL_AFTER]:
+    for k in KEYS:
+        for n in [n for n, e in d.get(k, {}).items() if e["v"] is None and now_ms - e["t"] > PRUNE_NULL_AFTER]:
             del d[k][n]
 
 

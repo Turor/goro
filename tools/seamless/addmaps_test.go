@@ -9,6 +9,7 @@ func TestClassicFieldsRequestedAreListedOrAlreadyKnown(t *testing.T) {
 		"yuno_fild05": true, "ein_fild02": true,
 		"ra_fild02": true, "ra_fild07": true, "ra_fild09": true,
 		"ra_fild10": true, "ra_fild11": true, "ra_fild13": true, "ve_fild05": true,
+		"hu_fild03": true, "hu_fild07": true, "yuno_fild10": true,
 	}
 	got := map[string]addMapSpec{}
 	for _, s := range classicFieldsToAdd {
@@ -77,6 +78,20 @@ func TestClassicFieldSlots(t *testing.T) {
 	v05 := by["ve_fild05"]
 	if v05.X != 2723 || v05.Y != -459 {
 		t.Errorf("ve_fild05 at %d,%d want south of ve_fild03 / west of ve_fild06 at 2723,-459", v05.X, v05.Y)
+	}
+	// t526u: published neighbours (t523u index): hu_fild02 7103,2591; hu_fild05 7497,2197;
+	// yuno_fild02 7102,1801; yuno_fild09 7495,1405
+	h03 := by["hu_fild03"]
+	if h03.X != 7103+394 || h03.Y != 2591 {
+		t.Errorf("hu_fild03 at %d,%d want east of hu_fild02 on its row", h03.X, h03.Y)
+	}
+	h07 := by["hu_fild07"]
+	if h07.X != 7497 || h07.Y != 1801 {
+		t.Errorf("hu_fild07 at %d,%d want south of hu_fild05, east of yuno_fild02", h07.X, h07.Y)
+	}
+	y10 := by["yuno_fild10"]
+	if y10.X != 7495+394 || y10.Y != 1405 {
+		t.Errorf("yuno_fild10 at %d,%d want east of yuno_fild09", y10.X, y10.Y)
 	}
 }
 

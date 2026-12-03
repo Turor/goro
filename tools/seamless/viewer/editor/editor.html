@@ -273,17 +273,18 @@ function moveSel(dx, dy, record = true) {
 // the file the editor shows: the same combined file (moves + z_offsets) the height editor and the shared draft make, see sync.js
 function exportYaml() {
   const f = mapsToFile(maps, idx);
-  $('yaml').value = lxExport(f.moves, f.z, new Date().toISOString().slice(0, 16) + 'Z');
+  $('yaml').value = lxExport(f.moves, f.z, new Date().toISOString().slice(0, 16) + 'Z', f.tilts);
 }
 function applyEdits(edits) { // the shared draft changed (another tab or device, or a reset): show it
-  for (const m of maps) { const e = edits[m.name]; m.dx = e.dx; m.dy = e.dy; m.dz = e.dz; }
+  for (const m of maps) { const e = edits[m.name]; m.dx = e.dx; m.dy = e.dy; m.dz = e.dz; m.dtx = e.dtx || 0; m.dty = e.dty || 0; }
   if (ready) { draw(); exportYaml(); }
 }
 function importYaml() {
-  const { moves, z, hasMoves, hasZ } = lxImport($('yaml').value);
+  const { moves, z, tilts, hasMoves, hasZ, hasTilts } = lxImport($('yaml').value);
   const f = mapsToFile(maps, idx);
   if (hasMoves) f.moves = moves;
   if (hasZ) f.z = z;
+  if (hasTilts) f.tilts = tilts;
   undo.push(maps.map(m => [m, m.dx, m.dy]));
   applyEdits(fileToEdits(f, maps, idx));
   draw(); if (sync) sync.changed(); exportYaml();
@@ -371,7 +372,7 @@ function fit() {
 
 fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   idx = j;
-  maps = j.maps.map(m => ({ ...m, cls: m.class, dx: 0, dy: 0, dz: 0, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
+  maps = j.maps.map(m => ({ ...m, cls: m.class, dx: 0, dy: 0, dz: 0, dtx: 0, dty: 0, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
   for (const m of maps) byName[m.name] = m;
   const groups = [...new Set(maps.map(m => m.group))].sort((a, b) => a - b);
   const title = {};

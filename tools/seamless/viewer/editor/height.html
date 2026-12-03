@@ -75,6 +75,8 @@
     &nbsp;<label><input type="checkbox" id="heat" checked> heatmap</label>
     &nbsp;<label><input type="checkbox" id="tex" checked> terrain</label>
     &nbsp;<label><input type="checkbox" id="wat" checked> water</label></div>
+  <div class="row">Tilt step <select id="tstep" title="rise over the whole map width (or height) per key press; Shift = 10x"><option>0.1</option><option>0.25</option><option selected>0.5</option><option>1</option><option>2</option></select> cells edge to edge </div>
+  <div class="row dim"><kbd>[</kbd> <kbd>]</kbd> tilt X &nbsp; <kbd>;</kbd> <kbd>'</kbd> tilt Y &nbsp; (<kbd>Shift</kbd> = 10x)</div>
   <div class="row"><label><input type="checkbox" id="dragxy" checked> drag a map to move it (X/Y); Alt+drag raises / lowers it</label> &nbsp;snap <select id="snap"><option selected>1</option><option>2</option><option>5</option><option>10</option><option>25</option><option>50</option></select> cells</div>
   <div class="row"><label><input type="checkbox" id="wmatch" checked> match water tables between two water-table-list maps</label></div>
   <div class="row"><input id="find" placeholder="find map (Enter)" style="width: 60%"> <button id="undo">Undo</button></div>
@@ -89,7 +91,7 @@
   <textarea id="yaml" spellcheck="false"></textarea>
   <h2>Help</h2>
   <div class="dim">
-    Select a map (click; Ctrl/Cmd-click adds) and move it: <kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> nudge it 1 cell in x / y (+x east, +y north), <kbd>Shift</kbd> for 10 cells, or drag it in the plan view (it snaps to the <b>snap</b> grid); the X / Y boxes in the Selection panel take the layout move as the file states it. Change its height: <kbd>PgUp</kbd>/<kbd>PgDn</kbd> or <kbd>Alt</kbd>+<kbd>&uarr;</kbd>/<kbd>&darr;</kbd> by the step (<kbd>Shift</kbd> 10x), the Z box, or <kbd>Alt</kbd>+drag up / down (the checkbox flips plain drag and Alt+drag; in 3D Alt+drag is height). <kbd>0</kbd> clears the selection's edits, <kbd>M</kbd> matches its height to its neighbours, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>F</kbd> fits the group. Everything is live: neighbours are the maps whose drawn edges touch (any group), the seam steps are measured again from the terrain edge for a moved pair, and the 3D view follows.
+    Select a map (click; Ctrl/Cmd-click adds) and move it: <kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> nudge it 1 cell in x / y (+x east, +y north), <kbd>Shift</kbd> for 10 cells, or drag it in the plan view (it snaps to the <b>snap</b> grid); the X / Y boxes in the Selection panel take the layout move as the file states it. Change its height: <kbd>PgUp</kbd>/<kbd>PgDn</kbd> or <kbd>Alt</kbd>+<kbd>&uarr;</kbd>/<kbd>&darr;</kbd> by the step (<kbd>Shift</kbd> 10x), the Z box, or <kbd>Alt</kbd>+drag up / down (the checkbox flips plain drag and Alt+drag; in 3D Alt+drag is height). <kbd>[</kbd> / <kbd>]</kbd> tilt the whole selected map about its centre along x (the east side down / up) and <kbd>;</kbd> / <kbd>'</kbd> along y (the south side down / up) by the <b>Tilt step</b> (the rise from one edge to the other, <kbd>Shift</kbd> 10x); the Tilt boxes in the Selection panel take the total rise, <i>reset tilt</i> drops the tilt edit and <i>auto-untilt</i> fits a plane to the map's walkable dry floor and cancels it (terraces stay, only the map-wide grade goes). A tilt keeps the map's water plane level and the shore where it is. <kbd>0</kbd> clears the selection's edits, <kbd>M</kbd> matches its height to its neighbours, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>F</kbd> fits the group. Everything is live: neighbours are the maps whose drawn edges touch (any group), the seam steps are measured again from the terrain edge for a moved pair, and the 3D view follows.
     Wheel zooms; pan with empty-space drag, right / middle button or <kbd>Space</kbd>+drag.<br><br>
     Tiles are coloured by their height offset (the map's z, blue low, red high). Each join shows the step a walker meets: the median walkable floor on the far side minus ours, over the shared edge (extension strips and connectors join the two real maps they bridge, drawn dashed).
     <span class="ok">green</span> under 0.5, <span class="mid">yellow</span> under 1.5, <span class="warn">orange</span> up to 3, <span class="bad">red</span> over 3 (the walk step limit: it strands the entrance).
@@ -155,11 +157,13 @@ function parentOf(m) { // the real map a generated map follows
 }
 function setPos(m) { m.x = m.x0 + m.dx; m.y = m.y0 + m.dy; }
 function moved(m) { return m.dx !== 0 || m.dy !== 0; }
-function edited(m) { return m.dz !== 0 || moved(m); }
+function tilted(m) { return !!(m.dtx || m.dty); }
+function edited(m) { return m.dz !== 0 || moved(m) || tilted(m); }
 function editTag(m) {
   const t = [];
   if (m.dz) t.push((m.dz > 0 ? '+' : '') + zfmt(m.dz) + ' z');
   if (moved(m)) t.push((m.dx > 0 ? '+' : '') + m.dx + ',' + (m.dy > 0 ? '+' : '') + m.dy + ' xy');
+  if (tilted(m)) { const r = tiltRise(m, { x: m.dtx, y: m.dty }); t.push('tilt ' + (r.x > 0 ? '+' : '') + zfmt(r.x) + ',' + (r.y > 0 ? '+' : '') + zfmt(r.y)); }
   return t.length ? ' (' + t.join('; ') + ')' : '';
 }
 function children(m) { return maps.filter(o => o !== m && o.name.startsWith(m.name + '_') && o.gen); }
@@ -169,6 +173,30 @@ function ovOf(m) { return (idx.override && idx.override[m.name]) || [0, 0]; }
 function moveTotal(m) { const o = ovOf(m), s = snapOf(m); return [o[0] - s[0] + m.dx, o[1] - s[1] + m.dy]; }
 function zeff(m) { const p = parentOf(m); return p.z + p.dz; }
 function total(m) { return zround((zov[m.name] || 0) + m.dz); }
+// ---- planar tilt (t524u): slopes in height per cell; the editor edit (dtx, dty) is on top of the tilt the build
+// already baked into the map file (idx.tilt_override). The 3D view, the live seam steps and the match all read tiltOf.
+function tiltBase(m) { const b = (idx.tilt_override || {})[m.name] || {}; return { x: b.x || 0, y: b.y || 0 }; }
+function tiltTotal(m) { const b = tiltBase(m); return { x: tround(b.x + (m.dtx || 0)), y: tround(b.y + (m.dty || 0)) }; }
+function tiltRise(m, t) { return { x: t.x * Math.max(1, m.w - 1), y: t.y * Math.max(1, m.h - 1) }; } // edge to edge, cells
+function tiltOf(m) {
+  if (!tilted(m)) return null;
+  const g = swm[m.name];
+  return { ax: m.dtx || 0, ay: m.dty || 0, cx: (m.w - 1) / 2, cy: (m.h - 1) / 2, wl: g && g.lvl !== null && g.lvl !== undefined ? g.lvl : null };
+}
+function tiltNudge(rx, ry, record = true) { // add a rise (cells, edge to edge) along x / y to every selected real map
+  const list = [...sel].filter(m => !m.gen);
+  if (!list.length || (!rx && !ry)) return;
+  if (record) pushUndo();
+  for (const m of list) { m.dtx = tround((m.dtx || 0) + rx / Math.max(1, m.w - 1)); m.dty = tround((m.dty || 0) + ry / Math.max(1, m.h - 1)); }
+  draw(); save();
+}
+function autoUntilt(m) { // cancel the map-wide grade of the displayed terrain: a plane through the walkable dry floor
+  const g = swm[m.name]; if (!g) { loadTex(m); return null; }
+  const f = fitTrendPlane(g, tiltOf(m), wetFn(m));
+  if (!f.ok) return f;
+  m.dtx = tround((m.dtx || 0) - f.ax); m.dty = tround((m.dty || 0) - f.ay);
+  return f;
+}
 function waterW(m) { return m.wl === undefined ? null : m.wl + zeff(m); }
 
 function sx(x) { return (x - cam.x) * cam.z + view.w / 2; }
@@ -242,7 +270,7 @@ function seamsOf(m) { return seamList().filter(s => s.a === m.name || s.b === m.
 // a join is measured again in the browser, from the terrain edge cells, when the build's number no longer
 // holds (one side moved relative to the other) or the build had none and a selected map is on it
 function relMoved(s) { const a = byName[s.a], b = byName[s.b]; return a.dx !== b.dx || a.dy !== b.dy; }
-function isLive(s) { return !s.via && (relMoved(s) || (s.u && (sel.has(byName[s.a]) || sel.has(byName[s.b])))); }
+function isLive(s) { return !s.via && (relMoved(s) || tilted(byName[s.a]) || tilted(byName[s.b]) || (s.u && (sel.has(byName[s.a]) || sel.has(byName[s.b])))); }
 const watPix = {};
 function wetFn(m) { // painted water of a map as a (local cell) -> bool lookup, once its water layer is loaded
   const c = wat[m.name]; if (!c) return null;
@@ -253,7 +281,7 @@ function wetFn(m) { // painted water of a map as a (local cell) -> bool lookup, 
     return id.data[(py * id.width + px) * 4 + 3] > 0;
   };
 }
-function sideOf(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m), wet: wetFn(m) }; }
+function sideOf(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m), wet: wetFn(m), tl: tiltOf(m) }; }
 function liveStep(s) {
   const a = byName[s.a], b = byName[s.b];
   if (!swm[s.a] || !swm[s.b]) { loadTex(a); loadTex(b); return null; }
@@ -263,7 +291,7 @@ function liveStep(s) {
   if (s.u) return f.step;
   // a join the build measured: its number plus how much this browser measure changed since the maps were
   // where the build had them, so a move starts from the build's own figure
-  const A0 = { ...sideOf(a), m: { x: a.x0, y: a.y0 }, b: boxAt(a, a.x0, a.y0) }, B0 = { ...sideOf(b), m: { x: b.x0, y: b.y0 }, b: boxAt(b, b.x0, b.y0) };
+  const A0 = { ...sideOf(a), m: { x: a.x0, y: a.y0 }, b: boxAt(a, a.x0, a.y0), tl: null }, B0 = { ...sideOf(b), m: { x: b.x0, y: b.y0 }, b: boxAt(b, b.x0, b.y0), tl: null };
   const ct0 = contactOf(A0.b, B0.b), f0 = ct0 && floorStep(ct0, A0, B0);
   if (!f0) return f.step;
   return seamStep(s, zeff(a), zeff(b)) + (f.step - f0.step);
@@ -412,6 +440,14 @@ function panel() {
     for (const [c, t] of issues(m)) h += `<div class="${c}">&#9888; ${t}</div>`;
   }
   h += `<div class="row">X <input type="number" id="xin" step="1" style="width:5.5em"> Y <input type="number" id="yin" step="1" style="width:5.5em"> Z <input type="number" id="zin" step="0.25" style="width:5.5em"> <button id="zdn" title="lower (PgDn)">&#9660;</button><button id="zup" title="raise (PgUp)">&#9650;</button></div><div class="row"><button id="xyclr">clear move</button> <button id="zclr">clear height</button> <button id="aclr">clear both</button></div>`;
+  const real = [...sel].filter(m => !m.gen);
+  const one0 = sel.size === 1 ? [...sel][0] : null;
+  if (one0 && !one0.gen) {
+    const tt = tiltTotal(one0), r = tiltRise(one0, tt), tb = tiltRise(one0, tiltBase(one0));
+    h += `<div class="row">Tilt rise X <input type="number" id="tin-x" step="0.25" style="width:5.5em"> Y <input type="number" id="tin-y" step="0.25" style="width:5.5em"> <span class="dim">cells, edge to edge (${tfmt(tt.x)}, ${tfmt(tt.y)} per cell)</span></div>`;
+    h += `<div class="dim">tilt in this build ${zfmt(tb.x)}, ${zfmt(tb.y)}; edit ${zfmt(r.x - tb.x)}, ${zfmt(r.y - tb.y)}${swm[one0.name] ? (() => { const f = fitTrendPlane(swm[one0.name], tiltOf(one0), wetFn(one0)); return f.ok ? '; floor grade now ' + zfmt(f.ax * (one0.w - 1)) + ', ' + zfmt(f.ay * (one0.h - 1)) + ' (R&sup2; ' + f.r2.toFixed(2) + ')' : ''; })() : ''}</div>`;
+  }
+  if (real.length) h += `<div class="row"><button id="tdn-x" title="[ : the east side down">&#9664; X</button><button id="tup-x" title="] : the east side up">X &#9654;</button> <button id="tdn-y" title="; : the north side down">&#9660; Y</button><button id="tup-y" title="' : the north side up">Y &#9650;</button> <button id="tclr" title="drop the tilt edit of the selection">reset tilt</button> <button id="tfit" title="fit a plane to the walkable dry floor and cancel it: terraces stay, only the map-wide grade goes">auto-untilt</button></div>`;
   h += `<div class="row"><button id="mall">Match selection to all neighbours</button></div>`;
   $('sel').innerHTML = h;
   const one = sel.size === 1 ? [...sel][0] : null;
@@ -426,15 +462,27 @@ function panel() {
   $('zup').onclick = () => nudge(+$('step').value); $('zdn').onclick = () => nudge(-$('step').value);
   $('zclr').onclick = () => { pushUndo(); for (const m of sel) m.dz = 0; draw(); save(); };
   $('xyclr').onclick = () => { pushUndo(); for (const m of sel) resetXY(m); draw(); save(); };
-  $('aclr').onclick = () => { pushUndo(); for (const m of sel) { m.dz = 0; resetXY(m); } draw(); save(); };
+  $('aclr').onclick = () => { pushUndo(); for (const m of sel) { m.dz = 0; m.dtx = 0; m.dty = 0; resetXY(m); } draw(); save(); };
+  const ts = () => +$('tstep').value;
+  if ($('tdn-x')) {
+    $('tdn-x').onclick = () => tiltNudge(-ts(), 0); $('tup-x').onclick = () => tiltNudge(ts(), 0);
+    $('tdn-y').onclick = () => tiltNudge(0, -ts()); $('tup-y').onclick = () => tiltNudge(0, ts());
+    $('tclr').onclick = () => { pushUndo(); for (const m of sel) { m.dtx = 0; m.dty = 0; } draw(); save(); };
+    $('tfit').onclick = () => { pushUndo(); let bad = 0; for (const m of sel) if (!m.gen) { const f = autoUntilt(m); if (!f || !f.ok) bad++; } draw(); save(); if (bad) $('v3info').textContent = bad + ' map(s) have too few walkable floor tiles (or are still loading) to fit a plane'; };
+  }
+  if ($('tin-x')) {
+    const m1 = one0, set = () => { const vx = parseFloat($('tin-x').value), vy = parseFloat($('tin-y').value); if (!Number.isFinite(vx) || !Number.isFinite(vy)) return; const b = tiltBase(m1); pushUndo(); m1.dtx = tround(vx / Math.max(1, m1.w - 1) - b.x); m1.dty = tround(vy / Math.max(1, m1.h - 1) - b.y); draw(); save(); };
+    const r1 = tiltRise(m1, tiltTotal(m1)); $('tin-x').value = zfmt(r1.x); $('tin-y').value = zfmt(r1.y);
+    $('tin-x').onchange = $('tin-y').onchange = set;
+  }
   $('mall').onclick = () => matchAll();
   for (const b of $('sel').querySelectorAll('button[data-m]')) b.onclick = () => matchTo(byName[b.dataset.m], byName[b.dataset.o]);
   for (const td of $('sel').querySelectorAll('td[data-f]')) td.onclick = () => { const [a, b] = td.dataset.f.split('|'); if (viewMode === 'plan') setView('split'); P3.focusSeam(a, b); };
 }
 
 // ---- editing
-function pushUndo() { undo.push(maps.map(m => [m, m.dz, m.dx, m.dy])); if (undo.length > 200) undo.shift(); }
-function doUndo() { const r = undo.pop(); if (!r) return; for (const [m, dz, dx, dy] of r) { m.dz = dz; m.dx = dx; m.dy = dy; setPos(m); } draw(); save(); }
+function pushUndo() { undo.push(maps.map(m => [m, m.dz, m.dx, m.dy, m.dtx || 0, m.dty || 0])); if (undo.length > 200) undo.shift(); }
+function doUndo() { const r = undo.pop(); if (!r) return; for (const [m, dz, dx, dy, dtx, dty] of r) { m.dz = dz; m.dx = dx; m.dy = dy; m.dtx = dtx || 0; m.dty = dty || 0; setPos(m); } draw(); save(); }
 function resetXY(m) { m.dx = 0; m.dy = 0; setPos(m); for (const c of children(m)) if (!ovOf(c)[0] && !ovOf(c)[1]) { c.dx = 0; c.dy = 0; setPos(c); } }
 // move whole maps (and the strips named after them, unless the layout override moves those itself)
 function moveMaps(list, dx, dy, record = true) {
@@ -494,16 +542,17 @@ function matchAll() {
 // the file the editor shows (the same file the draft makes and the tile editor exports): see sync.js
 function currentOffsets() { return mapsToFile(maps, idx).z; }
 function currentMoves() { return mapsToFile(maps, idx).moves; }
-function exportYaml() { const f = mapsToFile(maps, idx); $('yaml').value = lxExport(f.moves, f.z, new Date().toISOString().slice(0, 16) + 'Z'); }
+function exportYaml() { const f = mapsToFile(maps, idx); $('yaml').value = lxExport(f.moves, f.z, new Date().toISOString().slice(0, 16) + 'Z', f.tilts); }
 function applyEdits(edits) { // the shared draft changed (another tab or device, or a reset): show it
-  for (const m of maps) { const e = edits[m.name]; m.dx = e.dx; m.dy = e.dy; m.dz = m.gen ? 0 : e.dz; setPos(m); }
+  for (const m of maps) { const e = edits[m.name]; m.dx = e.dx; m.dy = e.dy; m.dz = m.gen ? 0 : e.dz; m.dtx = m.gen ? 0 : (e.dtx || 0); m.dty = m.gen ? 0 : (e.dty || 0); setPos(m); }
   if (ready) { draw(); exportYaml(); }
 }
 function importYaml() {
-  const { moves, z, hasMoves, hasZ } = lxImport($('yaml').value);
+  const { moves, z, tilts, hasMoves, hasZ, hasTilts } = lxImport($('yaml').value);
   const f = mapsToFile(maps, idx);
   if (hasMoves) f.moves = moves;
   if (hasZ) f.z = z;
+  if (hasTilts) f.tilts = tilts;
   pushUndo();
   applyEdits(fileToEdits(f, maps, idx));
   draw(); save();
@@ -567,6 +616,8 @@ window.addEventListener('keydown', e => {
   const k = { PageUp: s, PageDown: -s }[e.key];
   if (k !== undefined) { e.preventDefault(); nudge(k); return; }
   // arrows move the selection in x / y (Shift = 10 cells); Alt+Up / Alt+Down change its height instead
+  const tk = { BracketLeft: [-1, 0], BracketRight: [1, 0], Semicolon: [0, -1], Quote: [0, 1] }[e.code];
+  if (tk && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); const ts = +$('tstep').value * (e.shiftKey ? 10 : 1); tiltNudge(tk[0] * ts, tk[1] * ts); return; }
   const ar = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
   if (ar) {
     e.preventDefault();
@@ -576,7 +627,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { sel.clear(); draw(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); }
   if (e.key === 'f' || e.key === 'F') { e.preventDefault(); fit(); }
-  if (e.key === '0') { e.preventDefault(); if (sel.size) { pushUndo(); for (const m of sel) { m.dz = 0; resetXY(m); } draw(); save(); } }
+  if (e.key === '0') { e.preventDefault(); if (sel.size) { pushUndo(); for (const m of sel) { m.dz = 0; m.dtx = 0; m.dty = 0; resetXY(m); } draw(); save(); } }
   if (e.key === 'm' || e.key === 'M') { e.preventDefault(); matchAll(); }
   if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setView({ plan: 'split', split: 'd3', d3: 'plan' }[viewMode]); }
 });
@@ -586,7 +637,7 @@ $('undo').onclick = doUndo;
 $('exp').onclick = exportYaml;
 $('imp').onclick = importYaml;
 $('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'seamless-edits.yaml'; a.click(); };
-$('dlz').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zExport(currentOffsets())], { type: 'text/yaml' })); a.download = 'z-override.yaml'; a.click(); };
+$('dlz').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zExport(currentOffsets(), mapsToFile(maps, idx).tilts)], { type: 'text/yaml' })); a.download = 'z-override.yaml'; a.click(); };
 for (const id of ['step', 'heat', 'tex', 'wat']) $(id).onchange = draw;
 $('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
 $('find').onkeydown = e => { if (e.key === 'Enter') selectName($('find').value.trim()); };
@@ -622,7 +673,7 @@ function fit() {
 }
 fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   idx = j; zov = j.z_override || {}; seams = j.z_seams || [];
-  maps = j.maps.map(m => ({ ...m, cls: m.class, dz: 0, dx: 0, dy: 0, x0: m.x, y0: m.y, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
+  maps = j.maps.map(m => ({ ...m, cls: m.class, dz: 0, dx: 0, dy: 0, dtx: 0, dty: 0, x0: m.x, y0: m.y, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
   for (const m of maps) byName[m.name] = m;
   const groups = [...new Set(maps.map(m => m.group))].sort((a, b) => a - b);
   const title = {}, counts = {};
@@ -630,6 +681,7 @@ fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   $('group').innerHTML = groups.map(g => `<option value="${g}">${g}: ${counts[g]} maps (${title[g]}...)</option>`).join('');
   sync = seamSyncStart({ idx, data: DATA, maps, apply: applyEdits, mount: $('syncbox'), onRemote: () => { undo.length = 0; }, onLocalReset: pushUndo, server: P.get('sync') !== '0' });
   for (const e of (P.get('edit') || '').split(',')) { const [n, v] = e.split(':'); if (byName[n] && +v) byName[n].dz = +v; }
+  for (const e of (P.get('tilt') || '').split(',')) { const [n, a, b] = e.split(':'); const m = byName[n]; if (m && !m.gen && (+a || +b)) { m.dtx = tround((+a || 0) / Math.max(1, m.w - 1)); m.dty = tround((+b || 0) / Math.max(1, m.h - 1)); } } // ?tilt=map:riseX:riseY
   for (const e of (P.get('move') || '').split(',')) { const [n, a, b] = e.split(':'); if (byName[n] && (+a || +b)) moveMaps([byName[n]], +a || 0, +b || 0, false); }
   group = groups[0];
   if (P.get('sel') && byName[P.get('sel')]) { const m = byName[P.get('sel')]; group = m.group; setSelection(m); }

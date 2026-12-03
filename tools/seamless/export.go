@@ -56,7 +56,10 @@ type viewerIndex struct {
 	// input: it exports these plus its own edits); ZSeams are the joins
 	// whose floor heights the editor compares live (t508u).
 	ZOverride map[string]float64 `json:"z_override,omitempty"`
-	ZSeams    []ZSeam            `json:"z_seams,omitempty"`
+	// TiltOverride is the planar tilts already added to the cell heights (and so baked into the .swm files):
+	// the height editor exports these plus its own tilt edits (t524u).
+	TiltOverride map[string]TiltXY `json:"tilt_override,omitempty"`
+	ZSeams       []ZSeam           `json:"z_seams,omitempty"`
 }
 
 type viewerPreset struct {
@@ -516,6 +519,12 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		idx.ZOverride = map[string]float64{}
 		for n, d := range w.ZOverride {
 			idx.ZOverride[n] = d
+		}
+	}
+	if len(w.TiltOverride) > 0 {
+		idx.TiltOverride = map[string]TiltXY{}
+		for n, t := range w.TiltOverride {
+			idx.TiltOverride[n] = t
 		}
 	}
 	gen := map[string]string{}

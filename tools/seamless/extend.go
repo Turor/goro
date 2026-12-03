@@ -75,6 +75,9 @@ func applyDrawnGaps(w *World, z map[string]float64, isNew map[string]bool) GapFi
 		if w.OnlyGaps != nil && !w.OnlyGaps[k] {
 			continue
 		}
+		if w.PortalPairs[k] {
+			continue // t525u: a portal-only pair gets no extension, transition or strip
+		}
 		seen[k] = true
 		gf := fillOneDrawnGap(w, z, isNew, p, side, g)
 		rep.Seams = append(rep.Seams, gf)
