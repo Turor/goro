@@ -183,7 +183,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
     const zs = set.map(zeff);
     cam.tx = (x0 + x1) / 2; cam.ty = (y0 + y1) / 2; cam.tz = zs.reduce((a, b) => a + b, 0) / zs.length;
     anchor = { x: cam.tx, y: cam.ty, z: cam.tz };
-    cam.dist = Math.max(80, Math.max(x1 - x0, y1 - y0) * 1.25);
+    cam.dist = Math.max(80, Math.max(x1 - x0, y1 - y0) * 1.6);
     if (kind === 'top') { cam.yaw = 0; cam.pitch = 1.5; opt.ortho = true; }
     else if (kind === 'iso') { cam.yaw = Math.PI / 4; cam.pitch = 0.6155; opt.ortho = true; }
     else { cam.yaw = 0.55; cam.pitch = 0.6; opt.ortho = false; }
