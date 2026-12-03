@@ -164,6 +164,20 @@ join A* walked are green markers (`[valley ok]` in the seam list). The counts ar
   so generated maps follow. Offsets for generated maps, portal-only maps and unknown
   names are ignored and listed in `plan-report.json` (`z_offsets`).
 
+### Projected view of the height editor (t509u)
+
+- `height.html` has a Plan / Split / 3D switch (V cycles). The 3D pane (`proj-gl.js`, plain WebGL2, no
+  libraries, no network) draws the selected map and the maps touching it from the per-map `.swm`
+  heightfields the editor already streams (no new data): terrain draped with the baked albedo
+  (or by height / plain, optional contours), a water plane per map at its live level, the drawn-box
+  outlines, and every seam between drawn boxes as edge lines and curtains coloured by the step at each
+  edge cell. Edits move the maps through a uniform, so nothing is rebuilt per edit.
+- Orbit (left drag), pan (right / middle / Shift drag), zoom (wheel), Oblique / Iso / Top / Seam side /
+  Focus seam presets, a seam picker, vertical exaggeration, and an elevation profile cut across the
+  chosen seam (slider for the cut position, span 20-160 cells) with both water planes.
+- `proj-lib.js` holds the pure parts (`.swm` parsing, bilinear sampling, mesh indices, seam contacts,
+  edge samples, profile, camera maths); `heighteditor3d_test.go` runs it under node.
+
 ## 3D pilot viewer (`viewer/`)
 
 A Godot 4.3 project (GL Compatibility, so it also exports to the web).

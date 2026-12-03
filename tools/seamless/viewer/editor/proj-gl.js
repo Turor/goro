@@ -266,16 +266,17 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
       const isFocus = fc === c, mine = sel.has(c.A) || sel.has(c.B);
       for (let i = 0; i < samp.length; i++) {
         const s = samp[i], both = s.wa && s.wb;
-        const col = both ? stepRGB(s.step) : [0.55, 0.55, 0.6];
+        const col = stepRGB(s.step); // dimmer where an edge cell is not walkable
+        const dim = both ? 1 : 0.5;
         const a = rel(s.pa[0], s.pa[1], s.ha), b = rel(s.pb[0], s.pb[1], s.hb);
-        const lc = [col[0], col[1], col[2], mine ? 1 : 0.6];
+        const lc = [col[0], col[1], col[2], (mine ? 1 : 0.6) * dim];
         if (i) {
           const q = samp[i - 1], qa = rel(q.pa[0], q.pa[1], q.ha), qb = rel(q.pb[0], q.pb[1], q.hb);
-          const qc = q.wa && q.wb ? stepRGB(q.step) : [0.55, 0.55, 0.6];
-          push(lin, qa, [qc[0], qc[1], qc[2], mine ? 1 : 0.6]); push(lin, a, lc);
-          push(lin, qb, [qc[0], qc[1], qc[2], mine ? 1 : 0.6]); push(lin, b, lc);
+          const qc = stepRGB(q.step), qd = q.wa && q.wb ? 1 : 0.5;
+          push(lin, qa, [qc[0], qc[1], qc[2], (mine ? 1 : 0.6) * qd]); push(lin, a, lc);
+          push(lin, qb, [qc[0], qc[1], qc[2], (mine ? 1 : 0.6) * qd]); push(lin, b, lc);
           if (opt.curtain && (mine || isFocus)) {
-            const al = isFocus ? 0.7 : 0.4, c1 = [qc[0], qc[1], qc[2], al], c2c = [col[0], col[1], col[2], al];
+            const al = (isFocus ? 0.8 : 0.45) * Math.max(dim, qd), c1 = [qc[0], qc[1], qc[2], al], c2c = [col[0], col[1], col[2], al];
             push(tri, qa, c1); push(tri, qb, c1); push(tri, b, c2c); push(tri, qa, c1); push(tri, b, c2c); push(tri, a, c2c);
           }
         }
