@@ -493,14 +493,14 @@ $('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a
 for (const id of ['step', 'heat', 'tex', 'wat']) $(id).onchange = draw;
 $('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
 $('find').onkeydown = e => { if (e.key === 'Enter') selectName($('find').value.trim()); };
-let viewMode = 'split';
+let viewMode = 'split', fitHidden = false;
 function setView(v) {
   if (!['plan', 'split', 'd3'].includes(v)) v = 'split';
   viewMode = v; $('views').className = v;
   for (const m of ['plan', 'split', 'd3']) $('vm-' + m).classList.toggle('on', m === v);
   try { localStorage.setItem('sv-h-view', v); } catch (e) { /* private mode */ }
   P3.setVisible(v !== 'plan');
-  if (idx) draw();
+  if (idx && v !== 'd3' && fitHidden) { fitHidden = false; fit(); } else if (idx) draw();
 }
 for (const m of ['plan', 'split', 'd3']) $('vm-' + m).onclick = () => setView(m);
 function onViewChange() { if (idx) draw(); }
@@ -509,7 +509,7 @@ window.addEventListener('resize', onViewChange);
 if (window.visualViewport) visualViewport.addEventListener('resize', onViewChange);
 function fit() {
   const l = inGroup(); if (!l.length) return;
-  resizeCanvas();
+  resizeCanvas(); fitHidden = cv.clientWidth < 10;
   const x0 = Math.min(...l.map(m => m.x)), x1 = Math.max(...l.map(m => m.x + m.w));
   const y0 = Math.min(...l.map(m => m.y)), y1 = Math.max(...l.map(m => m.y + m.h));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2;
