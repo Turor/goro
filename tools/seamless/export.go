@@ -47,7 +47,11 @@ type viewerIndex struct {
 	// it exports these plus the moves made in the editor). Drawn is each
 	// map's drawn-edge box, local cells [west, south, east, north].
 	Override map[string][2]int `json:"override,omitempty"`
-	Drawn    map[string][4]int `json:"drawn,omitempty"`
+	// LayoutSnaps is the share of Override that came from layout_snaps: the plan
+	// adds those again on top of layout_override, so an editor export subtracts
+	// them (t510u).
+	LayoutSnaps map[string][2]int `json:"layout_snaps,omitempty"`
+	Drawn       map[string][4]int `json:"drawn,omitempty"`
 	// ZOverride is the vertical offsets already applied (height editor
 	// input: it exports these plus its own edits); ZSeams are the joins
 	// whose floor heights the editor compares live (t508u).
@@ -498,6 +502,14 @@ func exportViewer(a *Archive, w *World, res []PlanResult, focus []PlanFocus, dir
 		idx.Override = map[string][2]int{}
 		for n, d := range w.Override {
 			idx.Override[n] = [2]int{d.X, d.Y}
+		}
+	}
+	if len(w.Snaps) > 0 {
+		idx.LayoutSnaps = map[string][2]int{}
+		for n, d := range w.Snaps {
+			if _, applied := w.Override[n]; applied {
+				idx.LayoutSnaps[n] = [2]int{d.X, d.Y}
+			}
 		}
 	}
 	if len(w.ZOverride) > 0 {
