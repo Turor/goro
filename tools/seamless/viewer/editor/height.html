@@ -194,10 +194,11 @@ function resizeCanvas() {
 }
 function setCursor() { cv.style.cursor = (space || (drag && drag.pan)) ? (drag && drag.pan ? 'grabbing' : 'grab') : (drag && drag.h ? 'ns-resize' : drag && drag.xy ? 'move' : 'default'); }
 
-function box(m) {
+function boxAt(m, x, y) {
   const d = (idx.drawn && idx.drawn[m.name]) || [0, 0, m.w - 1, m.h - 1];
-  return { x0: m.x + d[0], y0: m.y + d[1], x1: m.x + d[2], y1: m.y + d[3] };
+  return { x0: x + d[0], y0: y + d[1], x1: x + d[2], y1: y + d[3] };
 }
+function box(m) { return boxAt(m, m.x, m.y); }
 function inter(a, b) { return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) }; }
 function inGroup() { return maps.filter(m => m.group === group); }
 function parentOf(m) { // the real map a generated map follows
@@ -296,13 +297,30 @@ function seamsOf(m) { return seamList().filter(s => s.a === m.name || s.b === m.
 // holds (one side moved relative to the other) or the build had none and a selected map is on it
 function relMoved(s) { const a = byName[s.a], b = byName[s.b]; return a.dx !== b.dx || a.dy !== b.dy; }
 function isLive(s) { return !s.via && (relMoved(s) || (s.u && (sel.has(byName[s.a]) || sel.has(byName[s.b])))); }
-function sideOf(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m) }; }
+const watPix = {};
+function wetFn(m) { // painted water of a map as a (local cell) -> bool lookup, once its water layer is loaded
+  const c = wat[m.name]; if (!c) return null;
+  if (!watPix[m.name]) watPix[m.name] = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  const id = watPix[m.name];
+  return (lx, ly) => {
+    const px = Math.min(id.width - 1, Math.max(0, Math.floor(lx / m.w * id.width))), py = Math.min(id.height - 1, Math.max(0, Math.floor((1 - ly / m.h) * id.height)));
+    return id.data[(py * id.width + px) * 4 + 3] > 0;
+  };
+}
+function sideOf(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m), wet: wetFn(m) }; }
 function liveStep(s) {
   const a = byName[s.a], b = byName[s.b];
   if (!swm[s.a] || !swm[s.b]) { loadTex(a); loadTex(b); return null; }
   const ct = contactOf(box(a), box(b)); if (!ct) return null;
-  const st = edgeSamples(ct, sideOf(a), sideOf(b), 4).filter(q => q.wa && q.wb).map(q => q.step);
-  return st.length >= 3 ? median(st) : null;
+  const f = floorStep(ct, sideOf(a), sideOf(b));
+  if (!f) return null;
+  if (s.u) return f.step;
+  // a join the build measured: its number plus how much this browser measure changed since the maps were
+  // where the build had them, so a move starts from the build's own figure
+  const A0 = { ...sideOf(a), m: { x: a.x0, y: a.y0 }, b: boxAt(a, a.x0, a.y0) }, B0 = { ...sideOf(b), m: { x: b.x0, y: b.y0 }, b: boxAt(b, b.x0, b.y0) };
+  const ct0 = contactOf(A0.b, B0.b), f0 = ct0 && floorStep(ct0, A0, B0);
+  if (!f0) return f.step;
+  return seamStep(s, zeff(a), zeff(b)) + (f.step - f0.step);
 }
 function stepOf(s) {
   if (isLive(s)) return liveStep(s);

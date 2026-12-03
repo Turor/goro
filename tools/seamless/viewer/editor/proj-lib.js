@@ -40,6 +40,12 @@ function walkAt(g, lx, ly) {
   return (g.walk[r * g.w + c] & 1) === 1;
 }
 
+// hiddenAt is whether the nearest sample is hidden (bit 1 of the walk byte: past a blended seam).
+function hiddenAt(g, lx, ly) {
+  const c = clampv(Math.round(lx / g.step), 0, g.w - 1), r = clampv(Math.round(ly / g.step), 0, g.h - 1);
+  return (g.walk[r * g.w + c] & 2) === 2;
+}
+
 // meshIndices lists the triangles of the heightfield inside the drawn box (local cells
 // [west, south, east, north], inclusive); a quad is dropped when two or more of its corners
 // are hidden (bit 1: past a blended seam, the neighbour draws that surface).
@@ -122,6 +128,28 @@ function sideHeight(S, wx, wy) { // world height and walkability at a world poin
   return { h: heightAt(S.g, lx, ly) + S.z, walk: walkAt(S.g, lx, ly) };
 }
 function seamPoint(ct, t) { return ct.axis === 'x' ? [ct.pos, t] : [t, ct.pos]; }
+
+// floorStep is the pipeline's seam measure (level.go seamFloors) done in the browser for a join the
+// build has not measured, or that moved: per line across the seam the first walkable dry cell within
+// 24 cells of each side's drawn edge (border hills keep the floor a few cells back), then the median
+// of B's floors minus A's. A side may carry wet(lx, ly), true on painted water (maps whose water
+// is a grid, not a plane). Null when either side has fewer than 6 lines with a floor.
+function floorStep(ct, A, B) {
+  const ha = [], hb = [];
+  const take = (S, low, t, out) => {
+    for (let d = 0; d < 24; d++) {
+      const wx = ct.axis === 'x' ? (low ? S.b.x1 + 0.5 - d : S.b.x0 + 0.5 + d) : t + 0.5;
+      const wy = ct.axis === 'x' ? t + 0.5 : (low ? S.b.y1 + 0.5 - d : S.b.y0 + 0.5 + d);
+      const lx = wx - S.m.x, ly = wy - S.m.y;
+      if (lx < 0 || ly < 0 || lx >= S.g.w * S.g.step || ly >= S.g.h * S.g.step) return;
+      const h = heightAt(S.g, lx, ly);
+      if (walkAt(S.g, lx, ly) && !hiddenAt(S.g, lx, ly) && (S.g.lvl === null || h >= S.g.lvl) && !(S.wet && S.wet(lx, ly))) { out.push(h + S.z); return; }
+    }
+  };
+  for (let t = Math.ceil(ct.lo); t < ct.hi; t++) { take(A, ct.lowIsA, t, ha); take(B, !ct.lowIsA, t, hb); }
+  if (ha.length < 6 || hb.length < 6) return null;
+  return { step: median(hb) - median(ha), n: Math.min(ha.length, hb.length) };
+}
 
 // edgeSamples walks the seam every `len` cells and reads each side's edge height. step is the
 // climb walking from A to B (the editor's seam step is the same difference).
