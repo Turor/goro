@@ -192,10 +192,10 @@ function tiltNudge(rx, ry, record = true) { // add a rise (cells, edge to edge) 
 }
 function autoUntilt(m) { // cancel the map-wide grade of the displayed terrain: a plane through the walkable dry floor
   const g = swm[m.name]; if (!g) { loadTex(m); return null; }
-  const f = fitTrendPlane(g, tiltOf(m), wetFn(m));
-  if (!f.ok) return f;
-  m.dtx = tround((m.dtx || 0) - f.ax); m.dty = tround((m.dty || 0) - f.ay);
-  return f;
+  const r = untiltFit(g, tiltOf(m), wetFn(m), m.w, m.h);
+  if (!r.ok) return r.first;
+  m.dtx = tround(r.ax); m.dty = tround(r.ay);
+  return r.first;
 }
 function waterW(m) { return m.wl === undefined ? null : m.wl + zeff(m); }
 

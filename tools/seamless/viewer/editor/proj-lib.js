@@ -119,6 +119,24 @@ function neighbourSets(items, seams) {
   return out;
 }
 
+// untiltFit is "auto-untilt": the edit tilt (slopes in height per cell) that cancels the map-wide grade of what
+// is displayed, starting from the tilt tl0 already shown (null for none). A dry map is exact in one pass; under a
+// water plane the tilt is scaled down near the water, so a pass cancels only part of the grade and the fit is
+// repeated (at most 8 passes, until under 0.1 cell of rise is left). first / last are the fits before and after.
+function untiltFit(g, tl0, wet, w, h) {
+  const cx = (w - 1) / 2, cy = (h - 1) / 2, wl = g.lvl === null || g.lvl === undefined ? null : g.lvl;
+  const first = fitTrendPlane(g, tl0, wet);
+  if (!first.ok) return { ok: false, ax: tl0 ? tl0.ax : 0, ay: tl0 ? tl0.ay : 0, first, last: first, passes: 0 };
+  let ax = tl0 ? tl0.ax : 0, ay = tl0 ? tl0.ay : 0, last = first, passes = 0;
+  for (; passes < 8; passes++) {
+    if (Math.hypot(last.ax * (w - 1), last.ay * (h - 1)) < 0.1) break;
+    ax -= last.ax; ay -= last.ay;
+    const nx = fitTrendPlane(g, { ax, ay, cx, cy, wl }, wet);
+    if (!nx.ok) break;
+    last = nx;
+  }
+  return { ok: true, ax, ay, first, last, passes };
+}
 // A side of a seam: {g: parsed swm, m: {x, y}, b: drawn box in world cells, z: world offset, tl: tilt edit (below) or null}.
 function sidePoint(S, wx, wy) { // the nearest point of the side's drawn box
   return [clampv(wx, S.b.x0, S.b.x1 + 1), clampv(wy, S.b.y0, S.b.y1 + 1)];
