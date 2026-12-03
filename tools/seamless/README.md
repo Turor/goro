@@ -245,3 +245,35 @@ ends in `-height`.
 `blender/import_blend.py` turns a sculpted .blend into
 `overrides/sculpt-*.npz`, which `plan.yaml` `sculpt:` applies (`sculpt.go`,
 report in `<out>/sculpt-report.md`). See `blender/README.md`.
+
+### Shared drafts between the two editors (t515u)
+
+- The tile editor and the height editor share one working state, the *draft*: whole-map moves
+  and whole-map vertical offsets, absolute (the values the combined export holds), each entry
+  stamped with a logical time (`viewer/editor/sync.js`). Both editors read the published index,
+  put the draft on top, and write every change back. Both export the same file
+  (`seamless-edits.yaml`: `moves` plus `z_offsets`, `layout_snaps` left out so the plan adds
+  them once) and both import it.
+- Same browser: the draft lives in `localStorage` (`sv-draft-v1:<data dir>`) and every change is
+  announced on a `BroadcastChannel` (plus the `storage` event), so a move in one tab shows up
+  in the other at once and survives a reload. Edits from the older editor builds (per-page
+  deltas) are migrated once.
+- Other devices: on the design-doc origin the draft is also kept by a small server store,
+  `GET` / `PUT /api/seamless/draft` (`draftserver/seamless_draft.py`, called by design-doc's
+  `app.py`). Clients push after a change (debounced) and poll every 5 s. Entries merge per map
+  and per field, newest stamp wins, on both sides, so a push never loses a newer edit made
+  elsewhere and merging is order independent. The store is one JSON file, validated (map-name
+  pattern, integer moves, bounded heights, at most 1000 entries per section, 64 KB body, JSON
+  only, cross-site requests refused), written atomically, with a timestamped backup of the
+  previous state at most once a minute (always before a reset), the newest 300 kept.
+- *Reset to published* is a newer "no edit" stamp on every drafted entry, so it clears every tab
+  and device and is not undone by an older edit from a device that was offline. *Drafted edits*
+  shows how many maps are moved and how many heights changed, and the page title carries the
+  count. Edits are absolute, so after an export is applied and republished the same draft does
+  nothing twice; a draft started on an older build says so and offers the reset.
+- `draftserver/draft_to_yaml.js <index.json> <draft.json>` writes the combined file from a
+  stored draft with the editors' own code, so an export does not need the browser's Download.
+- Tests: `editorsync_test.go` (node: file round trip, merge laws, two devices, reset, republish,
+  sanitising, migration), `editorsync_browser_test.go` (the browser layer with simulated tabs and
+  devices against the real store behind a real http server, the store's python unit tests, the
+  CLI).

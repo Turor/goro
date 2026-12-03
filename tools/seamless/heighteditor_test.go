@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// runHeightLib runs the pure helpers of viewer/editor/height.html (the zlib
+// runHeightLib runs the pure helpers of viewer/editor/sync.js and height.html (the zlib
 // script) in node and returns the JSON the snippet prints. Skipped when node
 // is not installed.
 func runHeightLib(t *testing.T, snippet string) []byte {
@@ -27,9 +27,13 @@ func runHeightLib(t *testing.T, snippet string) []byte {
 	if m == nil {
 		t.Fatal("no zlib script in height.html")
 	}
+	sync, err := os.ReadFile(filepath.Join("viewer", "editor", "sync.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := t.TempDir()
 	lib := filepath.Join(d, "lib.js")
-	if err := os.WriteFile(lib, m[1], 0o644); err != nil {
+	if err := os.WriteFile(lib, append(append(sync, 10), m[1]...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	prog := `const vm=require('vm'),fs=require('fs');
