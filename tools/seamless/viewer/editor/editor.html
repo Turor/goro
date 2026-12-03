@@ -36,7 +36,7 @@
   <div class="row"><input id="find" placeholder="find map (Enter)" style="width: 60%"> <button id="undo">Undo</button></div>
   <h2>Selection</h2>
   <div id="sel" class="dim">Click a map. Ctrl/Cmd-click adds to the selection.</div>
-  <h2>Layout override</h2>
+  <h2>Layout + height file</h2>
   <div class="row"><button id="exp">Export yaml</button><button id="dl">Download</button><button id="imp">Import yaml</button></div>
   <div id="syncbox"></div>
   <textarea id="yaml" spellcheck="false"></textarea>
@@ -47,8 +47,11 @@
     Blue is the map's water plane (the ground texture under water often looks like sand or grass; the 3D viewer and this overlay show the plane). White box: drawn terrain (what the solver tiles). Edges: <span class="ok">green</span> flush with a neighbour,
     <span class="warn">orange</span> 1-3 cell gap, <span class="bad">red</span> overlap. Red fill: overlapping drawn terrain.
     Strips named <i>map_*</i> (extensions, connectors) move with their map, as in the solver.<br><br>
-    Export writes the cumulative moves (the ones already in this build plus yours) as
-    <code>layout-override-*.yaml</code>; put it next to plan.yaml and point <code>layout_override:</code> at it, then re-run the plan.
+    <b>Drafted edits are shared.</b> Every move you make here, and every move or height change in the height editor, is one working draft:
+    it appears in every open tab of this browser at once, survives a reload, and (on the design page) follows you to your other devices within a few seconds.
+    Nothing is published until you export and I apply it. <i>Reset to published</i> drops the whole draft everywhere.<br><br>
+    Export writes the same combined file as the height editor: the cumulative moves (the ones already in this build plus yours) and the whole-map <code>z_offsets</code>
+    (<code>seamless-edits.yaml</code>); put it next to plan.yaml and point <code>layout_override:</code> and <code>z_offsets:</code> at it, then re-run the plan.
   </div>
 </div>
 <script src="sync.js"></script>
