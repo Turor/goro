@@ -128,7 +128,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
   function renderSet() {
     const sm = [...sel];
     if (!sm.length) return [];
-    const out = new Set(sm), g = inGroup();
+    const out = new Set(sm), g = maps;
     let front = sm;
     for (let ring = 0; ring < (opt.ring2 ? 2 : 1); ring++) {
       const next = [];

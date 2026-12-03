@@ -124,7 +124,7 @@ function zImport(text) {
 // the step a walker meets crossing seam s from a to b: floor of b minus floor of a, world
 function seamStep(s, za, zb) { return (s.lb + zb) - (s.la + za); }
 function stepClass(d) { const a = Math.abs(d); return a < 0.5 ? 'ok' : a < 1.5 ? 'mid' : a <= 3 ? 'warn' : 'bad'; }
-const STEP_COLOR = { ok: '#5d5', mid: '#cd5', warn: '#ffb347', bad: '#f55' };
+const STEP_COLOR = { ok: '#5d5', mid: '#cd5', warn: '#ffb347', bad: '#f55', na: '#8a8f98' };
 // offset to add to map `who` (a or b of s) so the seam step becomes 0, the other side fixed
 function matchDelta(s, who, za, zb) { const d = seamStep(s, za, zb); return who === s.b ? -d : d; }
 function heatColor(t, a) { t = Math.min(1, Math.max(0, t)); return 'hsla(' + Math.round(240 - 240 * t) + ',75%,50%,' + a + ')'; }
@@ -227,9 +227,17 @@ async function loadTex(m) {
 }
 
 // ---- seams: live step, geometry, issues
-function seamList() { return seams.filter(s => byName[s.a] && byName[s.b]); }
+// joins = touching pairs (any group; measured when the build has a floor there) + bridges via a
+// generated map; cached on the drawn boxes so moving a map recomputes them
+let joinKey = '', joinCache = [];
+function seamList() {
+  const items = maps.map(m => ({ name: m.name, b: box(m) }));
+  const k = items.map(i => i.b.x0 + ',' + i.b.y0 + ',' + i.b.x1 + ',' + i.b.y1).join(';');
+  if (k !== joinKey || joinCache.src !== seams) { joinCache = joinRows(items, seams); joinCache.src = seams; joinKey = k; }
+  return joinCache;
+}
 function seamsOf(m) { return seamList().filter(s => s.a === m.name || s.b === m.name); }
-function stepOf(s) { return seamStep(s, zeff(byName[s.a]), zeff(byName[s.b])); }
+function stepOf(s) { return s.u ? null : seamStep(s, zeff(byName[s.a]), zeff(byName[s.b])); }
 function seamLine(s) { // world line [x0,y0,x1,y1] to draw this join along
   const a = box(byName[s.a]), b = box(byName[s.b]);
   if (!s.via) {
@@ -251,6 +259,7 @@ function issues(m) {
   const out = [];
   const zm = zeff(m);
   for (const s of seamsOf(m)) {
+    if (s.u) continue;
     const other = byName[s.a === m.name ? s.b : s.a];
     const st = stepOf(s), mine = s.a === m.name ? s.la : s.lb, theirs = s.a === m.name ? s.lb : s.la;
     const via = s.via ? ` (through ${s.via})` : '';
@@ -310,14 +319,14 @@ function draw() {
   const inG = new Set(list.map(m => m.name));
   for (const s of seamList()) {
     if (!inG.has(s.a) || !inG.has(s.b)) continue;
-    const st = stepOf(s), cls = stepClass(st), ln = seamLine(s);
+    const st = stepOf(s), cls = st === null ? 'na' : stepClass(st), ln = seamLine(s);
     const mine = sel.has(byName[s.a]) || sel.has(byName[s.b]);
     cx.strokeStyle = STEP_COLOR[cls]; cx.lineWidth = mine ? 5 : 3;
-    if (s.via) cx.setLineDash([6, 5]);
+    if (s.via || s.u) cx.setLineDash([6, 5]);
     cx.beginPath(); cx.moveTo(sx(ln[0]), sy(ln[1])); cx.lineTo(sx(ln[2]), sy(ln[3])); cx.stroke();
     cx.setLineDash([]); cx.lineWidth = 1;
-    if (mine || (cls !== 'ok' && cam.z > 0.2) || cam.z > 0.9) {
-      const lx = sx((ln[0] + ln[2]) / 2), ly = sy((ln[1] + ln[3]) / 2), t = (st > 0 ? '+' : '') + zfmt(st);
+    if ((mine || (cls !== 'ok' && cls !== 'na' && cam.z > 0.2) || cam.z > 0.9) && !(s.u && !mine)) {
+      const lx = sx((ln[0] + ln[2]) / 2), ly = sy((ln[1] + ln[3]) / 2), t = st === null ? 'n/a' : (st > 0 ? '+' : '') + zfmt(st);
       cx.font = 'bold 12px system-ui'; const tw = cx.measureText(t).width;
       cx.fillStyle = 'rgba(0,0,0,0.75)'; cx.fillRect(lx - tw / 2 - 3, ly - 8, tw + 6, 16);
       cx.fillStyle = STEP_COLOR[cls]; cx.fillText(t, lx - tw / 2, ly + 4);
@@ -330,7 +339,7 @@ function draw() {
 function panel() {
   const list = inGroup();
   const inG = new Set(list.map(m => m.name));
-  const gs = seamList().filter(s => inG.has(s.a) && inG.has(s.b));
+  const gs = seamList().filter(s => !s.u && inG.has(s.a) && inG.has(s.b));
   const bad = gs.filter(s => Math.abs(stepOf(s)) > 3).length;
   const worst = gs.slice().sort((a, b) => Math.abs(stepOf(b)) - Math.abs(stepOf(a))).slice(0, 10);
   $('worst').innerHTML = (seams.length ? '' : '<tr><td class="dim">this data has no seam heights (rebuild with the t508u pipeline)</td></tr>') +
@@ -350,10 +359,13 @@ function panel() {
     const ss = seamsOf(m);
     h += '<table>';
     for (const s of ss) {
-      const other = byName[s.a === m.name ? s.b : s.a], st = stepOf(s) * (s.a === m.name ? 1 : -1);
-      h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${s.via ? ' <span class="dim">via ' + s.via + '</span>' : ''}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td><td><button data-m="${m.name}" data-o="${other.name}">match</button></td></tr>`;
+      const other = byName[s.a === m.name ? s.b : s.a];
+      const grp = other.group !== m.group ? ` <span class="dim">(group ${other.group})</span>` : '';
+      if (s.u) { h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${grp}</td><td class="dim" align="right" title="touching, but the build has no walkable dry floor on both sides of this edge to measure">n/a</td><td></td></tr>`; continue; }
+      const st = stepOf(s) * (s.a === m.name ? 1 : -1);
+      h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${grp}${s.via ? ' <span class="dim">via ' + s.via + '</span>' : ''}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td><td><button data-m="${m.name}" data-o="${other.name}">match</button></td></tr>`;
     }
-    if (!ss.length) h += '<tr><td class="dim">no measured joins (portal-only, or no walkable floor on the shared edge)</td></tr>';
+    if (!ss.length) h += '<tr><td class="dim">no touching maps (portal-only, or a gap over 3 cells)</td></tr>';
     h += '</table>';
     for (const [c, t] of issues(m)) h += `<div class="${c}">&#9888; ${t}</div>`;
   }
@@ -391,7 +403,7 @@ function matchDeltaFor(m, other) {
   if (m.wlist && other.wlist && m.wl !== undefined && other.wl !== undefined && $('wmatch').checked)
     return { d: waterW(other) - waterW(m), w: 3, how: 'water table' };
   let sw = 0, sd = 0;
-  for (const s of seamList().filter(s => (s.a === m.name && s.b === other.name) || (s.b === m.name && s.a === other.name))) {
+  for (const s of seamList().filter(s => !s.u && ((s.a === m.name && s.b === other.name) || (s.b === m.name && s.a === other.name)))) {
     const wt = Math.sqrt(Math.max(1, s.n));
     sw += wt; sd += wt * matchDelta(s, m.name, zeff(byName[s.a]), zeff(byName[s.b]));
   }
