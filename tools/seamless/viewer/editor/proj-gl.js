@@ -168,10 +168,10 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
     if (!c) return;
     const p = focusPoint(c);
     cam.tx = p[0]; cam.ty = p[1]; cam.tz = p[2];
-    cam.dist = clampv(c.ct.lat * 1.0, 60, 700);
+    cam.dist = preset === "side" ? clampv(c.ct.lat * 2.5, 300, 900) : clampv(c.ct.lat * 1.0, 60, 700);
     // looking along the seam line shows the two sides as a profile; yaw to either side of it
     const along = c.ct.axis === 'x' ? 0 : -Math.PI / 2;
-    if (preset === 'side') { cam.yaw = along; cam.pitch = 0.04; opt.ortho = false; }
+    if (preset === 'side') { cam.yaw = along; cam.pitch = 0.1; opt.ortho = false; }
     else { cam.yaw = along + 0.55; cam.pitch = 0.45; }
     sync(); request();
   }
