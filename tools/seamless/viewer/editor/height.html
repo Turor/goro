@@ -84,7 +84,8 @@
   <h2>Worst seams in this group</h2>
   <table id="worst"></table>
   <h2>Layout + height file</h2>
-  <div class="row"><button id="exp">Export yaml</button><button id="dl" title="moves and heights in one file (layout_override format)">Download</button><button id="dlz" title="heights only, as z-override.yaml">Download z only</button><button id="imp">Import yaml</button><button id="reset">Reset all</button></div>
+  <div class="row"><button id="exp">Export yaml</button><button id="dl" title="moves and heights in one file (layout_override format)">Download</button><button id="dlz" title="heights only, as z-override.yaml">Download z only</button><button id="imp">Import yaml</button></div>
+  <div id="syncbox"></div>
   <textarea id="yaml" spellcheck="false"></textarea>
   <h2>Help</h2>
   <div class="dim">
@@ -100,68 +101,10 @@
 </div>
 <script src="proj-lib.js"></script>
 <script src="proj-gl.js"></script>
+<script src="sync.js"></script>
 <script id="zlib">
 'use strict';
-// Pure helpers (no DOM): offsets yaml, seam steps, match deltas, colours.
-function zround(v) { return Math.round(v * 100) / 100; }
-function zfmt(v) { let s = (Math.round(v * 100) / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, ''); return (s === '' || s === '-' || s === '-0') ? '0' : s; }
-function zExport(off) {
-  const lines = ['# seamless height editor export: whole-map vertical offsets (cells),', '# added to the solved offset of each map; cumulative, safe to apply twice', 'version: 1', 'z_offsets:'];
-  for (const n of Object.keys(off).sort()) { if (Math.abs(off[n]) >= 0.005) lines.push('  ' + n + ': ' + zfmt(off[n])); }
-  return lines.join('\n') + '\n';
-}
-function zImport(text) {
-  const out = {};
-  let inZ = false;
-  for (const ln of text.split('\n')) {
-    if (/^\S/.test(ln)) { inZ = /^z_offsets:\s*(#.*)?$/.test(ln); continue; }
-    if (!inZ) continue;
-    const k = ln.match(/^\s+([A-Za-z0-9_@\-]+):\s*(-?\d+(?:\.\d+)?)\s*(#.*)?$/);
-    if (k) out[k[1]] = parseFloat(k[2]);
-  }
-  return out;
-}
-// layout + height file (t510u). moves are the layout_override moves (cells, +x east, +y north,
-// relative to the solved layout), z_offsets the whole-map vertical offsets; both cumulative and
-// absolute, so the file is safe to apply twice. layout_snaps is a separate plan file the plan adds
-// again, so the moves written here are the displayed ones minus the snaps.
-function fileMoves(override, snaps, edits) {
-  const out = {}, names = new Set([...Object.keys(override || {}), ...Object.keys(edits || {})]);
-  for (const n of names) {
-    const o = (override || {})[n] || [0, 0], s = (snaps || {})[n] || [0, 0], e = (edits || {})[n] || [0, 0];
-    const v = [o[0] - s[0] + e[0], o[1] - s[1] + e[1]];
-    if (v[0] || v[1]) out[n] = v;
-  }
-  return out;
-}
-// the editor edits that make the displayed layout equal a file's moves (inverse of fileMoves)
-function editsFromMoves(moves, override, snaps) {
-  const out = {}, names = new Set([...Object.keys(override || {}), ...Object.keys(moves || {})]);
-  for (const n of names) {
-    const o = (override || {})[n] || [0, 0], s = (snaps || {})[n] || [0, 0], v = (moves || {})[n] || [0, 0];
-    const e = [v[0] - (o[0] - s[0]), v[1] - (o[1] - s[1])];
-    if (e[0] || e[1]) out[n] = e;
-  }
-  return out;
-}
-function lxExport(moves, off, when) {
-  const lines = ['# seamless editor export (' + (when || 'layout + height') + '): whole-map world moves (cells, +x east, +y north,', '# relative to the solved layout; strips named <map>_* move with their map) and whole-map vertical offsets', '# (cells, added to the solved offset). Cumulative and absolute, safe to apply twice. layout_snaps stays a', '# separate plan file: it is added on top of these moves, so it is not included here.', 'version: 1', 'moves:'];
-  for (const n of Object.keys(moves).sort()) lines.push('  ' + n + ': {x: ' + moves[n][0] + ', y: ' + moves[n][1] + '}');
-  lines.push('z_offsets:');
-  for (const n of Object.keys(off).sort()) { if (Math.abs(off[n]) >= 0.005) lines.push('  ' + n + ': ' + zfmt(off[n])); }
-  return lines.join('\n') + '\n';
-}
-function lxImport(text) {
-  const moves = {}, z = zImport(text);
-  let inM = false, hasMoves = false;
-  for (const ln of text.split('\n')) {
-    if (/^\S/.test(ln)) { inM = /^moves:\s*(#.*)?$/.test(ln); if (inM) hasMoves = true; continue; }
-    if (!inM) continue;
-    const k = ln.match(/^\s+([A-Za-z0-9_@\-]+):\s*\{\s*x:\s*(-?\d+),\s*y:\s*(-?\d+)\s*\}/);
-    if (k) moves[k[1]] = [+k[2], +k[3]];
-  }
-  return { moves, z, hasMoves };
-}
+// Pure helpers (no DOM): seam steps, match deltas, colours. The offsets / layout file format lives in sync.js.
 // the step a walker meets crossing seam s from a to b: floor of b minus floor of a, world
 function seamStep(s, za, zb) { return (s.lb + zb) - (s.la + za); }
 function stepClass(d) { const a = Math.abs(d); return a < 0.5 ? 'ok' : a < 1.5 ? 'mid' : a <= 3 ? 'warn' : 'bad'; }
@@ -179,7 +122,7 @@ const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false
 let idx, maps = [], byName = {}, group = 0, sel = new Set(), undo = [], zov = {}, seams = [];
 let cam = { x: 0, y: 0, z: 0.5 };
 let view = { w: 1, h: 1, dpr: 1 };
-let space = false, drag = null, lastBox = null;
+let space = false, drag = null, lastBox = null, sync = null, ready = false;
 const tex = {}, wat = {}, texBusy = {}, swm = {};
 const $ = id => document.getElementById(id);
 
@@ -545,42 +488,24 @@ function matchAll() {
   for (const [m, d] of items) m.dz = zround(m.dz + d);
   draw(); save();
 }
-function currentOffsets() {
-  const off = {};
-  for (const n of Object.keys(zov)) off[n] = zov[n];
-  for (const m of maps) if (m.dz) off[m.name] = total(m);
-  return off;
+// the file the editor shows (the same file the draft makes and the tile editor exports): see sync.js
+function currentOffsets() { return mapsToFile(maps, idx).z; }
+function currentMoves() { return mapsToFile(maps, idx).moves; }
+function exportYaml() { const f = mapsToFile(maps, idx); $('yaml').value = lxExport(f.moves, f.z, new Date().toISOString().slice(0, 16) + 'Z'); }
+function applyEdits(edits) { // the shared draft changed (another tab or device, or a reset): show it
+  for (const m of maps) { const e = edits[m.name]; m.dx = e.dx; m.dy = e.dy; m.dz = m.gen ? 0 : e.dz; setPos(m); }
+  if (ready) { draw(); exportYaml(); }
 }
-// the layout moves as the file states them; a strip that follows its moved parent is not listed
-// (the pipeline moves it with the parent), as in the tile editor
-function currentMoves() {
-  const edits = {};
-  for (const m of maps) {
-    if (!moved(m)) continue;
-    if (m.gen && maps.some(p => !p.gen && m.name.startsWith(p.name + '_') && moved(p)) && !(idx.override || {})[m.name]) continue;
-    edits[m.name] = [m.dx, m.dy];
-  }
-  const out = fileMoves(idx.override, idx.layout_snaps, edits);
-  // moves on maps the editor cannot show (portal-only, removed) stay as they were loaded
-  return out;
-}
-function exportYaml() { $('yaml').value = lxExport(currentMoves(), currentOffsets(), new Date().toISOString().slice(0, 16) + 'Z'); }
 function importYaml() {
+  const { moves, z, hasMoves, hasZ } = lxImport($('yaml').value);
+  const f = mapsToFile(maps, idx);
+  if (hasMoves) f.moves = moves;
+  if (hasZ) f.z = z;
   pushUndo();
-  const { moves, z, hasMoves } = lxImport($('yaml').value);
-  for (const m of maps) if (!m.gen) m.dz = zround((z[m.name] || 0) - (zov[m.name] || 0));
-  if (hasMoves) {
-    for (const m of maps) { m.dx = 0; m.dy = 0; setPos(m); }
-    const ed = editsFromMoves(moves, idx.override, idx.layout_snaps);
-    for (const n of Object.keys(ed)) {
-      const m = byName[n]; if (!m) continue;
-      m.dx += ed[n][0]; m.dy += ed[n][1]; setPos(m);
-      for (const c of children(m)) if (!ovOf(c)[0] && !ovOf(c)[1]) { c.dx += ed[n][0]; c.dy += ed[n][1]; setPos(c); }
-    }
-  }
+  applyEdits(fileToEdits(f, maps, idx));
   draw(); save();
 }
-function save() { localStorage.setItem('sv-height-' + location.pathname, JSON.stringify(maps.filter(edited).map(m => [m.name, m.dz, m.dx, m.dy]))); exportYaml(); }
+function save() { if (sync) sync.changed(); exportYaml(); }
 
 // ---- input
 function canvasXY(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
@@ -657,8 +582,7 @@ window.addEventListener('blur', () => { space = false; setCursor(); });
 $('undo').onclick = doUndo;
 $('exp').onclick = exportYaml;
 $('imp').onclick = importYaml;
-$('reset').onclick = () => { pushUndo(); for (const m of maps) { m.dz = 0; m.dx = 0; m.dy = 0; setPos(m); } draw(); save(); };
-$('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'layout-override-heights.yaml'; a.click(); };
+$('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'seamless-edits.yaml'; a.click(); };
 $('dlz').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zExport(currentOffsets())], { type: 'text/yaml' })); a.download = 'z-override.yaml'; a.click(); };
 for (const id of ['step', 'heat', 'tex', 'wat']) $(id).onchange = draw;
 $('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
@@ -701,7 +625,7 @@ fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   const title = {}, counts = {};
   for (const m of maps) { title[m.group] = title[m.group] || m.name; counts[m.group] = (counts[m.group] || 0) + 1; }
   $('group').innerHTML = groups.map(g => `<option value="${g}">${g}: ${counts[g]} maps (${title[g]}...)</option>`).join('');
-  for (const [n, dz, dx, dy] of JSON.parse(localStorage.getItem('sv-height-' + location.pathname) || '[]')) if (byName[n]) { if (!byName[n].gen) byName[n].dz = dz; byName[n].dx = dx || 0; byName[n].dy = dy || 0; setPos(byName[n]); }
+  sync = seamSyncStart({ idx, data: DATA, maps, apply: applyEdits, mount: $('syncbox'), onRemote: () => { undo.length = 0; }, onLocalReset: pushUndo, server: P.get('sync') !== '0' });
   for (const e of (P.get('edit') || '').split(',')) { const [n, v] = e.split(':'); if (byName[n] && +v) byName[n].dz = +v; }
   for (const e of (P.get('move') || '').split(',')) { const [n, a, b] = e.split(':'); if (byName[n] && (+a || +b)) moveMaps([byName[n]], +a || 0, +b || 0, false); }
   group = groups[0];
@@ -709,7 +633,7 @@ fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   $('group').value = group;
   if (P.get('heat') === '0') $('heat').checked = false;
   if (P.get('nowater') === '1') $('wat').checked = false;
-  fit(); exportYaml();
+  fit(); ready = true; exportYaml();
   if (P.get('sel') && byName[P.get('sel')]) { const m = byName[P.get('sel')], b = box(m); cam.x = (b.x0 + b.x1) / 2; cam.y = (b.y0 + b.y1) / 2; cam.z = +(P.get('zoom') || cam.z); draw(); }
 });
 </script>
