@@ -1,0 +1,176 @@
+'use strict';
+// Projected (3D) view helpers of the height editor (t509u). Pure: no DOM, no GL, so the
+// tests run this file under node (see heighteditor3d_test.go) and height.html loads it as a
+// plain script before proj-gl.js.
+//
+// A viewer map file (maps/<name>.swm, see export.go) holds the heightfield every `step`
+// cells: heights are int16 in quarter cells, row 0 is the SOUTH row, column 0 the west one,
+// so sample (c, r) sits at local cell (c*step, r*step) of the map (x east, y north).
+
+const SWM_MAGIC = 0x324d5753; // "SWM2"
+
+// swmParse reads the parts of a map file the projected view needs.
+function swmParse(buf) {
+  const v = new DataView(buf);
+  if (v.byteLength < 12 || v.getUint32(0, true) !== SWM_MAGIC) return null;
+  const w = v.getUint16(4, true), h = v.getUint16(6, true), step = v.getUint16(8, true), fl = v.getUint16(10, true);
+  const n = w * h;
+  if (!w || !h || !step || v.byteLength < 12 + n * 3 + 4) return null;
+  const hts = new Float32Array(n);
+  for (let i = 0; i < n; i++) hts[i] = v.getInt16(12 + i * 2, true) / 4;
+  const walk = new Uint8Array(n);
+  for (let i = 0; i < n; i++) walk[i] = v.getUint8(12 + n * 2 + i);
+  const lvl = v.getFloat32(12 + n * 3 + (fl & 1 ? n * 2 : 0), true);
+  return { w, h, step, hts, walk, lvl: Number.isNaN(lvl) ? null : lvl };
+}
+
+function clampv(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// heightAt is the bilinear local height at local cell (lx, ly), clamped to the grid.
+function heightAt(g, lx, ly) {
+  const fx = clampv(lx / g.step, 0, g.w - 1), fy = clampv(ly / g.step, 0, g.h - 1);
+  const c0 = Math.floor(fx), r0 = Math.floor(fy), c1 = Math.min(c0 + 1, g.w - 1), r1 = Math.min(r0 + 1, g.h - 1);
+  const tx = fx - c0, ty = fy - r0;
+  const a = g.hts[r0 * g.w + c0], b = g.hts[r0 * g.w + c1], c = g.hts[r1 * g.w + c0], d = g.hts[r1 * g.w + c1];
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
+// walkAt is whether the nearest sample is walkable (bit 0 of the walk byte).
+function walkAt(g, lx, ly) {
+  const c = clampv(Math.round(lx / g.step), 0, g.w - 1), r = clampv(Math.round(ly / g.step), 0, g.h - 1);
+  return (g.walk[r * g.w + c] & 1) === 1;
+}
+
+// meshIndices lists the triangles of the heightfield inside the drawn box (local cells
+// [west, south, east, north], inclusive); a quad is dropped when two or more of its corners
+// are hidden (bit 1: past a blended seam, the neighbour draws that surface).
+function meshIndices(g, drawn) {
+  const d = drawn || [0, 0, g.w * g.step - 1, g.h * g.step - 1];
+  const c0 = clampv(Math.floor(d[0] / g.step), 0, g.w - 1), c1 = clampv(Math.ceil((d[2] + 1) / g.step), 0, g.w - 1);
+  const r0 = clampv(Math.floor(d[1] / g.step), 0, g.h - 1), r1 = clampv(Math.ceil((d[3] + 1) / g.step), 0, g.h - 1);
+  const out = [];
+  for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
+    const i00 = r * g.w + c, i10 = i00 + 1, i01 = i00 + g.w, i11 = i01 + 1;
+    const hid = ((g.walk[i00] >> 1) & 1) + ((g.walk[i10] >> 1) & 1) + ((g.walk[i01] >> 1) & 1) + ((g.walk[i11] >> 1) & 1);
+    if (hid >= 2) continue;
+    out.push(i00, i10, i11, i00, i11, i01);
+  }
+  return out;
+}
+
+// contactOf is where two maps' drawn boxes (world cells, inclusive {x0,y0,x1,y1}) face each
+// other across a gap or overlap of at most 3 cells with 6 or more cells shared (the tooling's
+// drawnTouch). axis 'x': a vertical seam line x = pos from y = lo to hi, the low (west) box on
+// one side; axis 'y': a horizontal one, the low (south) box below. lowIsA says whether the
+// first argument is the low side.
+function contactOf(a, b) {
+  const gx = Math.max(b.x0 - a.x1, a.x0 - b.x1) - 1, gy = Math.max(b.y0 - a.y1, a.y0 - b.y1) - 1;
+  if (gx >= gy) {
+    const lo = Math.max(a.y0, b.y0), hi = Math.min(a.y1, b.y1) + 1;
+    if (gx > 3 || gx < -3 || hi - lo < 6) return null;
+    const lowIsA = a.x0 <= b.x0, L = lowIsA ? a : b, H = lowIsA ? b : a;
+    return { axis: 'x', pos: (L.x1 + 1 + H.x0) / 2, lo, hi, gap: gx, lat: hi - lo, lowIsA };
+  }
+  const lo = Math.max(a.x0, b.x0), hi = Math.min(a.x1, b.x1) + 1;
+  if (gy > 3 || gy < -3 || hi - lo < 6) return null;
+  const lowIsA = a.y0 <= b.y0, L = lowIsA ? a : b, H = lowIsA ? b : a;
+  return { axis: 'y', pos: (L.y1 + 1 + H.y0) / 2, lo, hi, gap: gy, lat: hi - lo, lowIsA };
+}
+
+// A side of a seam: {g: parsed swm, m: {x, y}, b: drawn box in world cells, z: world offset}.
+function sidePoint(S, wx, wy) { // the nearest point of the side's drawn box
+  return [clampv(wx, S.b.x0, S.b.x1 + 1), clampv(wy, S.b.y0, S.b.y1 + 1)];
+}
+function sideHeight(S, wx, wy) { // world height and walkability at a world point
+  const lx = wx - S.m.x, ly = wy - S.m.y;
+  return { h: heightAt(S.g, lx, ly) + S.z, walk: walkAt(S.g, lx, ly) };
+}
+function seamPoint(ct, t) { return ct.axis === 'x' ? [ct.pos, t] : [t, ct.pos]; }
+
+// edgeSamples walks the seam every `len` cells and reads each side's edge height. step is the
+// climb walking from A to B (the editor's seam step is the same difference).
+function edgeSamples(ct, A, B, len) {
+  const out = [];
+  const n = Math.max(1, Math.round((ct.hi - ct.lo) / len));
+  for (let i = 0; i <= n; i++) {
+    const t = ct.lo + (ct.hi - ct.lo) * i / n;
+    const p = seamPoint(ct, t);
+    const pa = sidePoint(A, p[0], p[1]), pb = sidePoint(B, p[0], p[1]);
+    const a = sideHeight(A, pa[0], pa[1]), b = sideHeight(B, pb[0], pb[1]);
+    out.push({ t, pa, pb, ha: a.h, hb: b.h, wa: a.walk, wb: b.walk, step: b.h - a.h });
+  }
+  return out;
+}
+function median(v) {
+  if (!v.length) return 0;
+  const s = v.slice().sort((x, y) => x - y), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// profileAt cuts across the seam at lateral position t: n+1 samples from -span to +span cells
+// from the seam, the low side's map and the high side's map each only inside its own drawn box
+// (null elsewhere, so a gap shows as a gap and an overlap as two lines).
+function profileAt(ct, A, B, t, span, n) {
+  const low = ct.lowIsA ? A : B, high = ct.lowIsA ? B : A;
+  const d = [], lo = [], hi = [];
+  const rng = S => ct.axis === 'x' ? [S.b.x0, S.b.x1 + 1] : [S.b.y0, S.b.y1 + 1];
+  const lat = S => ct.axis === 'x' ? [S.b.y0, S.b.y1 + 1] : [S.b.x0, S.b.x1 + 1];
+  const at = (S, q) => {
+    const r = rng(S), l = lat(S);
+    if (q < r[0] - 1e-6 || q > r[1] + 1e-6) return null;
+    const tt = clampv(t, l[0], l[1]);
+    return ct.axis === 'x' ? sideHeight(S, q, tt).h : sideHeight(S, tt, q).h;
+  };
+  for (let i = 0; i <= n; i++) {
+    const dd = -span + 2 * span * i / n;
+    d.push(dd); lo.push(at(low, ct.pos + dd)); hi.push(at(high, ct.pos + dd));
+  }
+  return { d, low: lo, high: hi, lowIsA: ct.lowIsA };
+}
+
+// ---- camera maths (column-major 4x4, like GL)
+function m4mul(a, b) {
+  const o = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; }
+  return o;
+}
+function m4persp(fovy, asp, n, f) {
+  const t = 1 / Math.tan(fovy / 2);
+  return [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0];
+}
+function m4ortho(hh, asp, n, f) { // half height hh
+  const hw = hh * asp;
+  return [1 / hw, 0, 0, 0, 0, 1 / hh, 0, 0, 0, 0, 2 / (n - f), 0, 0, 0, (f + n) / (n - f), 1];
+}
+function v3sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function v3cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function v3norm(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function m4look(eye, tg, up) {
+  const f = v3norm(v3sub(tg, eye)), s = v3norm(v3cross(f, up)), u = v3cross(s, f);
+  return [s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0,
+    -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1];
+}
+// orbitEye: the eye of an orbit camera {tx,ty,tz,yaw,pitch,dist}; yaw 0 looks north from the
+// south, positive yaw swings the eye east, pitch is the elevation angle.
+function orbitEye(c) {
+  const cp = Math.cos(c.pitch);
+  return [c.tx + c.dist * cp * Math.sin(c.yaw), c.ty - c.dist * cp * Math.cos(c.yaw), c.tz + c.dist * Math.sin(c.pitch)];
+}
+function camMatrices(c, asp, ortho, fov) {
+  const eye = orbitEye(c);
+  const view = m4look(eye, [c.tx, c.ty, c.tz], [0, 0, 1]);
+  const proj = ortho ? m4ortho(c.dist * Math.tan(fov / 2), asp, -c.dist * 20, c.dist * 20)
+    : m4persp(fov, asp, Math.max(0.3, c.dist * 0.02), c.dist * 60 + 2000);
+  return { eye, view, proj, vp: m4mul(proj, view) };
+}
+// project returns normalised device coordinates [x, y, w-divided z] and the clip w.
+function project(vp, p) {
+  const x = vp[0] * p[0] + vp[4] * p[1] + vp[8] * p[2] + vp[12], y = vp[1] * p[0] + vp[5] * p[1] + vp[9] * p[2] + vp[13];
+  const z = vp[2] * p[0] + vp[6] * p[1] + vp[10] * p[2] + vp[14], w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15];
+  return { x: x / w, y: y / w, z: z / w, w };
+}
+// panTarget moves an orbit camera's target over the ground by a drag of (dx, dy) pixels.
+function panTarget(c, dx, dy, pxToCells) {
+  const k = pxToCells;
+  c.tx -= Math.cos(c.yaw) * dx * k + Math.sin(c.yaw) * dy * k / Math.max(0.25, Math.sin(c.pitch));
+  c.ty -= Math.sin(c.yaw) * dx * k - Math.cos(c.yaw) * dy * k / Math.max(0.25, Math.sin(c.pitch));
+}
