@@ -23,13 +23,53 @@
   a { color: #9cf; }
   #legend { height: 10px; border-radius: 3px; margin: 2px 0; }
   #worst td { cursor: pointer; } #worst tr:hover { background: #262a30; }
+  td.nb { cursor: pointer; text-decoration: underline dotted #666; }
+  #views { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; }
+  #v3 { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: none; border-left: 1px solid #333; overflow: hidden; }
+  #views.split #v3, #views.d3 #v3 { display: block; }
+  #views.d3 #c { display: none; }
+  #views.split #c { flex: 1 1 0; }
+  #c3 { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: move; touch-action: none; display: block; }
+  #bar3 { position: absolute; top: 0; left: 0; right: 0; z-index: 3; padding: 3px 6px; background: rgba(21,23,26,0.82); display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; font-size: 12px; }
+  #bar3 select, #bar3 button { padding: 1px 4px; } #bar3 input[type=range] { width: 90px; vertical-align: middle; }
+  #bar3 label { white-space: nowrap; }
+  #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lab { position: absolute; transform: translate(-50%, -50%); font: 11px system-ui; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; white-space: nowrap; }
+  .lab.sel { color: #ffd23f; font-weight: bold; } .lab.gen { color: #9ab; }
+  #prof { position: absolute; left: 6px; right: 6px; bottom: 22px; width: calc(100% - 12px); height: 170px; border: 1px solid #333; display: none; }
+  #v3info { position: absolute; left: 6px; right: 6px; bottom: 2px; font-size: 12px; background: rgba(21,23,26,0.85); padding: 2px 4px; min-height: 16px; }
+  #v3msg { position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: #888; pointer-events: none; }
+  .vm button.on { background: #3b5370; border-color: #6a8fb8; }
 </style>
 </head>
 <body>
+<div id="views" class="split">
 <canvas id="c"></canvas>
+<div id="v3">
+  <canvas id="c3"></canvas>
+  <div id="labels"></div>
+  <div id="bar3">
+    <span><button id="v3oblique" title="oblique view of the selection and its neighbours">Oblique</button><button id="v3iso" title="isometric (orthographic)">Iso</button><button id="v3top" title="top down">Top</button><button id="v3side" title="look along the selected seam: the two sides as an elevation">Seam side</button><button id="v3focus" title="fly to the selected seam (double-click also)">Focus seam</button></span>
+    <span>Seam <select id="v3seam"></select></span>
+    <span>Height &times;<input type="range" id="v3exag" min="1" max="10" step="1"> <span id="v3exagv"></span></span>
+    <span>Colour <select id="v3mode"><option value="0">terrain</option><option value="1">height</option><option value="2">plain</option></select></span>
+    <label><input type="checkbox" id="v3cont"> contours</label><select id="v3cstep"><option>0.5</option><option>1</option><option>2</option><option>5</option></select>
+    <label><input type="checkbox" id="v3ortho"> orthographic</label>
+    <label><input type="checkbox" id="v3water"> water</label>
+    <label><input type="checkbox" id="v3curt"> seam curtains</label>
+    <label><input type="checkbox" id="v3ring"> + next ring</label>
+    <label><input type="checkbox" id="v3prof"> profile</label>
+    <span>at <input type="range" id="v3pt" min="0" max="1" step="0.01"> span <select id="v3span"><option>20</option><option>40</option><option>80</option><option>160</option></select></span>
+  </div>
+  <canvas id="prof"></canvas>
+  <div id="v3info" class="dim"></div>
+  <div id="v3msg"></div>
+</div>
+</div>
 <div id="side">
   <h1>Seamless height editor</h1>
   <div class="row dim"><a id="tolayout" href="editor.html">&larr; layout (tile) editor</a></div>
+  <div class="row vm">View <button id="vm-plan" title="plan only">Plan</button><button id="vm-split" title="plan and projected side by side (V cycles)">Split</button><button id="vm-d3" title="projected only">3D</button></div>
   <div class="row">Group <select id="group"></select></div>
   <div class="row">Step <select id="step"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>5</option></select> cells
     &nbsp;<label><input type="checkbox" id="heat" checked> heatmap</label>
@@ -53,10 +93,13 @@
     Tiles are coloured by their height offset (the map's z, blue low, red high). Each join shows the step a walker meets: the median walkable floor on the far side minus ours, over the shared edge (extension strips and connectors join the two real maps they bridge, drawn dashed).
     <span class="ok">green</span> under 0.5, <span class="mid">yellow</span> under 1.5, <span class="warn">orange</span> up to 3, <span class="bad">red</span> over 3 (the walk step limit: it strands the entrance).
     A listed water-table map keeps its water plane at the neighbour's level, so moving one off its listed neighbours is flagged, and an entrance floor under a neighbour's water plane is flagged as drowned.<br><br>
+    <b>Projected view</b> (View: Plan / Split / 3D, <kbd>V</kbd> cycles): the selected map and the maps touching it as real terrain at their live offsets, with water planes, so edges that meet look like they meet. Left-drag orbits, right / middle / <kbd>Shift</kbd> drag pans, the wheel zooms, <kbd>Alt</kbd>+drag up/down edits the selection (the plan view and every other control keep working in Split). Oblique, Iso (orthographic) and Top reset the camera; <b>Seam</b> picks which seam to look at (or click a neighbour name in the selection, or a row of the worst seams), <b>Focus seam</b> (or double-click) flies to it and <b>Seam side</b> looks along it so the two sides read as an elevation. Seam edges are lines and curtains coloured by the step at each edge cell (same colours as above, dimmer where an edge cell is not walkable); the white line is where the profile below is cut, the slider moves it, and the profile plots both maps' heights across the seam with their water planes. Height &times; exaggerates the vertical, contours (every N cells, world height) continue across a seam when it is aligned, + next ring adds the neighbours of the neighbours.<br><br>
     Generated maps (strips, connectors, fills) follow their neighbours: moving a real map re-runs them from its new height.<br><br>
     Export writes the cumulative offsets (the ones already in this build plus yours) as <code>z_offsets:</code>; put the file next to plan.yaml and point <code>z_override:</code> at it (or put <code>z_offsets:</code> in the layout override file), then re-run the plan. Applying the same file twice gives the same world.
   </div>
 </div>
+<script src="proj-lib.js"></script>
+<script src="proj-gl.js"></script>
 <script id="zlib">
 'use strict';
 // Pure helpers (no DOM): offsets yaml, seam steps, match deltas, colours.
@@ -96,7 +139,7 @@ let idx, maps = [], byName = {}, group = 0, sel = new Set(), undo = [], zov = {}
 let cam = { x: 0, y: 0, z: 0.5 };
 let view = { w: 1, h: 1, dpr: 1 };
 let space = false, drag = null, lastBox = null;
-const tex = {}, wat = {}, texBusy = {};
+const tex = {}, wat = {}, texBusy = {}, swm = {};
 const $ = id => document.getElementById(id);
 
 function resizeCanvas() {
@@ -163,6 +206,7 @@ async function loadTex(m) {
   texBusy[m.name] = true;
   try {
     const b = await (await fetch(DATA + m.file)).arrayBuffer();
+    const sg = swmParse(b); if (sg) swm[m.name] = sg;
     const v = new DataView(b);
     const w = v.getUint16(4, true), h = v.getUint16(6, true), fl = v.getUint16(10, true);
     const waterOff = 12 + w * h * 2 + w * h + (fl & 1 ? w * h * 2 : 0);
@@ -280,6 +324,7 @@ function draw() {
     }
   }
   panel();
+  if (typeof P3 !== 'undefined') P3.request();
 }
 
 function panel() {
@@ -289,8 +334,8 @@ function panel() {
   const bad = gs.filter(s => Math.abs(stepOf(s)) > 3).length;
   const worst = gs.slice().sort((a, b) => Math.abs(stepOf(b)) - Math.abs(stepOf(a))).slice(0, 10);
   $('worst').innerHTML = (seams.length ? '' : '<tr><td class="dim">this data has no seam heights (rebuild with the t508u pipeline)</td></tr>') +
-    worst.map(s => { const st = stepOf(s); return `<tr data-a="${s.a}"><td>${s.a}${s.via ? ' &#8942; ' : ' &ndash; '}${s.b}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td></tr>`; }).join('');
-  for (const tr of $('worst').querySelectorAll('tr[data-a]')) tr.onclick = () => selectName(tr.dataset.a);
+    worst.map(s => { const st = stepOf(s); return `<tr data-a="${s.a}" data-b="${s.b}"><td>${s.a}${s.via ? ' &#8942; ' : ' &ndash; '}${s.b}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td></tr>`; }).join('');
+  for (const tr of $('worst').querySelectorAll('tr[data-a]')) tr.onclick = () => { selectName(tr.dataset.a); if (viewMode !== 'plan') P3.focusSeam(tr.dataset.a, tr.dataset.b); };
   const edits = maps.filter(m => m.dz).length;
   if (!sel.size) {
     $('sel').innerHTML = `<span class="dim">Click a map. Ctrl/Cmd-click adds to the selection.</span><br>${gs.length} joins in this group, ${bad} over the 3 step limit; ${edits} maps edited (all groups).`;
@@ -306,7 +351,7 @@ function panel() {
     h += '<table>';
     for (const s of ss) {
       const other = byName[s.a === m.name ? s.b : s.a], st = stepOf(s) * (s.a === m.name ? 1 : -1);
-      h += `<tr><td>${other.name}${s.via ? ' <span class="dim">via ' + s.via + '</span>' : ''}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td><td><button data-m="${m.name}" data-o="${other.name}">match</button></td></tr>`;
+      h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${s.via ? ' <span class="dim">via ' + s.via + '</span>' : ''}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td><td><button data-m="${m.name}" data-o="${other.name}">match</button></td></tr>`;
     }
     if (!ss.length) h += '<tr><td class="dim">no measured joins (portal-only, or no walkable floor on the shared edge)</td></tr>';
     h += '</table>';
@@ -323,6 +368,7 @@ function panel() {
   $('zclr').onclick = () => { pushUndo(); for (const m of sel) m.dz = 0; draw(); };
   $('mall').onclick = () => matchAll();
   for (const b of $('sel').querySelectorAll('button[data-m]')) b.onclick = () => matchTo(byName[b.dataset.m], byName[b.dataset.o]);
+  for (const td of $('sel').querySelectorAll('td[data-f]')) td.onclick = () => { const [a, b] = td.dataset.f.split('|'); if (viewMode === 'plan') setView('split'); P3.focusSeam(a, b); };
 }
 
 // ---- editing
@@ -435,6 +481,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'f' || e.key === 'F') { e.preventDefault(); fit(); }
   if (e.key === '0') { e.preventDefault(); if (sel.size) { pushUndo(); for (const m of sel) m.dz = 0; draw(); save(); } }
   if (e.key === 'm' || e.key === 'M') { e.preventDefault(); matchAll(); }
+  if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setView({ plan: 'split', split: 'd3', d3: 'plan' }[viewMode]); }
 });
 window.addEventListener('keyup', e => { if (e.code === 'Space') { space = false; setCursor(); } });
 window.addEventListener('blur', () => { space = false; setCursor(); });
@@ -446,13 +493,23 @@ $('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a
 for (const id of ['step', 'heat', 'tex', 'wat']) $(id).onchange = draw;
 $('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
 $('find').onkeydown = e => { if (e.key === 'Enter') selectName($('find').value.trim()); };
+let viewMode = 'split', fitHidden = false;
+function setView(v) {
+  if (!['plan', 'split', 'd3'].includes(v)) v = 'split';
+  viewMode = v; $('views').className = v;
+  for (const m of ['plan', 'split', 'd3']) $('vm-' + m).classList.toggle('on', m === v);
+  try { localStorage.setItem('sv-h-view', v); } catch (e) { /* private mode */ }
+  P3.setVisible(v !== 'plan');
+  if (idx && v !== 'd3' && fitHidden) { fitHidden = false; fit(); } else if (idx) draw();
+}
+for (const m of ['plan', 'split', 'd3']) $('vm-' + m).onclick = () => setView(m);
 function onViewChange() { if (idx) draw(); }
 new ResizeObserver(onViewChange).observe(cv);
 window.addEventListener('resize', onViewChange);
 if (window.visualViewport) visualViewport.addEventListener('resize', onViewChange);
 function fit() {
   const l = inGroup(); if (!l.length) return;
-  resizeCanvas();
+  resizeCanvas(); fitHidden = cv.clientWidth < 10;
   const x0 = Math.min(...l.map(m => m.x)), x1 = Math.max(...l.map(m => m.x + m.w));
   const y0 = Math.min(...l.map(m => m.y)), y1 = Math.max(...l.map(m => m.y + m.h));
   cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2;
@@ -461,6 +518,11 @@ function fit() {
   document.documentElement.dataset.ready = '1';
 }
 
+{
+  let v = P.get('view'); if (v === '3d') v = 'd3';
+  if (!v) { try { v = localStorage.getItem('sv-h-view'); } catch (e) { v = null; } }
+  setView(v || (window.innerWidth >= 1100 ? 'split' : 'plan'));
+}
 fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   idx = j; zov = j.z_override || {}; seams = j.z_seams || [];
   maps = j.maps.map(m => ({ ...m, cls: m.class, dz: 0, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
