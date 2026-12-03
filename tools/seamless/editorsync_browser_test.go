@@ -19,6 +19,7 @@ func TestDraftServerPython(t *testing.T) {
 	}
 	cmd := exec.Command(py, "-W", "error", "test_seamless_draft.py")
 	cmd.Dir = "draftserver"
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("draft store tests: %v\n%s", err, out)
 	}
@@ -38,6 +39,7 @@ func TestSyncBrowserLayerTabsAndDevices(t *testing.T) {
 	store := t.TempDir()
 	srv := exec.Command(py, "dev_server.py", store, ".", "0")
 	srv.Dir = "draftserver"
+	srv.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	stdout, err := srv.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
