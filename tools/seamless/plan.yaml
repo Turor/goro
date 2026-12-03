@@ -40,11 +40,11 @@ water_align_only: [gef_fild10, gef_fild11, gef_fild03, gef_fild01, gef_fild09, g
   yuno_fild11, yuno_fild12, yuno_fild01,
   hu_fild06, hugel]
 entrance_align: true
-# t523u: tile+height editor export (moves); applied after every solve. Previous file: layout-override-t493u.yaml
-layout_override: layout-override-t523u.yaml
-# t523u: whole-map vertical offsets from the same export; cumulative and absolute.
-# Previous file: z-override-t508.yaml (was empty). layout_snaps stay in layout-snaps-t505.yaml and are added once.
-z_override: z-override-t523u.yaml
+# t529u: tile+height editor export (moves); applied after every solve. Previous files: layout-override-t523u.yaml, layout-override-t493u.yaml
+layout_override: layout-override-t529u.yaml
+# t529u: whole-map vertical offsets from the same export; cumulative and absolute.
+# Previous files: z-override-t523u.yaml, z-override-t508.yaml (was empty). layout_snaps stay in layout-snaps-t505.yaml and are added once.
+z_override: z-override-t529u.yaml
 # t493u: these drawn gaps are filled by growing the first map (an
 # ext:parent strip), not by a transition zone
 # t500u: every extension is dropped; the tile layout is authoritative
