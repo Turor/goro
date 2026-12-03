@@ -189,3 +189,43 @@ const val = (T, e) => T.run(e);
 		t.Errorf("no draft.json in the store: %v", err)
 	}
 }
+
+// draft_to_yaml.js turns a stored draft into the same combined file the editors download.
+func TestDraftToYamlCLI(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	d := t.TempDir()
+	idx := `{"override":{"um_fild02":[97,191],"um_fild03":[101,206]},"layout_snaps":{"um_fild02":[-4,0]},"z_override":{"prt_fild10":-3},"maps":[]}`
+	draft := `{"rev":3,"saved_at":1,"draft":{"v":1,"base":"ab","mv":{"um_fild03":{"v":[104,204],"t":9},"ra_fild01":{"v":[0,7],"t":9},"um_fild02":{"v":null,"t":9}},"z":{"cmd_fild01":{"v":1.25,"t":9},"prt_fild10":{"v":null,"t":9}}}}`
+	for n, s := range map[string]string{"index.json": idx, "draft.json": draft} {
+		if err := os.WriteFile(filepath.Join(d, n), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(node, filepath.Join("draftserver", "draft_to_yaml.js"), filepath.Join(d, "index.json"), filepath.Join(d, "draft.json"))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	f := filepath.Join(d, "out.yaml")
+	if err := os.WriteFile(f, out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mv, err := loadLayoutMoves(f)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	zo, err := loadZOffsetFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// published: um_fild02 (file move 101,191), um_fild03 moved by the draft, ra_fild01 new, heights: prt_fild10 kept, cmd_fild01 added
+	if mv["um_fild02"] != (Pt{101, 191}) || mv["um_fild03"] != (Pt{104, 204}) || mv["ra_fild01"] != (Pt{0, 7}) || len(mv) != 3 {
+		t.Errorf("moves %v\n%s", mv, out)
+	}
+	if zo["prt_fild10"] != -3 || zo["cmd_fild01"] != 1.25 || len(zo) != 2 {
+		t.Errorf("z_offsets %v", zo)
+	}
+}
