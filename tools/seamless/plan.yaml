@@ -678,6 +678,65 @@ entries:
     level: {mode: untilt, match: [ra_fild08, rachel], plane: local}
     notes: untilt only, as P64
 
+  - id: P75
+    request: "Add yuno_fild05 north of yuno_fild04 (t516u); no renewal border portal"
+    type: link
+    maps: [yuno_fild04, yuno_fild05]
+    offset: {x: -9, y: 400}
+    notes: classic pre-re placement; yuno_fild09 was already in the world
+
+  - id: P76
+    request: "Add ein_fild02 west of ein_fild01 (t516u); official slot is occupied"
+    type: link
+    maps: [ein_fild01, ein_fild02]
+    offset: {x: -400, y: 0}
+    notes: official slot west of yuno_fild04 is occupied by ein_fild01, which is not moved
+
+  - id: P77
+    request: "Add ra_fild02 west of ra_fild03 (t519u)"
+    type: link
+    maps: [ra_fild03, ra_fild02]
+    offset: {x: -400, y: 0}
+
+  - id: P78
+    request: "Add ra_fild07 south of ra_fild02 on the ra_fild08 row (t519u)"
+    type: link
+    maps: [ra_fild02, ra_fild07]
+    offset: {x: 0, y: -397}
+
+  - id: P79
+    request: "Add ra_fild09 east of ra_fild08 (t519u)"
+    type: link
+    maps: [ra_fild08, ra_fild09]
+    offset: {x: 400, y: 0}
+
+  - id: P80
+    request: "Add ra_fild11 south of ra_fild07, aligned with ra_fild12 (t519u)"
+    type: link
+    maps: [ra_fild07, ra_fild11]
+    offset: {x: 0, y: -397}
+    notes: the published gap down to ve_fild01 is ~280 cells, so ra_fild11 overlaps ve_fild01; ve_fild01 is not moved
+
+  - id: P81
+    request: "Add ra_fild10 west of ra_fild11 (t519u)"
+    type: link
+    maps: [ra_fild11, ra_fild10]
+    offset: {x: -400, y: 0}
+
+  - id: P82
+    request: "Add ra_fild13 south of ra_fild12 (t520u)"
+    type: link
+    maps: [ra_fild12, ra_fild13]
+    offset: {x: 0, y: -397}
+    notes: also abuts ve_fild02 on the west; the official same-Y join is staggered because ra_fild12 already sits 117 cells south of a tight pack with ve_fild02
+
+  - id: P83
+    request: "Add ve_fild05 south of ve_fild03 and west of ve_fild06 (t521u)"
+    type: link
+    maps: [ve_fild03, ve_fild05]
+    offset: {x: 0, y: -399}
+    notes: classic pre-re placement; veins stays portal-detached and is not linked
+
 focus:
   - {name: mjolnir, title: "Mjolnir (P02 P03 P06 P15)", maps: [mjolnir_01, mjolnir_02, mjolnir_03, mjolnir_04, mjolnir_05, mjolnir_06, mjolnir_07, mjolnir_08, mjolnir_09, mjolnir_10, mjolnir_11, mjolnir_12], margin: 40}
   - {name: yuno, title: "Yuno cluster (P07-P10 P12-P14)", maps: [yuno, yuno_fild01, yuno_fild02, yuno_fild03, yuno_fild04, yuno_fild07, yuno_fild08, yuno_fild09, yuno_fild11, yuno_fild12, ein_fild06], margin: 40}

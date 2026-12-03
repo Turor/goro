@@ -78,7 +78,7 @@ func (c *common) loadMaps() (map[string]*MapInfo, []Warp, *Archive, error) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: seamless scan|seam|plan [flags]")
+		fmt.Fprintln(os.Stderr, "usage: seamless scan|seam|plan|addmaps [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -89,6 +89,8 @@ func main() {
 		err = runSeam(os.Args[2:])
 	case "plan":
 		err = runPlan(os.Args[2:])
+	case "addmaps":
+		err = runAddMaps(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

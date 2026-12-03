@@ -27,6 +27,7 @@ moves:
   ecl_fild01: {x: -24, y: 63}
   eclage: {x: -66, y: 85}
   ein_fild01: {x: 14, y: 114}
+  ein_fild02: {x: 14, y: 114}
   ein_fild03: {x: 77, y: 114}
   ein_fild04: {x: 77, y: 109}
   ein_fild05: {x: 76, y: 114}
@@ -136,6 +137,12 @@ moves:
   ra_fild06: {x: 95, y: 119}
   ra_fild08: {x: 121, y: 117}
   ra_fild12: {x: 105, y: 120}
+  ra_fild02: {x: 99, y: 106}
+  ra_fild07: {x: 99, y: 106}
+  ra_fild09: {x: 121, y: 117}
+  ra_fild10: {x: 105, y: 120}
+  ra_fild11: {x: 105, y: 120}
+  ra_fild13: {x: 105, y: 120}
   rachel: {x: 564, y: -4508}
   sch_gld: {x: -2012, y: -6829}
   spl_fild01: {x: -4, y: -2}
@@ -154,6 +161,7 @@ moves:
   ve_fild01: {x: 73, y: 98}
   ve_fild02: {x: 70, y: 117}
   ve_fild03: {x: 61, y: 77}
+  ve_fild05: {x: 61, y: 77}
   ve_fild04: {x: 61, y: 102}
   ve_fild06: {x: 41, y: 104}
   ve_fild07: {x: 255, y: -969}
@@ -163,6 +171,7 @@ moves:
   yuno_fild02: {x: 71, y: 97}
   yuno_fild03: {x: 81, y: 91}
   yuno_fild04: {x: 86, y: 91}
+  yuno_fild05: {x: 86, y: 91}
   yuno_fild06: {x: 80, y: 105}
   yuno_fild07: {x: 77, y: 109}
   yuno_fild08: {x: 69, y: 97}
