@@ -13,9 +13,34 @@
 // ---- file format (shared by both editors' export / import, and read by the pipeline) ----
 function zround(v) { return Math.round(v * 100) / 100; }
 function zfmt(v) { let s = (Math.round(v * 100) / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, ''); return (s === '' || s === '-' || s === '-0') ? '0' : s; }
-function zExport(off) {
+// planar tilt (t524u): per map two slopes (height change per cell, +x east, +y north) about the map centre,
+// ABSOLUTE like the offsets: tilts: {map: {x: <slope>, y: <slope>}}. Six decimals (1e-6 per cell is 0.0004 over a map).
+function tround(v) { return Math.round(v * 1e6) / 1e6; }
+function tfmt(v) { const s = tround(v).toFixed(6).replace(/0+$/, '').replace(/\.$/, ''); return (s === '' || s === '-' || s === '-0') ? '0' : s; }
+function tiltNZ(t) { return !!t && (Math.abs(t.x || 0) >= 5e-7 || Math.abs(t.y || 0) >= 5e-7); }
+function tiltLines(tilts) {
+  const names = Object.keys(tilts || {}).filter(n => tiltNZ(tilts[n])).sort();
+  if (!names.length) return [];
+  const lines = ['tilts:'];
+  for (const n of names) lines.push('  ' + n + ': {x: ' + tfmt(tilts[n].x || 0) + ', y: ' + tfmt(tilts[n].y || 0) + '}');
+  return lines;
+}
+function tImport(text) {
+  const out = {};
+  let inT = false;
+  for (const ln of text.split('\n')) {
+    if (/^\S/.test(ln)) { inT = /^tilts:\s*(#.*)?$/.test(ln); continue; }
+    if (!inT) continue;
+    const num = '(-?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)';
+    const k = ln.match(new RegExp('^\\s+([A-Za-z0-9_@\\-]+):\\s*\\{\\s*x:\\s*' + num + ',\\s*y:\\s*' + num + '\\s*\\}'));
+    if (k) out[k[1]] = { x: tround(parseFloat(k[2])), y: tround(parseFloat(k[3])) };
+  }
+  return out;
+}
+function zExport(off, tilts) {
   const lines = ['# seamless height editor export: whole-map vertical offsets (cells),', '# added to the solved offset of each map; cumulative, safe to apply twice', 'version: 1', 'z_offsets:'];
   for (const n of Object.keys(off).sort()) { if (Math.abs(off[n]) >= 0.005) lines.push('  ' + n + ': ' + zfmt(off[n])); }
+  lines.push(...tiltLines(tilts));
   return lines.join('\n') + '\n';
 }
 function zImport(text) {
@@ -52,23 +77,24 @@ function editsFromMoves(moves, override, snaps) {
   }
   return out;
 }
-function lxExport(moves, off, when) {
-  const lines = ['# seamless editor export (' + (when || 'layout + height') + '): whole-map world moves (cells, +x east, +y north,', '# relative to the solved layout; strips named <map>_* move with their map) and whole-map vertical offsets', '# (cells, added to the solved offset). Cumulative and absolute: safe to apply twice.', 'version: 1', 'moves:'];
+function lxExport(moves, off, when, tilts) {
+  const lines = ['# seamless editor export (' + (when || 'layout + height') + '): whole-map world moves (cells, +x east, +y north,', '# relative to the solved layout; strips named <map>_* move with their map) and whole-map vertical offsets', '# (cells, added to the solved offset) and optional whole-map planar tilts (height per cell, about the map centre).', '# Cumulative and absolute: safe to apply twice.', 'version: 1', 'moves:'];
   for (const n of Object.keys(moves).sort()) lines.push('  ' + n + ': {x: ' + moves[n][0] + ', y: ' + moves[n][1] + '}');
   lines.push('z_offsets:');
   for (const n of Object.keys(off).sort()) { if (Math.abs(off[n]) >= 0.005) lines.push('  ' + n + ': ' + zfmt(off[n])); }
+  lines.push(...tiltLines(tilts));
   return lines.join('\n') + '\n';
 }
 function lxImport(text) {
-  const moves = {}, z = zImport(text);
-  let inM = false, hasMoves = false, hasZ = false;
+  const moves = {}, z = zImport(text), tilts = tImport(text);
+  let inM = false, hasMoves = false, hasZ = false, hasTilts = false;
   for (const ln of text.split('\n')) {
-    if (/^\S/.test(ln)) { inM = /^moves:\s*(#.*)?$/.test(ln); if (inM) hasMoves = true; if (/^z_offsets:/.test(ln)) hasZ = true; continue; }
+    if (/^\S/.test(ln)) { inM = /^moves:\s*(#.*)?$/.test(ln); if (inM) hasMoves = true; if (/^z_offsets:/.test(ln)) hasZ = true; if (/^tilts:/.test(ln)) hasTilts = true; continue; }
     if (!inM) continue;
     const k = ln.match(/^\s+([A-Za-z0-9_@\-]+):\s*\{\s*x:\s*(-?\d+),\s*y:\s*(-?\d+)\s*\}/);
     if (k) moves[k[1]] = [+k[2], +k[3]];
   }
-  return { moves, z, hasMoves, hasZ };
+  return { moves, z, tilts, hasMoves, hasZ, hasTilts };
 }
 
 // ---- the editors' maps <-> the file ----
@@ -89,12 +115,23 @@ function mapsToFile(maps, idx) {
   const z = {}, zov = idx.z_override || {};
   for (const n of Object.keys(zov)) z[n] = zov[n];
   for (const m of maps) if (m.dz) z[m.name] = zround((zov[m.name] || 0) + m.dz);
-  return { moves: fileMoves(idx.override, idx.layout_snaps, edits), z };
+  const tilts = {}, tov = idx.tilt_override || {};
+  for (const n of Object.keys(tov)) tilts[n] = { x: tov[n].x || 0, y: tov[n].y || 0 };
+  for (const m of maps) {
+    if (m.gen || (!m.dtx && !m.dty)) continue; // a generated map follows its neighbours
+    const b = tov[m.name] || {};
+    tilts[m.name] = { x: tround((b.x || 0) + (m.dtx || 0)), y: tround((b.y || 0) + (m.dty || 0)) };
+  }
+  return { moves: fileMoves(idx.override, idx.layout_snaps, edits), z, tilts };
 }
-// the edits {name: {dx, dy, dz}} that make the published index plus them equal `file` (inverse of mapsToFile)
+// the edits {name: {dx, dy, dz, dtx, dty}} that make the published index plus them equal `file` (inverse of mapsToFile)
 function fileToEdits(file, maps, idx) {
-  const out = {}, zov = idx.z_override || {}, by = {};
-  for (const m of maps) { by[m.name] = m; out[m.name] = { dx: 0, dy: 0, dz: m.gen ? 0 : zround(((file.z || {})[m.name] || 0) - (zov[m.name] || 0)) }; }
+  const out = {}, zov = idx.z_override || {}, tov = idx.tilt_override || {}, by = {}, ft = file.tilts;
+  for (const m of maps) {
+    by[m.name] = m;
+    const f = (ft && ft[m.name]) || {}, b = tov[m.name] || {};
+    out[m.name] = { dx: 0, dy: 0, dz: m.gen ? 0 : zround(((file.z || {})[m.name] || 0) - (zov[m.name] || 0)), dtx: (!ft || m.gen) ? 0 : tround((f.x || 0) - (b.x || 0)), dty: (!ft || m.gen) ? 0 : tround((f.y || 0) - (b.y || 0)) };
+  }
   const ed = editsFromMoves(file.moves, idx.override, idx.layout_snaps);
   for (const n of Object.keys(ed)) {
     const m = by[n]; if (!m) continue;
@@ -105,13 +142,16 @@ function fileToEdits(file, maps, idx) {
 }
 
 // ---- the draft ----
-// draft = { v: 1, base: <key of the published world it was made on>, mv: {map: {v: [x, y] | null, t}}, z: {map: {v: number | null, t}} }
+// draft = { v: 1, base: <key of the published world it was made on>, mv: {map: {v: [x, y] | null, t}}, z: {map: {v: number | null, t}},
+//           tx / ty (t524u): {map: {v: slope | null, t}}, the absolute tilt slopes (older drafts have neither: read as empty) }
 // v null = "no edit, the published value". t = logical time (ms, kept above everything seen).
-var DRAFT_MAX = 1000, NAME_RE = /^[A-Za-z0-9_@-]{1,48}$/;
-function dNew(base) { return { v: 1, base: base || '', mv: {}, z: {} }; }
+var DRAFT_MAX = 1000, NAME_RE = /^[A-Za-z0-9_@-]{1,48}$/, DKEYS = ['mv', 'z', 'tx', 'ty'], TILT_MAX = 1;
+function dNew(base) { return { v: 1, base: base || '', mv: {}, z: {}, tx: {}, ty: {} }; }
 function dClone(d) { return JSON.parse(JSON.stringify(d)); }
 function dBaseKey(idx) { // fingerprint of what the published index says about layout and heights
-  const s = JSON.stringify([sortObj(idx.override), sortObj(idx.layout_snaps), sortObj(idx.z_override)]);
+  const parts = [sortObj(idx.override), sortObj(idx.layout_snaps), sortObj(idx.z_override)];
+  if (Object.keys(idx.tilt_override || {}).length) parts.push(sortObj(idx.tilt_override)); // absent = the key older drafts carry
+  const s = JSON.stringify(parts);
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, '0');
@@ -119,12 +159,13 @@ function dBaseKey(idx) { // fingerprint of what the published index says about l
 function sortObj(o) { const r = {}; for (const k of Object.keys(o || {}).sort()) r[k] = o[k]; return r; }
 function dMaxT(d) {
   let t = 0;
-  for (const k of ['mv', 'z']) for (const n in d[k]) if (d[k][n].t > t) t = d[k][n].t;
+  for (const k of DKEYS) for (const n in (d[k] || {})) if (d[k][n].t > t) t = d[k][n].t;
   return t;
 }
 function dTick(d, now) { return Math.max(now, dMaxT(d) + 1); }
 function eqMv(a, b) { return (a === null && b === null) || (!!a && !!b && a[0] === b[0] && a[1] === b[1]); }
 function eqZ(a, b) { return (a === null && b === null) || (a !== null && b !== null && zround(a) === zround(b)); }
+function eqT(a, b) { return (a === null && b === null) || (a !== null && b !== null && tround(a) === tround(b)); }
 function pickEntry(x, y) {
   if (!x) return y; if (!y) return x;
   if (x.t !== y.t) return x.t > y.t ? x : y;
@@ -133,12 +174,13 @@ function pickEntry(x, y) {
 // commutative, associative, idempotent
 function dMerge(a, b) {
   const out = dNew(dMaxT(b) >= dMaxT(a) ? b.base : a.base);
-  for (const k of ['mv', 'z']) {
-    for (const n of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) out[k][n] = pickEntry(a[k][n], b[k][n]);
+  for (const k of DKEYS) {
+    const ak = a[k] || {}, bk = b[k] || {};
+    for (const n of new Set([...Object.keys(ak), ...Object.keys(bk)])) out[k][n] = pickEntry(ak[n], bk[n]);
   }
   return out;
 }
-function dEqual(a, b) { return JSON.stringify([a.base, sortObj(a.mv), sortObj(a.z)]) === JSON.stringify([b.base, sortObj(b.mv), sortObj(b.z)]); }
+function dEqual(a, b) { return JSON.stringify([a.base, ...DKEYS.map(k => sortObj(a[k]))]) === JSON.stringify([b.base, ...DKEYS.map(k => sortObj(b[k]))]); }
 function baseMoves(idx) { return fileMoves(idx.override, idx.layout_snaps, {}); }
 // the file the draft makes on the published index: published values with the draft's edits on top
 function dEffective(d, idx) {
@@ -146,7 +188,13 @@ function dEffective(d, idx) {
   for (const n of Object.keys(zov)) z[n] = zov[n];
   for (const n of Object.keys(d.mv)) { const v = d.mv[n].v; if (v === null) continue; if (v[0] || v[1]) moves[n] = [v[0], v[1]]; else delete moves[n]; }
   for (const n of Object.keys(d.z)) { const v = d.z[n].v; if (v === null) continue; if (Math.abs(v) >= 0.005) z[n] = zround(v); else delete z[n]; }
-  return { moves, z };
+  const tilts = {}, tov = idx.tilt_override || {};
+  for (const n of Object.keys(tov)) tilts[n] = { x: tov[n].x || 0, y: tov[n].y || 0 };
+  for (const [k, f] of [['tx', 'x'], ['ty', 'y']]) {
+    for (const n of Object.keys(d[k] || {})) { const v = d[k][n].v; if (v === null) continue; (tilts[n] = tilts[n] || { x: 0, y: 0 })[f] = tround(v); }
+  }
+  for (const n of Object.keys(tilts)) if (!tiltNZ(tilts[n])) delete tilts[n];
+  return { moves, z, tilts };
 }
 // record a file (what an editor shows now) into the draft; true when anything changed
 function dDiff(d, idx, file, t) {
@@ -164,32 +212,48 @@ function dDiff(d, idx, file, t) {
     const cur = d.z[n] ? d.z[n].v : null;
     if (!eqZ(val, cur)) { d.z[n] = { v: val, t }; changed = true; }
   }
+  if (file.tilts) { // a file from an older caller has no tilts: leave the tilt entries alone
+    const tov = idx.tilt_override || {};
+    for (const [k, f] of [['tx', 'x'], ['ty', 'y']]) {
+      d[k] = d[k] || {};
+      for (const n of new Set([...Object.keys(file.tilts), ...Object.keys(tov), ...Object.keys(d[k])])) {
+        const want = tround((file.tilts[n] || {})[f] || 0), base = tround((tov[n] || {})[f] || 0);
+        const val = want === base ? null : want;
+        const cur = d[k][n] ? d[k][n].v : null;
+        if (!eqT(val, cur)) { d[k][n] = { v: val, t }; changed = true; }
+      }
+    }
+  }
   return changed;
 }
-// edits in the draft that differ from the published world: {moved, height, total}
+// edits in the draft that differ from the published world: {moved, height, tilted, total}
 function dCount(d, idx) {
   const bm = baseMoves(idx), zov = idx.z_override || {};
   let moved = 0, height = 0;
   for (const n of Object.keys(d.mv)) { const v = d.mv[n].v, b = bm[n] || [0, 0]; if (v !== null && (v[0] !== b[0] || v[1] !== b[1])) moved++; }
   for (const n of Object.keys(d.z)) { const v = d.z[n].v; if (v !== null && Math.abs(zround(v) - zround(zov[n] || 0)) >= 0.005) height++; }
-  return { moved, height, total: moved + height };
+  const tov = idx.tilt_override || {}, tn = new Set();
+  for (const [k, f] of [['tx', 'x'], ['ty', 'y']]) for (const n of Object.keys(d[k] || {})) { const v = d[k][n].v; if (v !== null && tround(v) !== tround((tov[n] || {})[f] || 0)) tn.add(n); }
+  const tilted = tn.size;
+  return { moved, height, tilted, total: moved + height + tilted };
 }
 // back to the published values: every drafted entry becomes "no edit"
 function dReset(d, t) {
   let changed = false;
-  for (const k of ['mv', 'z']) for (const n of Object.keys(d[k])) if (d[k][n].v !== null) { d[k][n] = { v: null, t }; changed = true; }
+  for (const k of DKEYS) for (const n of Object.keys(d[k] || {})) if (d[k][n].v !== null) { d[k][n] = { v: null, t }; changed = true; }
   return changed;
 }
 // drop old "no edit" entries (a bounded store); never drops an edit
 function dPrune(d, now, maxAgeMs) {
-  for (const k of ['mv', 'z']) for (const n of Object.keys(d[k])) if (d[k][n].v === null && now - d[k][n].t > (maxAgeMs || 30 * 86400000)) delete d[k][n];
+  for (const k of DKEYS) for (const n of Object.keys(d[k] || {})) if (d[k][n].v === null && now - d[k][n].t > (maxAgeMs || 30 * 86400000)) delete d[k][n];
 }
 // validate untrusted input (a stored or received draft); returns a clean draft or throws Error
 function dSanitize(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o) || o.v !== 1) throw new Error('not a draft');
   const out = dNew(typeof o.base === 'string' && /^[0-9a-f]{0,16}$/.test(o.base) ? o.base : '');
-  for (const k of ['mv', 'z']) {
-    const src = o[k];
+  for (const k of DKEYS) {
+    let src = o[k];
+    if ((k === 'tx' || k === 'ty') && src === undefined) src = {}; // drafts from before t524u
     if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error(k + ' missing');
     const names = Object.keys(src);
     if (names.length > DRAFT_MAX) throw new Error(k + ' too large');
@@ -202,9 +266,12 @@ function dSanitize(o) {
         if (k === 'mv') {
           if (!Array.isArray(v) || v.length !== 2 || !v.every(c => Number.isInteger(c) && Math.abs(c) <= 100000)) throw new Error('bad move');
           v = [v[0], v[1]];
-        } else {
+        } else if (k === 'z') {
           if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 10000) throw new Error('bad height');
           v = zround(v);
+        } else {
+          if (typeof v !== 'number' || !isFinite(v) || Math.abs(v) > TILT_MAX) throw new Error('bad tilt');
+          v = tround(v);
         }
       }
       out[k][n] = { v, t: e.t };
@@ -213,7 +280,7 @@ function dSanitize(o) {
   return out;
 }
 // the draft as a combined file on a published index (the same text both editors export)
-function dExportText(d, idx, when) { const f = dEffective(d, idx); return lxExport(f.moves, f.z, when); }
+function dExportText(d, idx, when) { const f = dEffective(d, idx); return lxExport(f.moves, f.z, when, f.tilts); }
 // edits an older build of the editors kept in localStorage as deltas on the published index
 // (tile editor: [[map, dx, dy]], height editor: [[map, dz, dx, dy]]); the draft stores them absolute
 function legacyToFile(tile, height, maps, idx) {
@@ -311,7 +378,7 @@ function seamSyncStart(o) {
     const srv = { off: 'this browser only (tabs sync live)', none: 'this browser only (no server store on this page)', connecting: 'connecting to the server store...', ok: 'server store, synced ' + when + ' (other devices follow within a few seconds)', offline: 'server store unreachable, will retry; this browser keeps the edits' }[S.state];
     const stale = c.total && S.d.base && S.d.base !== baseKey;
     o.mount.querySelector('.svds-badge').innerHTML = c.total
-      ? '<b class="warn">' + c.total + ' drafted edit' + (c.total === 1 ? '' : 's') + '</b>: ' + c.moved + ' map' + (c.moved === 1 ? '' : 's') + ' moved, ' + c.height + ' height' + (c.height === 1 ? '' : 's') + ' changed. Not published until exported and applied.' + (stale ? '<br><span class="warn">The published world changed after these edits were started; they sit on top of the new one. Reset if that is not what you want.</span>' : '')
+      ? '<b class="warn">' + c.total + ' drafted edit' + (c.total === 1 ? '' : 's') + '</b>: ' + c.moved + ' map' + (c.moved === 1 ? '' : 's') + ' moved, ' + c.height + ' height' + (c.height === 1 ? '' : 's') + ' changed, ' + c.tilted + ' tilted. Not published until exported and applied.' + (stale ? '<br><span class="warn">The published world changed after these edits were started; they sit on top of the new one. Reset if that is not what you want.</span>' : '')
       : '<span class="ok">No drafted edits</span>: showing the published world.';
     o.mount.querySelector('.svds-status').textContent = 'Sync: ' + srv;
   }

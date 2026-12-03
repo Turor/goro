@@ -119,13 +119,72 @@ function neighbourSets(items, seams) {
   return out;
 }
 
-// A side of a seam: {g: parsed swm, m: {x, y}, b: drawn box in world cells, z: world offset}.
+// A side of a seam: {g: parsed swm, m: {x, y}, b: drawn box in world cells, z: world offset, tl: tilt edit (below) or null}.
 function sidePoint(S, wx, wy) { // the nearest point of the side's drawn box
   return [clampv(wx, S.b.x0, S.b.x1 + 1), clampv(wy, S.b.y0, S.b.y1 + 1)];
 }
 function sideHeight(S, wx, wy) { // world height and walkability at a world point
-  const lx = wx - S.m.x, ly = wy - S.m.y;
-  return { h: heightAt(S.g, lx, ly) + S.z, walk: walkAt(S.g, lx, ly) };
+  const lx = wx - S.m.x, ly = wy - S.m.y, h0 = heightAt(S.g, lx, ly);
+  return { h: h0 + tiltDelta(S.tl, lx, ly, h0) + S.z, walk: walkAt(S.g, lx, ly) };
+}
+
+// ---- planar tilt (t524u) ----
+// A side may carry tl = {ax, ay, cx, cy, wl}: the map's tilt edit on top of the baked heights, slopes in
+// height per cell (+x east, +y north) about the cell (cx, cy) = ((W-1)/2, (H-1)/2), and wl the local water
+// plane (null when dry). The same plane tilt.go adds in the build: a map with a water plane keeps it level, so
+// the plane is scaled by the land's height over the water divided by |plane|+1, clamped to [0, 1] (the shore and the
+// sea floor stay put, land never sinks under the water). The 3D vertex shader computes the same thing.
+function tiltDelta(tl, lx, ly, h) {
+  if (!tl || (!tl.ax && !tl.ay)) return 0;
+  const d = tl.ax * (lx - tl.cx) + tl.ay * (ly - tl.cy);
+  if (tl.wl === null || tl.wl === undefined) return d;
+  return d * clampv((h - tl.wl) / (Math.abs(d) + 1), 0, 1);
+}
+function percentileOf(v, p) { // level.go percentile: nearest rank of the sorted values
+  const s = v.slice().sort((a, b) => a - b), k = Math.round(p / 100 * (s.length - 1));
+  return s[clampv(k, 0, s.length - 1)];
+}
+// fitTrendPlane is level.go fitTrendPlane on the map file's grid: z = ax x + ay y + c through the low floor
+// (p10 of the walkable dry cells) of each 20-cell tile, dropping tiles more than max(3, 2.5 MAD) off the fit for
+// three rounds. tl is a tilt edit already shown (the fit is of what is displayed); wet(lx, ly) is painted water.
+// ax, ay are slopes in height per cell; ok is false when fewer than 6 tiles have a floor.
+function fitTrendPlane(g, tl, wet) {
+  const ts = 20, W = g.w * g.step, H = g.h * g.step, need = Math.max(3, Math.ceil(20 / (g.step * g.step)));
+  const xs = [], ys = [], zs = [];
+  for (let ty = 0; ty < H; ty += ts) for (let tx = 0; tx < W; tx += ts) {
+    const v = [];
+    for (let r = Math.ceil(ty / g.step); r < Math.min(g.h, Math.ceil(Math.min(H, ty + ts) / g.step)); r++) {
+      for (let c = Math.ceil(tx / g.step); c < Math.min(g.w, Math.ceil(Math.min(W, tx + ts) / g.step)); c++) {
+        const i = r * g.w + c, lx = c * g.step, ly = r * g.step;
+        if (!(g.walk[i] & 1)) continue;
+        const h = g.hts[i] + tiltDelta(tl, lx, ly, g.hts[i]);
+        if (g.lvl !== null && g.lvl !== undefined && h <= g.lvl) continue;
+        if (wet && wet(lx, ly)) continue;
+        v.push(h);
+      }
+    }
+    if (v.length < need) continue;
+    xs.push(tx + ts / 2); ys.push(ty + ts / 2); zs.push(percentileOf(v, 10));
+  }
+  const out = { ax: 0, ay: 0, c: 0, n: zs.length, ok: false, r2: 0, med: 0 };
+  if (zs.length < 6) return out;
+  out.med = median(zs);
+  let use = zs.map(() => true);
+  for (let round = 0; round < 3; round++) {
+    let sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0, n = 0;
+    for (let t = 0; t < zs.length; t++) if (use[t]) { sx += xs[t]; sy += ys[t]; sz += zs[t]; sxx += xs[t] * xs[t]; syy += ys[t] * ys[t]; sxy += xs[t] * ys[t]; sxz += xs[t] * zs[t]; syz += ys[t] * zs[t]; n++; }
+    const det = (a, b, c, d, e, f, g2, h, i) => a * (e * i - f * h) - b * (d * i - f * g2) + c * (d * h - e * g2);
+    const D = det(sxx, sxy, sx, sxy, syy, sy, sx, sy, n);
+    if (Math.abs(D) < 1e-9) break;
+    const ax = det(sxz, sxy, sx, syz, syy, sy, sz, sy, n) / D, ay = det(sxx, sxz, sx, sxy, syz, sy, sx, sz, n) / D, c = det(sxx, sxy, sxz, sxy, syy, syz, sx, sy, sz) / D;
+    out.ax = ax; out.ay = ay; out.c = c; out.ok = true;
+    const res = zs.map((z, t) => Math.abs(z - (ax * xs[t] + ay * ys[t] + c))), cut = Math.max(3, 2.5 * median(res));
+    use = res.map(r => r <= cut);
+  }
+  let ss = 0, st = 0;
+  for (let t = 0; t < zs.length; t++) { const r = zs[t] - (out.ax * xs[t] + out.ay * ys[t] + out.c); ss += r * r; st += (zs[t] - out.med) * (zs[t] - out.med); }
+  out.r2 = st > 0 ? 1 - ss / st : 0;
+  return out;
 }
 function seamPoint(ct, t) { return ct.axis === 'x' ? [ct.pos, t] : [t, ct.pos]; }
 
@@ -142,7 +201,7 @@ function floorStep(ct, A, B) {
       const wy = ct.axis === 'x' ? t + 0.5 : (low ? S.b.y1 + 0.5 - d : S.b.y0 + 0.5 + d);
       const lx = wx - S.m.x, ly = wy - S.m.y;
       if (lx < 0 || ly < 0 || lx >= S.g.w * S.g.step || ly >= S.g.h * S.g.step) return;
-      const h = heightAt(S.g, lx, ly);
+      const h0 = heightAt(S.g, lx, ly), h = h0 + tiltDelta(S.tl, lx, ly, h0);
       if (walkAt(S.g, lx, ly) && !hiddenAt(S.g, lx, ly) && (S.g.lvl === null || h >= S.g.lvl) && !(S.wet && S.wet(lx, ly))) { out.push(h + S.z); return; }
     }
   };

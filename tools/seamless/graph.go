@@ -115,7 +115,10 @@ type Link struct {
 // Options changes how BuildWorld stitches: Keep pairs stay classic portals,
 // Links add planned connections to the placement solve.
 type Options struct {
-	Keep   map[[2]string]string
+	Keep map[[2]string]string
+	// Pairs keep their warps as classic portals like Keep, but are applied to the final rebuilds only,
+	// on frozen positions, so the solve and the layout moves measured from it do not change (t525u).
+	Pairs  map[[2]string]bool
 	Links  []Link
 	Tiling string // "portal" (default) or "drawn_edge"
 	// Protect names maps (the carve_region joins) whose seams the drawn-edge
@@ -140,7 +143,8 @@ type World struct {
 	Crossings      []*Crossing
 	Pairs          []*Pair
 	Keep           []KeepPortal
-	Pos            map[string]Pt // world offset of each placed map
+	PortalPairs    map[[2]string]bool // pairs whose warps stay portals; no strip or extension joins them (t525u)
+	Pos            map[string]Pt      // world offset of each placed map
 	Protect        map[string]bool
 	Z              map[string]float64
 	Component      map[string]int
@@ -154,6 +158,7 @@ type World struct {
 	Override       map[string]Pt        // layout override applied after the solve (t493u); includes Snaps
 	Snaps          map[string]Pt        // the layout_snaps share of Override (t510u)
 	ZOverride      map[string]float64   // vertical offsets applied to the solved z (t508u); non-nil once applied
+	TiltOverride   map[string]TiltXY    // planar tilts added to the cell heights (t524u); non-nil once applied
 	WaterOnly      map[string]bool      // water-table alignment limited to these maps (t493u)
 	OnlyGaps       map[[2]string]bool   // when set, only these drawn gaps are filled (t505u)
 	ProjectGaps    map[[2]string]bool   // drawn gaps whose strip projects the parent terrain (t506u)
@@ -197,7 +202,7 @@ func BuildWorld(maps map[string]*MapInfo, warps []Warp, thresh int, anchor strin
 
 // BuildWorldOpts is BuildWorld with an edit plan applied.
 func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor string, opt Options) *World {
-	w := &World{Maps: maps, Warps: warps, Pos: map[string]Pt{}, Component: map[string]int{}, SideNbrs: map[string]map[Side][]string{}, Thresh: thresh}
+	w := &World{Maps: maps, Warps: warps, Pos: map[string]Pt{}, Component: map[string]int{}, SideNbrs: map[string]map[Side][]string{}, Thresh: thresh, PortalPairs: opt.Pairs}
 	type cand struct {
 		w     Warp
 		side  Side
@@ -225,6 +230,9 @@ func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor s
 			continue
 		case wp.Kind == "script-multi":
 			w.Keep = append(w.Keep, KeepPortal{wp.ID, wp.Src, wp.Dst, "script with several destinations"})
+			continue
+		case opt.Pairs[pairKey(wp.Src, wp.Dst)]:
+			w.Keep = append(w.Keep, KeepPortal{wp.ID, wp.Src, wp.Dst, "portal-only pair (plan portal_pairs)"})
 			continue
 		case opt.Keep[pairKey(wp.Src, wp.Dst)] != "":
 			w.Keep = append(w.Keep, KeepPortal{wp.ID, wp.Src, wp.Dst, opt.Keep[pairKey(wp.Src, wp.Dst)]})

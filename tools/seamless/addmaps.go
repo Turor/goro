@@ -11,7 +11,7 @@ import (
 )
 
 // addMapSpec is one classic field to splice into an already published viewer
-// export without moving or re-baking any map that is already there (t516u–t521u).
+// export without moving or re-baking any map that is already there (t516u–t521u, t526u).
 type addMapSpec struct {
 	Name       string
 	X, Y       int    // world origin (south-west), same frame as the published index
@@ -20,7 +20,7 @@ type addMapSpec struct {
 	Note       string
 }
 
-// classicFieldsToAdd is the t516u–t521u set: maps Matthew asked to add that
+// classicFieldsToAdd is the t516u–t521u, t526u set: maps Matthew asked to add that
 // were not already in the published world. yuno_fild09 and hu_fild05 were
 // already placed and already in his draft, so they are not listed here.
 //
@@ -43,6 +43,9 @@ var classicFieldsToAdd = []addMapSpec{
 	{Name: "ra_fild10", X: 2722, Y: 618, Anchor: "ra_fild12", Neighbours: []string{"ra_fild11"}, Note: "west of ra_fild11 (pre-re warp)"},
 	{Name: "ra_fild13", X: 3918, Y: 221, Anchor: "ra_fild12", Neighbours: []string{"ra_fild12", "ve_fild02"}, Note: "south of ra_fild12 (pre-re warp), abutting ve_fild02 on the west"},
 	{Name: "ve_fild05", X: 2723, Y: -459, Anchor: "ve_fild03", Neighbours: []string{"ve_fild03", "ve_fild06"}, Note: "south of ve_fild03, west of ve_fild06 (pre-re warps); veins stays portal-detached"},
+	{Name: "hu_fild03", X: 7497, Y: 2591, Anchor: "hu_fild02", Neighbours: []string{"hu_fild02", "hu_fild05"}, Note: "east of hu_fild02, north of hu_fild05 (pre-re warps hugel010-hugel013)"},
+	{Name: "hu_fild07", X: 7497, Y: 1801, Anchor: "yuno_fild02", Neighbours: []string{"yuno_fild02", "hu_fild05", "yuno_fild09"}, Note: "east of yuno_fild02, south of hu_fild05, north of yuno_fild09 (pre-re warps hu007-hu010)"},
+	{Name: "yuno_fild10", X: 7889, Y: 1405, Anchor: "yuno_fild09", Neighbours: []string{"yuno_fild09"}, Note: "east of yuno_fild09 (pre-re warp hugel014)"},
 }
 
 // groupFixes reassigns a published map to another viewer group without

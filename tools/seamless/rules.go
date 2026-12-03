@@ -199,6 +199,8 @@ type LayoutOverride struct {
 	Moves   map[string]Pt `yaml:"moves"`
 	// ZOffsets are whole-map vertical offsets (t508u), see zoffsets.go
 	ZOffsets map[string]float64 `yaml:"z_offsets"`
+	// Tilts are whole-map planar tilts (t524u), see tilt.go
+	Tilts map[string]TiltXY `yaml:"tilts"`
 }
 
 func loadLayoutOverride(p *PlanFile, planPath string) (map[string]Pt, error) {

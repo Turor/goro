@@ -4,9 +4,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import seamless_draft as sd
 
 
-def draft(mv=None, z=None, base="ab12"):
-    return {"v": 1, "base": base, "mv": {n: {"v": v, "t": t} for n, (v, t) in (mv or {}).items()},
-            "z": {n: {"v": v, "t": t} for n, (v, t) in (z or {}).items()}}
+def draft(mv=None, z=None, base="ab12", tx=None, ty=None):
+    d = {"v": 1, "base": base, "mv": {n: {"v": v, "t": t} for n, (v, t) in (mv or {}).items()},
+         "z": {n: {"v": v, "t": t} for n, (v, t) in (z or {}).items()}}
+    if tx is not None:  # drafts written before tilts (t524u) carry neither key
+        d["tx"] = {n: {"v": v, "t": t} for n, (v, t) in tx.items()}
+    if ty is not None:
+        d["ty"] = {n: {"v": v, "t": t} for n, (v, t) in ty.items()}
+    return d
 
 
 class Clock:
@@ -54,6 +59,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(d["z"]["a"]["v"], 4)
         self.assertEqual(d["base"], "ff")  # base of the newest writer
         self.assertEqual(j["rev"], 2)
+
+    def test_tilts_merge_per_map_and_per_field(self):
+        self.put(draft(tx={"a": (0.01, 10)}, ty={"a": (0.02, 10), "b": (-0.5, 12)}))
+        T = int(self.clock.t * 1000)  # a recent stamp: older tombstones are pruned
+        # a second device: newer x of a, older y of a, a reset (tombstone) of b newer than its edit
+        code, j = self.put(draft(tx={"a": (0.03, 20)}, ty={"a": (0.09, 5), "b": (None, T)}))
+        d = j["draft"]
+        self.assertEqual((code, d["tx"]["a"]["v"], d["ty"]["a"]["v"]), (200, 0.03, 0.02))
+        self.assertEqual(d["ty"]["b"], {"v": None, "t": T})
+
+    def test_old_drafts_without_tilts_still_load(self):
+        code, j = self.put(draft(mv={"a": ([1, 1], 10)}))  # no tx / ty keys
+        self.assertEqual(code, 200)
+        self.assertEqual((j["draft"]["tx"], j["draft"]["ty"]), ({}, {}))
+        self.assertEqual(j["draft"]["mv"]["a"]["v"], [1, 1])
+
+    def test_tilt_validation_and_rounding(self):
+        for bad in (3, -1.01, "x", [0.1]):
+            code, _ = self.put(draft(tx={"a": (bad, 1)}))
+            self.assertEqual(code, 400, bad)
+        code, j = self.put(draft(tx={"a": (0.123456789, 1)}, ty={"a": (0.5, 1)}))
+        self.assertEqual((code, j["draft"]["tx"]["a"]["v"], j["draft"]["ty"]["a"]["v"]), (200, 0.123457, 0.5))
 
     def test_identical_put_does_not_bump_rev_or_back_up(self):
         d = draft(mv={"a": ([1, 1], 10)})

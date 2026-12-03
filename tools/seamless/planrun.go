@@ -211,6 +211,11 @@ func runPlan(args []string) error {
 	if err != nil {
 		return err
 	}
+	// t524u: whole-map planar tilts from the same files
+	tilts, err := loadTilts(p, *planPath)
+	if err != nil {
+		return err
+	}
 	newNames := map[string]bool{}
 	opts := func(links []Link) Options {
 		return Options{Keep: keep, Links: links, Tiling: p.Tiling, Protect: protect}
@@ -578,6 +583,34 @@ func runPlan(args []string) error {
 		p.Focus = keptFocus
 		fmt.Printf("no_extensions: %d maps removed after the solve (extension strips, portal-only, removed): %s\n", len(drop), strings.Join(sortedKeys(drop), ", "))
 	}
+	// t525u: pairs that keep their classic warps. The final rebuilds hold every map where the solve put it
+	// (frozen), so the layout moves measured from the solve stay valid; only the pair's crossing goes
+	if pp := p.portalPairKeys(); len(pp) > 0 {
+		if len(frozen) == 0 {
+			for n, q := range after.Pos {
+				frozen[n] = q
+			}
+			optsR = func(links []Link) Options {
+				o := optsA(links)
+				o.Freeze = frozen
+				return o
+			}
+		}
+		prev := optsR
+		optsR = func(links []Link) Options {
+			o := prev(links)
+			o.Pairs = pp
+			return o
+		}
+		after = BuildWorldOpts(maps, warps, c.thresh, c.anchor, optsR(links))
+		n := 0
+		for _, k := range after.Keep {
+			if pp[pairKey(k.Src, k.Dst)] {
+				n++
+			}
+		}
+		fmt.Printf("portal_pairs: %d pairs, %d warps stay classic portals\n", len(pp), n)
+	}
 	// height baseline: per-map constant offsets (server and client apply the
 	// same one); new maps carry world heights and get 0
 	isNew := map[string]bool{}
@@ -719,6 +752,14 @@ func runPlan(args []string) error {
 		fmt.Println("z offsets: " + zr.summary())
 		for n, why := range zr.Ignored {
 			fmt.Printf("z offsets: %s ignored (%s)\n", n, why)
+		}
+	}
+	// t524u: planar tilts land after the offsets and before the cliff matching
+	if len(tilts) > 0 {
+		tr := applyTilts(&hw, isNew, tilts)
+		fmt.Println("tilts: " + tr.summary())
+		for n, why := range tr.Ignored {
+			fmt.Printf("tilts: %s ignored (%s)\n", n, why)
 		}
 	}
 	// t427u: join the cliffs on both sides of every crossing

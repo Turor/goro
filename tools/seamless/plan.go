@@ -76,7 +76,11 @@ type PlanFile struct {
 	// the plan no longer creates (t501u). Both are removed after the solve so
 	// the override offsets, measured from the full solved layout, stay valid.
 	PortalOnly []string `yaml:"portal_only,omitempty"`
-	RemoveMaps []string `yaml:"remove_maps,omitempty"`
+	// PortalPairs lists pairs of maps that keep their classic warps while both maps stay in the tiling
+	// (t525u). Unlike portal_only they take no map out: the layout is solved as before and the maps stay where
+	// it put them, but the pair's warps are kept portals (no crossing, seam join, extension or strip between them).
+	PortalPairs []PortalPair `yaml:"portal_pairs,omitempty"`
+	RemoveMaps  []string     `yaml:"remove_maps,omitempty"`
 	// Islands lists groups of maps kept in the world as a small detached
 	// tile set (t503u: moc_fild19 + moc_ruins). The first map keeps its
 	// layout position; the others are placed flush against it by the
@@ -93,6 +97,23 @@ type PlanFile struct {
 	FillGaps []FillGap   `yaml:"fill_gaps,omitempty"`
 	Entries  []PlanEntry `yaml:"entries"`
 	Focus    []PlanFocus `yaml:"focus"`
+}
+
+// PortalPair is one pair whose warps stay classic portals (t525u).
+type PortalPair struct {
+	Maps [2]string `yaml:"maps"`
+	Why  string    `yaml:"why,omitempty"`
+}
+
+// portalPairKeys is the pair rules as a lookup.
+func (p *PlanFile) portalPairKeys() map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for _, q := range p.PortalPairs {
+		if q.Maps[0] != "" && q.Maps[1] != "" && q.Maps[0] != q.Maps[1] {
+			out[pairKey(q.Maps[0], q.Maps[1])] = true
+		}
+	}
+	return out
 }
 
 // FillGap names one drawn gap to fill with an extension (t505u).
