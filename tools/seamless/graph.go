@@ -124,7 +124,10 @@ type Options struct {
 	// Override moves whole maps (world cells) after the solve (t493u);
 	// generated maps named <map>_* (extension strips) move with <map>.
 	Override map[string]Pt
-	NewMaps  map[string]bool
+	// Snaps is the part of Override that came from layout_snaps (t510u); the
+	// editors subtract it when they export the layout file, as the plan adds it again
+	Snaps   map[string]Pt
+	NewMaps map[string]bool
 	// Freeze keeps these world positions instead of the solve (t493u: the
 	// rebuilds after terrain edits keep the layout the edits were made on)
 	Freeze map[string]Pt
@@ -148,7 +151,8 @@ type World struct {
 	Thresh         int
 	Tiling         string               // "portal" or "drawn_edge"
 	Drawn          map[string]DrawnBox  // furthest authored terrain per map
-	Override       map[string]Pt        // layout override applied after the solve (t493u)
+	Override       map[string]Pt        // layout override applied after the solve (t493u); includes Snaps
+	Snaps          map[string]Pt        // the layout_snaps share of Override (t510u)
 	ZOverride      map[string]float64   // vertical offsets applied to the solved z (t508u); non-nil once applied
 	WaterOnly      map[string]bool      // water-table alignment limited to these maps (t493u)
 	OnlyGaps       map[[2]string]bool   // when set, only these drawn gaps are filled (t505u)
@@ -333,6 +337,7 @@ func BuildWorldOpts(maps map[string]*MapInfo, warps []Warp, thresh int, anchor s
 	} else {
 		w.applyOverride(opt.Override, opt.NewMaps)
 	}
+	w.Snaps = opt.Snaps
 	if w.Tiling == "drawn_edge" && len(opt.Override) > 0 {
 		w.measureDrawnSeams()
 	}

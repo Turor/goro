@@ -75,7 +75,7 @@
     &nbsp;<label><input type="checkbox" id="heat" checked> heatmap</label>
     &nbsp;<label><input type="checkbox" id="tex" checked> terrain</label>
     &nbsp;<label><input type="checkbox" id="wat" checked> water</label></div>
-  <div class="row"><label><input type="checkbox" id="dragh" checked> drag a map up/down to change its offset</label></div>
+  <div class="row"><label><input type="checkbox" id="dragxy" checked> drag a map to move it (X/Y); Alt+drag raises / lowers it</label> &nbsp;snap <select id="snap"><option selected>1</option><option>2</option><option>5</option><option>10</option><option>25</option><option>50</option></select> cells</div>
   <div class="row"><label><input type="checkbox" id="wmatch" checked> match water tables between two water-table-list maps</label></div>
   <div class="row"><input id="find" placeholder="find map (Enter)" style="width: 60%"> <button id="undo">Undo</button></div>
   <div id="legendbox"><div id="legend"></div><div class="dim" id="legendtxt"></div></div>
@@ -83,19 +83,19 @@
   <div id="sel" class="dim">Click a map. Ctrl/Cmd-click adds to the selection.</div>
   <h2>Worst seams in this group</h2>
   <table id="worst"></table>
-  <h2>Offsets file</h2>
-  <div class="row"><button id="exp">Export yaml</button><button id="dl">Download</button><button id="imp">Import yaml</button><button id="reset">Reset all</button></div>
+  <h2>Layout + height file</h2>
+  <div class="row"><button id="exp">Export yaml</button><button id="dl" title="moves and heights in one file (layout_override format)">Download</button><button id="dlz" title="heights only, as z-override.yaml">Download z only</button><button id="imp">Import yaml</button><button id="reset">Reset all</button></div>
   <textarea id="yaml" spellcheck="false"></textarea>
   <h2>Help</h2>
   <div class="dim">
-    Select a map (click) and change its vertical offset: <kbd>PgUp</kbd>/<kbd>PgDn</kbd>, <kbd>Alt</kbd>+<kbd>&uarr;</kbd>/<kbd>&darr;</kbd> or plain <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> by the step, <kbd>Shift</kbd> for 10x, the number box, or drag the map up or down. <kbd>0</kbd> clears the selection's edit, <kbd>M</kbd> matches it to its neighbours, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>F</kbd> fits the group.
+    Select a map (click; Ctrl/Cmd-click adds) and move it: <kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> nudge it 1 cell in x / y (+x east, +y north), <kbd>Shift</kbd> for 10 cells, or drag it in the plan view (it snaps to the <b>snap</b> grid); the X / Y boxes in the Selection panel take the layout move as the file states it. Change its height: <kbd>PgUp</kbd>/<kbd>PgDn</kbd> or <kbd>Alt</kbd>+<kbd>&uarr;</kbd>/<kbd>&darr;</kbd> by the step (<kbd>Shift</kbd> 10x), the Z box, or <kbd>Alt</kbd>+drag up / down (the checkbox flips plain drag and Alt+drag; in 3D Alt+drag is height). <kbd>0</kbd> clears the selection's edits, <kbd>M</kbd> matches its height to its neighbours, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>F</kbd> fits the group. Everything is live: neighbours are the maps whose drawn edges touch (any group), the seam steps are measured again from the terrain edge for a moved pair, and the 3D view follows.
     Wheel zooms; pan with empty-space drag, right / middle button or <kbd>Space</kbd>+drag.<br><br>
     Tiles are coloured by their height offset (the map's z, blue low, red high). Each join shows the step a walker meets: the median walkable floor on the far side minus ours, over the shared edge (extension strips and connectors join the two real maps they bridge, drawn dashed).
     <span class="ok">green</span> under 0.5, <span class="mid">yellow</span> under 1.5, <span class="warn">orange</span> up to 3, <span class="bad">red</span> over 3 (the walk step limit: it strands the entrance).
     A listed water-table map keeps its water plane at the neighbour's level, so moving one off its listed neighbours is flagged, and an entrance floor under a neighbour's water plane is flagged as drowned.<br><br>
     <b>Projected view</b> (View: Plan / Split / 3D, <kbd>V</kbd> cycles): the selected map and the maps touching it as real terrain at their live offsets, with water planes, so edges that meet look like they meet. Left-drag orbits, right / middle / <kbd>Shift</kbd> drag pans, the wheel zooms, <kbd>Alt</kbd>+drag up/down edits the selection (the plan view and every other control keep working in Split). Oblique, Iso (orthographic) and Top reset the camera; <b>Seam</b> picks which seam to look at (or click a neighbour name in the selection, or a row of the worst seams), <b>Focus seam</b> (or double-click) flies to it and <b>Seam side</b> looks along it so the two sides read as an elevation. Seam edges are lines and curtains coloured by the step at each edge cell (same colours as above, dimmer where an edge cell is not walkable); the white line is where the profile below is cut, the slider moves it, and the profile plots both maps' heights across the seam with their water planes. Height &times; exaggerates the vertical, contours (every N cells, world height) continue across a seam when it is aligned, + next ring adds the neighbours of the neighbours.<br><br>
     Generated maps (strips, connectors, fills) follow their neighbours: moving a real map re-runs them from its new height.<br><br>
-    Export writes the cumulative offsets (the ones already in this build plus yours) as <code>z_offsets:</code>; put the file next to plan.yaml and point <code>z_override:</code> at it (or put <code>z_offsets:</code> in the layout override file), then re-run the plan. Applying the same file twice gives the same world.
+    <b>Layout + height file.</b> Download writes one file in the layout override format: <code>moves:</code> (the layout moves, cells, relative to the solved layout, without the <code>layout_snaps</code> the plan adds on top again) and <code>z_offsets:</code> (whole-map vertical offsets). Both are cumulative and absolute, so applying the same file twice gives the same world. Save it next to plan.yaml (say <code>layout-override-t510.yaml</code>), point <code>layout_override:</code> at it, empty or remove the <code>z_override:</code> file (it wins over <code>z_offsets:</code> per map) and re-run the plan; <code>layout_snaps:</code> stays as it is. <b>Download z only</b> writes just the heights as <code>z-override.yaml</code>.
   </div>
 </div>
 <script src="proj-lib.js"></script>
@@ -121,10 +121,51 @@ function zImport(text) {
   }
   return out;
 }
+// layout + height file (t510u). moves are the layout_override moves (cells, +x east, +y north,
+// relative to the solved layout), z_offsets the whole-map vertical offsets; both cumulative and
+// absolute, so the file is safe to apply twice. layout_snaps is a separate plan file the plan adds
+// again, so the moves written here are the displayed ones minus the snaps.
+function fileMoves(override, snaps, edits) {
+  const out = {}, names = new Set([...Object.keys(override || {}), ...Object.keys(edits || {})]);
+  for (const n of names) {
+    const o = (override || {})[n] || [0, 0], s = (snaps || {})[n] || [0, 0], e = (edits || {})[n] || [0, 0];
+    const v = [o[0] - s[0] + e[0], o[1] - s[1] + e[1]];
+    if (v[0] || v[1]) out[n] = v;
+  }
+  return out;
+}
+// the editor edits that make the displayed layout equal a file's moves (inverse of fileMoves)
+function editsFromMoves(moves, override, snaps) {
+  const out = {}, names = new Set([...Object.keys(override || {}), ...Object.keys(moves || {})]);
+  for (const n of names) {
+    const o = (override || {})[n] || [0, 0], s = (snaps || {})[n] || [0, 0], v = (moves || {})[n] || [0, 0];
+    const e = [v[0] - (o[0] - s[0]), v[1] - (o[1] - s[1])];
+    if (e[0] || e[1]) out[n] = e;
+  }
+  return out;
+}
+function lxExport(moves, off, when) {
+  const lines = ['# seamless editor export (' + (when || 'layout + height') + '): whole-map world moves (cells, +x east, +y north,', '# relative to the solved layout; strips named <map>_* move with their map) and whole-map vertical offsets', '# (cells, added to the solved offset). Cumulative and absolute, safe to apply twice. layout_snaps stays a', '# separate plan file: it is added on top of these moves, so it is not included here.', 'version: 1', 'moves:'];
+  for (const n of Object.keys(moves).sort()) lines.push('  ' + n + ': {x: ' + moves[n][0] + ', y: ' + moves[n][1] + '}');
+  lines.push('z_offsets:');
+  for (const n of Object.keys(off).sort()) { if (Math.abs(off[n]) >= 0.005) lines.push('  ' + n + ': ' + zfmt(off[n])); }
+  return lines.join('\n') + '\n';
+}
+function lxImport(text) {
+  const moves = {}, z = zImport(text);
+  let inM = false, hasMoves = false;
+  for (const ln of text.split('\n')) {
+    if (/^\S/.test(ln)) { inM = /^moves:\s*(#.*)?$/.test(ln); if (inM) hasMoves = true; continue; }
+    if (!inM) continue;
+    const k = ln.match(/^\s+([A-Za-z0-9_@\-]+):\s*\{\s*x:\s*(-?\d+),\s*y:\s*(-?\d+)\s*\}/);
+    if (k) moves[k[1]] = [+k[2], +k[3]];
+  }
+  return { moves, z, hasMoves };
+}
 // the step a walker meets crossing seam s from a to b: floor of b minus floor of a, world
 function seamStep(s, za, zb) { return (s.lb + zb) - (s.la + za); }
 function stepClass(d) { const a = Math.abs(d); return a < 0.5 ? 'ok' : a < 1.5 ? 'mid' : a <= 3 ? 'warn' : 'bad'; }
-const STEP_COLOR = { ok: '#5d5', mid: '#cd5', warn: '#ffb347', bad: '#f55' };
+const STEP_COLOR = { ok: '#5d5', mid: '#cd5', warn: '#ffb347', bad: '#f55', na: '#8a8f98' };
 // offset to add to map `who` (a or b of s) so the seam step becomes 0, the other side fixed
 function matchDelta(s, who, za, zb) { const d = seamStep(s, za, zb); return who === s.b ? -d : d; }
 function heatColor(t, a) { t = Math.min(1, Math.max(0, t)); return 'hsla(' + Math.round(240 - 240 * t) + ',75%,50%,' + a + ')'; }
@@ -151,12 +192,13 @@ function resizeCanvas() {
   view = { w, h, dpr };
   return view;
 }
-function setCursor() { cv.style.cursor = (space || (drag && drag.pan)) ? (drag && drag.pan ? 'grabbing' : 'grab') : (drag && drag.h ? 'ns-resize' : 'default'); }
+function setCursor() { cv.style.cursor = (space || (drag && drag.pan)) ? (drag && drag.pan ? 'grabbing' : 'grab') : (drag && drag.h ? 'ns-resize' : drag && drag.xy ? 'move' : 'default'); }
 
-function box(m) {
+function boxAt(m, x, y) {
   const d = (idx.drawn && idx.drawn[m.name]) || [0, 0, m.w - 1, m.h - 1];
-  return { x0: m.x + d[0], y0: m.y + d[1], x1: m.x + d[2], y1: m.y + d[3] };
+  return { x0: x + d[0], y0: y + d[1], x1: x + d[2], y1: y + d[3] };
 }
+function box(m) { return boxAt(m, m.x, m.y); }
 function inter(a, b) { return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) }; }
 function inGroup() { return maps.filter(m => m.group === group); }
 function parentOf(m) { // the real map a generated map follows
@@ -165,6 +207,20 @@ function parentOf(m) { // the real map a generated map follows
   for (const p of maps) if (!p.gen && m.name.startsWith(p.name + '_') && (!best || p.name.length > best.name.length)) best = p;
   return best || m;
 }
+function setPos(m) { m.x = m.x0 + m.dx; m.y = m.y0 + m.dy; }
+function moved(m) { return m.dx !== 0 || m.dy !== 0; }
+function edited(m) { return m.dz !== 0 || moved(m); }
+function editTag(m) {
+  const t = [];
+  if (m.dz) t.push((m.dz > 0 ? '+' : '') + zfmt(m.dz) + ' z');
+  if (moved(m)) t.push((m.dx > 0 ? '+' : '') + m.dx + ',' + (m.dy > 0 ? '+' : '') + m.dy + ' xy');
+  return t.length ? ' (' + t.join('; ') + ')' : '';
+}
+function children(m) { return maps.filter(o => o !== m && o.name.startsWith(m.name + '_') && o.gen); }
+function snapOf(m) { return (idx.layout_snaps && idx.layout_snaps[m.name]) || [0, 0]; }
+function ovOf(m) { return (idx.override && idx.override[m.name]) || [0, 0]; }
+// the layout_override move of m as the file will state it: the build's move minus the snaps, plus the edit
+function moveTotal(m) { const o = ovOf(m), s = snapOf(m); return [o[0] - s[0] + m.dx, o[1] - s[1] + m.dy]; }
 function zeff(m) { const p = parentOf(m); return p.z + p.dz; }
 function total(m) { return zround((zov[m.name] || 0) + m.dz); }
 function waterW(m) { return m.wl === undefined ? null : m.wl + zeff(m); }
@@ -227,9 +283,49 @@ async function loadTex(m) {
 }
 
 // ---- seams: live step, geometry, issues
-function seamList() { return seams.filter(s => byName[s.a] && byName[s.b]); }
+// joins = touching pairs (any group; measured when the build has a floor there) + bridges via a
+// generated map; cached on the drawn boxes so moving a map recomputes them
+let joinKey = '', joinCache = [];
+function seamList() {
+  const items = maps.map(m => ({ name: m.name, b: box(m) }));
+  const k = items.map(i => i.b.x0 + ',' + i.b.y0 + ',' + i.b.x1 + ',' + i.b.y1).join(';');
+  if (k !== joinKey || joinCache.src !== seams) { joinCache = joinRows(items, seams); joinCache.src = seams; joinKey = k; }
+  return joinCache;
+}
 function seamsOf(m) { return seamList().filter(s => s.a === m.name || s.b === m.name); }
-function stepOf(s) { return seamStep(s, zeff(byName[s.a]), zeff(byName[s.b])); }
+// a join is measured again in the browser, from the terrain edge cells, when the build's number no longer
+// holds (one side moved relative to the other) or the build had none and a selected map is on it
+function relMoved(s) { const a = byName[s.a], b = byName[s.b]; return a.dx !== b.dx || a.dy !== b.dy; }
+function isLive(s) { return !s.via && (relMoved(s) || (s.u && (sel.has(byName[s.a]) || sel.has(byName[s.b])))); }
+const watPix = {};
+function wetFn(m) { // painted water of a map as a (local cell) -> bool lookup, once its water layer is loaded
+  const c = wat[m.name]; if (!c) return null;
+  if (!watPix[m.name]) watPix[m.name] = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  const id = watPix[m.name];
+  return (lx, ly) => {
+    const px = Math.min(id.width - 1, Math.max(0, Math.floor(lx / m.w * id.width))), py = Math.min(id.height - 1, Math.max(0, Math.floor((1 - ly / m.h) * id.height)));
+    return id.data[(py * id.width + px) * 4 + 3] > 0;
+  };
+}
+function sideOf(m) { return { g: swm[m.name], m: { x: m.x, y: m.y }, b: box(m), z: zeff(m), wet: wetFn(m) }; }
+function liveStep(s) {
+  const a = byName[s.a], b = byName[s.b];
+  if (!swm[s.a] || !swm[s.b]) { loadTex(a); loadTex(b); return null; }
+  const ct = contactOf(box(a), box(b)); if (!ct) return null;
+  const f = floorStep(ct, sideOf(a), sideOf(b));
+  if (!f) return null;
+  if (s.u) return f.step;
+  // a join the build measured: its number plus how much this browser measure changed since the maps were
+  // where the build had them, so a move starts from the build's own figure
+  const A0 = { ...sideOf(a), m: { x: a.x0, y: a.y0 }, b: boxAt(a, a.x0, a.y0) }, B0 = { ...sideOf(b), m: { x: b.x0, y: b.y0 }, b: boxAt(b, b.x0, b.y0) };
+  const ct0 = contactOf(A0.b, B0.b), f0 = ct0 && floorStep(ct0, A0, B0);
+  if (!f0) return f.step;
+  return seamStep(s, zeff(a), zeff(b)) + (f.step - f0.step);
+}
+function stepOf(s) {
+  if (isLive(s)) return liveStep(s);
+  return s.u ? null : seamStep(s, zeff(byName[s.a]), zeff(byName[s.b]));
+}
 function seamLine(s) { // world line [x0,y0,x1,y1] to draw this join along
   const a = box(byName[s.a]), b = box(byName[s.b]);
   if (!s.via) {
@@ -252,6 +348,12 @@ function issues(m) {
   const zm = zeff(m);
   for (const s of seamsOf(m)) {
     const other = byName[s.a === m.name ? s.b : s.a];
+    if (isLive(s)) {
+      const st = liveStep(s);
+      if (st !== null && Math.abs(st) > 3) out.push(['bad', `strands the entrance to ${other.name}: step ${st > 0 ? '+' : ''}${zround(st)} over the 3 limit (measured live)`]);
+      continue;
+    }
+    if (s.u) continue;
     const st = stepOf(s), mine = s.a === m.name ? s.la : s.lb, theirs = s.a === m.name ? s.lb : s.la;
     const via = s.via ? ` (through ${s.via})` : '';
     if (Math.abs(st) > 3) out.push(['bad', `strands the entrance to ${other.name}${via}: step ${st > 0 ? '+' : ''}${zround(st)} over the 3 limit`]);
@@ -295,14 +397,14 @@ function draw() {
     }
     cx.setLineDash([4, 4]); cx.strokeStyle = '#555'; cx.strokeRect(X, Y, W, H); cx.setLineDash([]);
     const b = box(m);
-    const edited = m.dz !== 0;
-    cx.strokeStyle = sel.has(m) ? '#ffd23f' : edited ? '#ff9ff3' : 'rgba(255,255,255,0.75)'; cx.lineWidth = sel.has(m) ? 2.5 : edited ? 2 : 1;
+    const ed0 = edited(m);
+    cx.strokeStyle = sel.has(m) ? '#ffd23f' : ed0 ? '#ff9ff3' : 'rgba(255,255,255,0.75)'; cx.lineWidth = sel.has(m) ? 2.5 : ed0 ? 2 : 1;
     cx.strokeRect(sx(b.x0), sy(b.y1 + 1), (b.x1 - b.x0 + 1) * cam.z, (b.y1 - b.y0 + 1) * cam.z);
     cx.lineWidth = 1;
     if (cam.z > 0.12 && !m.gen) {
       cx.fillStyle = sel.has(m) ? '#ffd23f' : '#fff'; cx.font = '12px system-ui';
       cx.shadowColor = '#000'; cx.shadowBlur = 3;
-      const ed = m.dz ? ` (${m.dz > 0 ? '+' : ''}${zfmt(m.dz)})` : '';
+      const ed = editTag(m);
       cx.fillText(`${m.name}  z ${zfmt(zeff(m))}${ed}`, sx(b.x0) + 4, sy(b.y1) + 14); cx.shadowBlur = 0;
     }
   }
@@ -310,14 +412,14 @@ function draw() {
   const inG = new Set(list.map(m => m.name));
   for (const s of seamList()) {
     if (!inG.has(s.a) || !inG.has(s.b)) continue;
-    const st = stepOf(s), cls = stepClass(st), ln = seamLine(s);
+    const st = stepOf(s), cls = st === null ? 'na' : stepClass(st), ln = seamLine(s);
     const mine = sel.has(byName[s.a]) || sel.has(byName[s.b]);
     cx.strokeStyle = STEP_COLOR[cls]; cx.lineWidth = mine ? 5 : 3;
-    if (s.via) cx.setLineDash([6, 5]);
+    if (s.via || s.u) cx.setLineDash([6, 5]);
     cx.beginPath(); cx.moveTo(sx(ln[0]), sy(ln[1])); cx.lineTo(sx(ln[2]), sy(ln[3])); cx.stroke();
     cx.setLineDash([]); cx.lineWidth = 1;
-    if (mine || (cls !== 'ok' && cam.z > 0.2) || cam.z > 0.9) {
-      const lx = sx((ln[0] + ln[2]) / 2), ly = sy((ln[1] + ln[3]) / 2), t = (st > 0 ? '+' : '') + zfmt(st);
+    if ((mine || (cls !== 'ok' && cls !== 'na' && cam.z > 0.2) || cam.z > 0.9) && !(s.u && !mine)) {
+      const lx = sx((ln[0] + ln[2]) / 2), ly = sy((ln[1] + ln[3]) / 2), t = st === null ? 'n/a' : (st > 0 ? '+' : '') + zfmt(st);
       cx.font = 'bold 12px system-ui'; const tw = cx.measureText(t).width;
       cx.fillStyle = 'rgba(0,0,0,0.75)'; cx.fillRect(lx - tw / 2 - 3, ly - 8, tw + 6, 16);
       cx.fillStyle = STEP_COLOR[cls]; cx.fillText(t, lx - tw / 2, ly + 4);
@@ -330,13 +432,13 @@ function draw() {
 function panel() {
   const list = inGroup();
   const inG = new Set(list.map(m => m.name));
-  const gs = seamList().filter(s => inG.has(s.a) && inG.has(s.b));
+  const gs = seamList().filter(s => stepOf(s) !== null && inG.has(s.a) && inG.has(s.b));
   const bad = gs.filter(s => Math.abs(stepOf(s)) > 3).length;
   const worst = gs.slice().sort((a, b) => Math.abs(stepOf(b)) - Math.abs(stepOf(a))).slice(0, 10);
   $('worst').innerHTML = (seams.length ? '' : '<tr><td class="dim">this data has no seam heights (rebuild with the t508u pipeline)</td></tr>') +
     worst.map(s => { const st = stepOf(s); return `<tr data-a="${s.a}" data-b="${s.b}"><td>${s.a}${s.via ? ' &#8942; ' : ' &ndash; '}${s.b}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td></tr>`; }).join('');
   for (const tr of $('worst').querySelectorAll('tr[data-a]')) tr.onclick = () => { selectName(tr.dataset.a); if (viewMode !== 'plan') P3.focusSeam(tr.dataset.a, tr.dataset.b); };
-  const edits = maps.filter(m => m.dz).length;
+  const edits = maps.filter(edited).length;
   if (!sel.size) {
     $('sel').innerHTML = `<span class="dim">Click a map. Ctrl/Cmd-click adds to the selection.</span><br>${gs.length} joins in this group, ${bad} over the 3 step limit; ${edits} maps edited (all groups).`;
     return;
@@ -345,35 +447,59 @@ function panel() {
   for (const m of sel) {
     const water = waterW(m);
     h += `<b>${m.name}</b> <span class="dim">${m.cls}${m.wlist ? ', water-table list' : ''}</span><br>`;
+    const mt = moveTotal(m);
     h += `z in this build <b>${zfmt(m.z)}</b>; applied override ${zfmt(zov[m.name] || 0)}; edit <b>${m.dz > 0 ? '+' : ''}${zfmt(m.dz)}</b> &rarr; z <b>${zfmt(zeff(m))}</b>; export offset <b>${zfmt(total(m))}</b><br>`;
+    h += `at world <b>${m.x}, ${m.y}</b> <span class="dim">(build ${m.x0}, ${m.y0}; edit ${m.dx > 0 ? '+' : ''}${m.dx}, ${m.dy > 0 ? '+' : ''}${m.dy})</span>; layout move in the file <b>x ${mt[0]}, y ${mt[1]}</b>${snapOf(m)[0] || snapOf(m)[1] ? ' <span class="dim">(+ snap ' + snapOf(m).join(', ') + ' added by the plan)</span>' : ''}<br>`;
     if (water !== null) h += `water plane <span class="dim">${zfmt(m.wl)} local</span> = ${zfmt(water)} world<br>`;
     const ss = seamsOf(m);
     h += '<table>';
     for (const s of ss) {
-      const other = byName[s.a === m.name ? s.b : s.a], st = stepOf(s) * (s.a === m.name ? 1 : -1);
-      h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${s.via ? ' <span class="dim">via ' + s.via + '</span>' : ''}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td><td><button data-m="${m.name}" data-o="${other.name}">match</button></td></tr>`;
+      const other = byName[s.a === m.name ? s.b : s.a];
+      const grp = other.group !== m.group ? ` <span class="dim">(group ${other.group})</span>` : '';
+      const live = isLive(s), st0 = stepOf(s);
+      if (st0 === null) { h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${grp}</td><td class="dim" align="right" title="touching, but there is no walkable floor on both sides of this edge to measure (or its terrain is still loading)">n/a</td><td></td></tr>`; continue; }
+      const st = st0 * (s.a === m.name ? 1 : -1);
+      h += `<tr><td class="nb" data-f="${s.a}|${s.b}" title="show this seam in 3D">${other.name}${grp}${s.via ? ' <span class="dim">via ' + s.via + '</span>' : ''}${live ? ' <span class="dim" title="measured live from the terrain edge cells">live</span>' : ''}</td><td class="${stepClass(st)}" align="right">${st > 0 ? '+' : ''}${zfmt(st)}</td><td><button data-m="${m.name}" data-o="${other.name}">match</button></td></tr>`;
     }
-    if (!ss.length) h += '<tr><td class="dim">no measured joins (portal-only, or no walkable floor on the shared edge)</td></tr>';
+    if (!ss.length) h += '<tr><td class="dim">no touching maps (portal-only, or a gap over 3 cells)</td></tr>';
     h += '</table>';
     for (const [c, t] of issues(m)) h += `<div class="${c}">&#9888; ${t}</div>`;
   }
-  h += `<div class="row">Offset <input type="number" id="zin" step="0.25"> <button id="zdn">&#9660;</button><button id="zup">&#9650;</button> <button id="zclr">clear edit</button></div>`;
+  h += `<div class="row">X <input type="number" id="xin" step="1" style="width:5.5em"> Y <input type="number" id="yin" step="1" style="width:5.5em"> Z <input type="number" id="zin" step="0.25" style="width:5.5em"> <button id="zdn" title="lower (PgDn)">&#9660;</button><button id="zup" title="raise (PgUp)">&#9650;</button></div><div class="row"><button id="xyclr">clear move</button> <button id="zclr">clear height</button> <button id="aclr">clear both</button></div>`;
   h += `<div class="row"><button id="mall">Match selection to all neighbours</button></div>`;
   $('sel').innerHTML = h;
   const one = sel.size === 1 ? [...sel][0] : null;
-  const zin = $('zin');
+  const zin = $('zin'), xin = $('xin'), yin = $('yin');
+  if (one) {
+    const mt1 = moveTotal(one); xin.value = mt1[0]; yin.value = mt1[1];
+    const setXY = () => { const vx = parseInt(xin.value, 10), vy = parseInt(yin.value, 10); if (!Number.isFinite(vx) || !Number.isFinite(vy)) return; const t = moveTotal(one); moveMaps([one], vx - t[0], vy - t[1]); };
+    xin.onchange = yin.onchange = setXY;
+  } else { xin.disabled = yin.disabled = true; xin.title = yin.title = 'select one map to type its move'; }
   if (one) { zin.value = zfmt(total(one)); zin.onchange = () => { const v = parseFloat(zin.value); if (!Number.isFinite(v)) return; pushUndo(); one.dz = zround(v - (zov[one.name] || 0)); draw(); save(); }; }
   else { zin.disabled = true; zin.title = 'select one map to type an offset'; }
   $('zup').onclick = () => nudge(+$('step').value); $('zdn').onclick = () => nudge(-$('step').value);
-  $('zclr').onclick = () => { pushUndo(); for (const m of sel) m.dz = 0; draw(); };
+  $('zclr').onclick = () => { pushUndo(); for (const m of sel) m.dz = 0; draw(); save(); };
+  $('xyclr').onclick = () => { pushUndo(); for (const m of sel) resetXY(m); draw(); save(); };
+  $('aclr').onclick = () => { pushUndo(); for (const m of sel) { m.dz = 0; resetXY(m); } draw(); save(); };
   $('mall').onclick = () => matchAll();
   for (const b of $('sel').querySelectorAll('button[data-m]')) b.onclick = () => matchTo(byName[b.dataset.m], byName[b.dataset.o]);
   for (const td of $('sel').querySelectorAll('td[data-f]')) td.onclick = () => { const [a, b] = td.dataset.f.split('|'); if (viewMode === 'plan') setView('split'); P3.focusSeam(a, b); };
 }
 
 // ---- editing
-function pushUndo() { undo.push(maps.map(m => [m, m.dz])); if (undo.length > 200) undo.shift(); }
-function doUndo() { const r = undo.pop(); if (!r) return; for (const [m, dz] of r) m.dz = dz; draw(); save(); }
+function pushUndo() { undo.push(maps.map(m => [m, m.dz, m.dx, m.dy])); if (undo.length > 200) undo.shift(); }
+function doUndo() { const r = undo.pop(); if (!r) return; for (const [m, dz, dx, dy] of r) { m.dz = dz; m.dx = dx; m.dy = dy; setPos(m); } draw(); save(); }
+function resetXY(m) { m.dx = 0; m.dy = 0; setPos(m); for (const c of children(m)) if (!ovOf(c)[0] && !ovOf(c)[1]) { c.dx = 0; c.dy = 0; setPos(c); } }
+// move whole maps (and the strips named after them, unless the layout override moves those itself)
+function moveMaps(list, dx, dy, record = true) {
+  if (!list.length || (!dx && !dy)) return;
+  const set = new Set();
+  for (const m of list) { set.add(m); for (const c of children(m)) if (!ovOf(c)[0] && !ovOf(c)[1]) set.add(c); }
+  if (record) pushUndo();
+  for (const m of set) { m.dx += dx; m.dy += dy; setPos(m); }
+  draw(); save();
+}
+function moveSel(dx, dy, record = true) { moveMaps([...sel], dx, dy, record); }
 function nudge(d) {
   if (!sel.size || !d) return;
   pushUndo();
@@ -392,8 +518,9 @@ function matchDeltaFor(m, other) {
     return { d: waterW(other) - waterW(m), w: 3, how: 'water table' };
   let sw = 0, sd = 0;
   for (const s of seamList().filter(s => (s.a === m.name && s.b === other.name) || (s.b === m.name && s.a === other.name))) {
-    const wt = Math.sqrt(Math.max(1, s.n));
-    sw += wt; sd += wt * matchDelta(s, m.name, zeff(byName[s.a]), zeff(byName[s.b]));
+    const d = stepOf(s); if (d === null) continue;
+    const wt = Math.sqrt(Math.max(1, s.n || 16));
+    sw += wt; sd += wt * (m.name === s.b ? -d : d);
   }
   return sw ? { d: sd / sw, w: sw, how: 'floors' } : null;
 }
@@ -424,14 +551,36 @@ function currentOffsets() {
   for (const m of maps) if (m.dz) off[m.name] = total(m);
   return off;
 }
-function exportYaml() { $('yaml').value = zExport(currentOffsets()); }
+// the layout moves as the file states them; a strip that follows its moved parent is not listed
+// (the pipeline moves it with the parent), as in the tile editor
+function currentMoves() {
+  const edits = {};
+  for (const m of maps) {
+    if (!moved(m)) continue;
+    if (m.gen && maps.some(p => !p.gen && m.name.startsWith(p.name + '_') && moved(p)) && !(idx.override || {})[m.name]) continue;
+    edits[m.name] = [m.dx, m.dy];
+  }
+  const out = fileMoves(idx.override, idx.layout_snaps, edits);
+  // moves on maps the editor cannot show (portal-only, removed) stay as they were loaded
+  return out;
+}
+function exportYaml() { $('yaml').value = lxExport(currentMoves(), currentOffsets(), new Date().toISOString().slice(0, 16) + 'Z'); }
 function importYaml() {
   pushUndo();
-  const off = zImport($('yaml').value);
-  for (const m of maps) if (!m.gen) m.dz = zround((off[m.name] || 0) - (zov[m.name] || 0));
+  const { moves, z, hasMoves } = lxImport($('yaml').value);
+  for (const m of maps) if (!m.gen) m.dz = zround((z[m.name] || 0) - (zov[m.name] || 0));
+  if (hasMoves) {
+    for (const m of maps) { m.dx = 0; m.dy = 0; setPos(m); }
+    const ed = editsFromMoves(moves, idx.override, idx.layout_snaps);
+    for (const n of Object.keys(ed)) {
+      const m = byName[n]; if (!m) continue;
+      m.dx += ed[n][0]; m.dy += ed[n][1]; setPos(m);
+      for (const c of children(m)) if (!ovOf(c)[0] && !ovOf(c)[1]) { c.dx += ed[n][0]; c.dy += ed[n][1]; setPos(c); }
+    }
+  }
   draw(); save();
 }
-function save() { localStorage.setItem('sv-height-' + location.pathname, JSON.stringify(maps.filter(m => m.dz).map(m => [m.name, m.dz]))); exportYaml(); }
+function save() { localStorage.setItem('sv-height-' + location.pathname, JSON.stringify(maps.filter(edited).map(m => [m.name, m.dz, m.dx, m.dy]))); exportYaml(); }
 
 // ---- input
 function canvasXY(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
@@ -446,12 +595,25 @@ cv.addEventListener('mousedown', e => {
   const target = hit.gen ? parentOf(hit) : hit;
   if (e.ctrlKey || e.metaKey) { sel.has(target) ? sel.delete(target) : sel.add(target); }
   else if (!sel.has(target)) { sel.clear(); sel.add(target); }
-  drag = { h: $('dragh').checked || e.altKey, py: oy, done: 0, recorded: false }; setCursor(); draw();
+  const zmode = $('dragxy').checked === e.altKey; // plain drag moves X/Y; Alt+drag changes height (the box flips them)
+  drag = zmode ? { h: true, py: oy, done: 0, recorded: false } : { xy: true, X0: X, Y0: Y, px: ox, py: oy, done: [0, 0], recorded: false, live: false }; setCursor(); draw();
 });
 window.addEventListener('mousemove', e => {
   if (!drag) return;
   const [ox, oy] = canvasXY(e);
   if (drag.pan) { cam.x = drag.cx - (ox - drag.px) / cam.z; cam.y = drag.cy + (oy - drag.py) / cam.z; draw(); return; }
+  if (drag.xy) {
+    if (!drag.live && Math.hypot(ox - drag.px, oy - drag.py) < 4) return;
+    drag.live = true;
+    const g = Math.max(1, +$('snap').value || 1);
+    const n = [Math.round((wx(ox) - drag.X0) / g) * g, Math.round((wy(oy) - drag.Y0) / g) * g];
+    if (n[0] !== drag.done[0] || n[1] !== drag.done[1]) {
+      if (!drag.recorded) { pushUndo(); drag.recorded = true; }
+      moveSel(n[0] - drag.done[0], n[1] - drag.done[1], false);
+      drag.done = n;
+    }
+    return;
+  }
   if (!drag.h) return;
   const s = +$('step').value * (e.shiftKey ? 10 : 1);
   const n = Math.round((drag.py - oy) / 8); // 8 px per step, up raises
@@ -474,12 +636,19 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space' && !inField(e)) { e.preventDefault(); if (!space) { space = true; setCursor(); } return; }
   if (inField(e)) return;
   const s = +$('step').value * (e.shiftKey ? 10 : 1);
-  const k = { PageUp: s, PageDown: -s, ArrowUp: s, ArrowDown: -s }[e.key];
+  const k = { PageUp: s, PageDown: -s }[e.key];
   if (k !== undefined) { e.preventDefault(); nudge(k); return; }
+  // arrows move the selection in x / y (Shift = 10 cells); Alt+Up / Alt+Down change its height instead
+  const ar = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+  if (ar) {
+    e.preventDefault();
+    if (e.altKey) { if (ar[1]) nudge(ar[1] * s); return; }
+    const d = e.shiftKey ? 10 : 1; moveSel(ar[0] * d, ar[1] * d); return;
+  }
   if (e.key === 'Escape') { sel.clear(); draw(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); }
   if (e.key === 'f' || e.key === 'F') { e.preventDefault(); fit(); }
-  if (e.key === '0') { e.preventDefault(); if (sel.size) { pushUndo(); for (const m of sel) m.dz = 0; draw(); save(); } }
+  if (e.key === '0') { e.preventDefault(); if (sel.size) { pushUndo(); for (const m of sel) { m.dz = 0; resetXY(m); } draw(); save(); } }
   if (e.key === 'm' || e.key === 'M') { e.preventDefault(); matchAll(); }
   if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setView({ plan: 'split', split: 'd3', d3: 'plan' }[viewMode]); }
 });
@@ -488,8 +657,9 @@ window.addEventListener('blur', () => { space = false; setCursor(); });
 $('undo').onclick = doUndo;
 $('exp').onclick = exportYaml;
 $('imp').onclick = importYaml;
-$('reset').onclick = () => { pushUndo(); for (const m of maps) m.dz = 0; draw(); save(); };
-$('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'z-override.yaml'; a.click(); };
+$('reset').onclick = () => { pushUndo(); for (const m of maps) { m.dz = 0; m.dx = 0; m.dy = 0; setPos(m); } draw(); save(); };
+$('dl').onclick = () => { exportYaml(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('yaml').value], { type: 'text/yaml' })); a.download = 'layout-override-heights.yaml'; a.click(); };
+$('dlz').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([zExport(currentOffsets())], { type: 'text/yaml' })); a.download = 'z-override.yaml'; a.click(); };
 for (const id of ['step', 'heat', 'tex', 'wat']) $(id).onchange = draw;
 $('group').onchange = () => { group = +$('group').value; sel.clear(); fit(); };
 $('find').onkeydown = e => { if (e.key === 'Enter') selectName($('find').value.trim()); };
@@ -525,14 +695,15 @@ function fit() {
 }
 fetch(DATA + 'index.json').then(r => r.json()).then(j => {
   idx = j; zov = j.z_override || {}; seams = j.z_seams || [];
-  maps = j.maps.map(m => ({ ...m, cls: m.class, dz: 0, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
+  maps = j.maps.map(m => ({ ...m, cls: m.class, dz: 0, dx: 0, dy: 0, x0: m.x, y0: m.y, gen: /^(ext|new|fill|valley|lake)/.test(m.class) || m.name.startsWith('trans_') || /_(ext|south|north|east|west)(_|$)/.test(m.name) }));
   for (const m of maps) byName[m.name] = m;
   const groups = [...new Set(maps.map(m => m.group))].sort((a, b) => a - b);
   const title = {}, counts = {};
   for (const m of maps) { title[m.group] = title[m.group] || m.name; counts[m.group] = (counts[m.group] || 0) + 1; }
   $('group').innerHTML = groups.map(g => `<option value="${g}">${g}: ${counts[g]} maps (${title[g]}...)</option>`).join('');
-  for (const [n, dz] of JSON.parse(localStorage.getItem('sv-height-' + location.pathname) || '[]')) if (byName[n] && !byName[n].gen) byName[n].dz = dz;
+  for (const [n, dz, dx, dy] of JSON.parse(localStorage.getItem('sv-height-' + location.pathname) || '[]')) if (byName[n]) { if (!byName[n].gen) byName[n].dz = dz; byName[n].dx = dx || 0; byName[n].dy = dy || 0; setPos(byName[n]); }
   for (const e of (P.get('edit') || '').split(',')) { const [n, v] = e.split(':'); if (byName[n] && +v) byName[n].dz = +v; }
+  for (const e of (P.get('move') || '').split(',')) { const [n, a, b] = e.split(':'); if (byName[n] && (+a || +b)) moveMaps([byName[n]], +a || 0, +b || 0, false); }
   group = groups[0];
   if (P.get('sel') && byName[P.get('sel')]) { const m = byName[P.get('sel')]; group = m.group; setSelection(m); }
   $('group').value = group;

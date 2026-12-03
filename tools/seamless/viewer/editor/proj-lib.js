@@ -40,6 +40,12 @@ function walkAt(g, lx, ly) {
   return (g.walk[r * g.w + c] & 1) === 1;
 }
 
+// hiddenAt is whether the nearest sample is hidden (bit 1 of the walk byte: past a blended seam).
+function hiddenAt(g, lx, ly) {
+  const c = clampv(Math.round(lx / g.step), 0, g.w - 1), r = clampv(Math.round(ly / g.step), 0, g.h - 1);
+  return (g.walk[r * g.w + c] & 2) === 2;
+}
+
 // meshIndices lists the triangles of the heightfield inside the drawn box (local cells
 // [west, south, east, north], inclusive); a quad is dropped when two or more of its corners
 // are hidden (bit 1: past a blended seam, the neighbour draws that surface).
@@ -58,22 +64,59 @@ function meshIndices(g, drawn) {
 }
 
 // contactOf is where two maps' drawn boxes (world cells, inclusive {x0,y0,x1,y1}) face each
-// other across a gap or overlap of at most 3 cells with 6 or more cells shared (the tooling's
-// drawnTouch). axis 'x': a vertical seam line x = pos from y = lo to hi, the low (west) box on
+// other: across a gap of at most 3 cells, or overlapping by any amount (deliberate overlaps push
+// one map's bad cells past the other's edge, t512u), with 6 or more cells shared along the seam
+// (the tooling's boxesContact / drawnTouch). The facing axis is the one with the smaller
+// penetration. axis 'x': a vertical seam line x = pos from y = lo to hi, the low (west) box on
 // one side; axis 'y': a horizontal one, the low (south) box below. lowIsA says whether the
 // first argument is the low side.
 function contactOf(a, b) {
   const gx = Math.max(b.x0 - a.x1, a.x0 - b.x1) - 1, gy = Math.max(b.y0 - a.y1, a.y0 - b.y1) - 1;
   if (gx >= gy) {
     const lo = Math.max(a.y0, b.y0), hi = Math.min(a.y1, b.y1) + 1;
-    if (gx > 3 || gx < -3 || hi - lo < 6) return null;
+    if (gx > 3 || hi - lo < 6) return null;
     const lowIsA = a.x0 <= b.x0, L = lowIsA ? a : b, H = lowIsA ? b : a;
     return { axis: 'x', pos: (L.x1 + 1 + H.x0) / 2, lo, hi, gap: gx, lat: hi - lo, lowIsA };
   }
   const lo = Math.max(a.x0, b.x0), hi = Math.min(a.x1, b.x1) + 1;
-  if (gy > 3 || gy < -3 || hi - lo < 6) return null;
+  if (gy > 3 || hi - lo < 6) return null;
   const lowIsA = a.y0 <= b.y0, L = lowIsA ? a : b, H = lowIsA ? b : a;
   return { axis: 'y', pos: (L.y1 + 1 + H.y0) / 2, lo, hi, gap: gy, lat: hi - lo, lowIsA };
+}
+
+// contactPairs: every pair of items ({name, b: drawn box}) whose drawn boxes touch or overlap,
+// whatever group they are in. This is the one definition of "neighbour" the editor uses.
+function contactPairs(items) {
+  const out = [];
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const ct = contactOf(items[i].b, items[j].b);
+    if (ct) out.push({ a: items[i].name, b: items[j].name, ct });
+  }
+  return out;
+}
+// joinRows is what the editor lists as joins: one row per touching pair (carrying the measured
+// seam from the build, or null when the build has no walkable floor to measure there), plus a
+// row for every measured join that runs through a generated map (via), which is a bridge and
+// not a touching pair.
+function joinRows(items, seams) {
+  const have = new Set(items.map(i => i.name)), key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  const meas = new Map();
+  for (const s of seams || []) if (!s.via && have.has(s.a) && have.has(s.b)) meas.set(key(s.a, s.b), s);
+  const rows = [];
+  for (const c of contactPairs(items)) {
+    const s = meas.get(key(c.a, c.b));
+    rows.push(s ? { ...s, ct: c.ct, u: false } : { a: c.a, b: c.b, n: 0, ct: c.ct, u: true });
+  }
+  for (const s of seams || []) if (s.via && have.has(s.a) && have.has(s.b)) rows.push({ ...s, ct: null, u: false });
+  return rows;
+}
+// neighbourSets: map name -> sorted names of the maps it touches (via rows are not neighbours)
+function neighbourSets(items, seams) {
+  const out = {};
+  for (const i of items) out[i.name] = [];
+  for (const r of joinRows(items, seams)) if (!r.via) { out[r.a].push(r.b); out[r.b].push(r.a); }
+  for (const k in out) out[k].sort();
+  return out;
 }
 
 // A side of a seam: {g: parsed swm, m: {x, y}, b: drawn box in world cells, z: world offset}.
@@ -85,6 +128,28 @@ function sideHeight(S, wx, wy) { // world height and walkability at a world poin
   return { h: heightAt(S.g, lx, ly) + S.z, walk: walkAt(S.g, lx, ly) };
 }
 function seamPoint(ct, t) { return ct.axis === 'x' ? [ct.pos, t] : [t, ct.pos]; }
+
+// floorStep is the pipeline's seam measure (level.go seamFloors) done in the browser for a join the
+// build has not measured, or that moved: per line across the seam the first walkable dry cell within
+// 24 cells of each side's drawn edge (border hills keep the floor a few cells back), then the median
+// of B's floors minus A's. A side may carry wet(lx, ly), true on painted water (maps whose water
+// is a grid, not a plane). Null when either side has fewer than 6 lines with a floor.
+function floorStep(ct, A, B) {
+  const ha = [], hb = [];
+  const take = (S, low, t, out) => {
+    for (let d = 0; d < 24; d++) {
+      const wx = ct.axis === 'x' ? (low ? S.b.x1 + 0.5 - d : S.b.x0 + 0.5 + d) : t + 0.5;
+      const wy = ct.axis === 'x' ? t + 0.5 : (low ? S.b.y1 + 0.5 - d : S.b.y0 + 0.5 + d);
+      const lx = wx - S.m.x, ly = wy - S.m.y;
+      if (lx < 0 || ly < 0 || lx >= S.g.w * S.g.step || ly >= S.g.h * S.g.step) return;
+      const h = heightAt(S.g, lx, ly);
+      if (walkAt(S.g, lx, ly) && !hiddenAt(S.g, lx, ly) && (S.g.lvl === null || h >= S.g.lvl) && !(S.wet && S.wet(lx, ly))) { out.push(h + S.z); return; }
+    }
+  };
+  for (let t = Math.ceil(ct.lo); t < ct.hi; t++) { take(A, ct.lowIsA, t, ha); take(B, !ct.lowIsA, t, hb); }
+  if (ha.length < 6 || hb.length < 6) return null;
+  return { step: median(hb) - median(ha), n: Math.min(ha.length, hb.length) };
+}
 
 // edgeSamples walks the seam every `len` cells and reads each side's edge height. step is the
 // climb walking from A to B (the editor's seam step is the same difference).

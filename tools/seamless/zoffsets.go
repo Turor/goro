@@ -180,7 +180,11 @@ func zSeams(w *World, gen map[string]string) []ZSeam {
 		}
 		return fa - w.Z[a], fb - w.Z[b], n, true
 	}
-	pairs := sortedPairKeys(waterNeighbors(w, nil))
+	cand := waterNeighbors(w, nil)
+	for k := range geoContactPairs(w) {
+		cand[k] = true
+	}
+	pairs := sortedPairKeys(cand)
 	via := map[string][]string{}
 	for _, k := range pairs {
 		a, b := k[0], k[1]
@@ -230,14 +234,41 @@ func zSeams(w *World, gen map[string]string) []ZSeam {
 	return out
 }
 
-// drawnTouch is whether the drawn edges of a and b face each other across a
-// gap of at most 3 cells (or overlap by at most 3) with 6 or more cells shared.
+// boxesContact is whether two drawn boxes are neighbours: they face each other
+// across a gap of at most 3 cells, or overlap by any amount (deliberate overlaps
+// push one map's bad cells past the other's edge), with 6 or more cells shared
+// along the seam. The facing axis is the one with the smaller penetration. The
+// editor's contactOf (viewer/editor/proj-lib.js) is the same rule.
+func boxesContact(a, b wbox) bool {
+	gx := max(b.X0-a.X1, a.X0-b.X1) - 1
+	gy := max(b.Y0-a.Y1, a.Y0-b.Y1) - 1
+	if gx >= gy {
+		return gx <= 3 && min(a.Y1, b.Y1)+1-max(a.Y0, b.Y0) >= 6
+	}
+	return gy <= 3 && min(a.X1, b.X1)+1-max(a.X0, b.X0) >= 6
+}
+
+// drawnTouch is whether the drawn edges of a and b are neighbours (boxesContact).
 func drawnTouch(w *World, a, b string) bool {
 	ba, ok1 := drawnWorld(w, a)
 	bb, ok2 := drawnWorld(w, b)
 	if !ok1 || !ok2 {
 		return false
 	}
-	_, gap, lat := facing(ba, bb, "")
-	return gap <= 3 && gap >= -3 && lat >= 6
+	return boxesContact(ba, bb)
+}
+
+// geoContactPairs is every pair of placed maps (any group) whose drawn boxes are
+// neighbours: the geometric adjacency the height editor lists for each map.
+func geoContactPairs(w *World) map[[2]string]bool {
+	out := map[[2]string]bool{}
+	names := sortedKeys(w.Pos)
+	for i, a := range names {
+		for _, b := range names[i+1:] {
+			if drawnTouch(w, a, b) {
+				out[pairKey(a, b)] = true
+			}
+		}
+	}
+	return out
 }

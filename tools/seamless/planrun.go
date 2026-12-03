@@ -191,6 +191,7 @@ func runPlan(args []string) error {
 	if err != nil {
 		return err
 	}
+	var snapMoves map[string]Pt
 	// t505u: snaps are added to the tile moves of the same maps
 	if p.LayoutSnaps != "" {
 		snaps, err := loadLayoutMoves(filepath.Join(filepath.Dir(*planPath), p.LayoutSnaps))
@@ -200,6 +201,7 @@ func runPlan(args []string) error {
 		if override == nil {
 			override = map[string]Pt{}
 		}
+		snapMoves = snaps
 		for n, d := range snaps {
 			override[n] = override[n].Add(d)
 		}
@@ -218,7 +220,7 @@ func runPlan(args []string) error {
 	// solved layout the moves are measured from do not depend on it
 	optsA := func(links []Link) Options {
 		o := opts(links)
-		o.Override, o.NewMaps = override, newNames
+		o.Override, o.NewMaps, o.Snaps = override, newNames, snapMoves
 		return o
 	}
 	base := BuildWorldOpts(maps, warps, c.thresh, c.anchor, opts(nil))

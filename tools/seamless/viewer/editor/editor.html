@@ -254,6 +254,9 @@ function panel(probs) {
   $('sel').innerHTML = h;
 }
 function total(m) { const o = (idx.override && idx.override[m.name]) || [0, 0]; return [o[0] + m.dx, o[1] + m.dy]; }
+// layout_snaps is a plan file the pipeline adds on top of layout_override, and the build's override
+// (what the tiles show) includes it: the file states the moves without it (t510u)
+function snapOf(n) { return (idx.layout_snaps && idx.layout_snaps[n]) || [0, 0]; }
 function moveSel(dx, dy, record = true) {
   if (!sel.size || (!dx && !dy)) return;
   const moved = new Set();
@@ -269,9 +272,9 @@ function exportYaml() {
   for (const n of [...names].sort()) {
     const m = byName[n];
     // maps outside the tiling (portal-only, removed) are not on the canvas; their moves stay in the export as they were loaded
-    if (!m) { const o = (idx.override || {})[n]; if (o && (o[0] || o[1])) lines.push(`  ${n}: {x: ${o[0]}, y: ${o[1]}}`); continue; }
+    if (!m) { const o = (idx.override || {})[n], sn = snapOf(n); if (o && (o[0] - sn[0] || o[1] - sn[1])) lines.push(`  ${n}: {x: ${o[0] - sn[0]}, y: ${o[1] - sn[1]}}`); continue; }
     if (m.gen && maps.some(p => n.startsWith(p.name + '_') && !p.gen && (p.dx || p.dy)) && !(idx.override || {})[n]) continue;
-    const t = total(m); if (t[0] || t[1]) lines.push(`  ${n}: {x: ${t[0]}, y: ${t[1]}}`);
+    const t0 = total(m), sn = snapOf(n), t = [t0[0] - sn[0], t0[1] - sn[1]]; if (t[0] || t[1]) lines.push(`  ${n}: {x: ${t[0]}, y: ${t[1]}}`);
   }
   $('yaml').value = lines.join('\n') + '\n';
   localStorage.setItem('sv-editor-' + location.pathname, JSON.stringify(maps.filter(m => m.dx || m.dy).map(m => [m.name, m.dx, m.dy])));
@@ -283,7 +286,7 @@ function importYaml() {
   for (const ln of $('yaml').value.split('\n')) {
     const k = ln.match(re); if (!k || !byName[k[1]]) continue;
     const m = byName[k[1]], o = (idx.override && idx.override[m.name]) || [0, 0];
-    m.dx = +k[2] - o[0]; m.dy = +k[3] - o[1];
+    const sn = snapOf(m.name); m.dx = +k[2] + sn[0] - o[0]; m.dy = +k[3] + sn[1] - o[1];
     for (const c of children(m)) if (!(idx.override && idx.override[c.name])) { c.dx += m.dx; c.dy += m.dy; }
   }
   undo.push(rec); draw();

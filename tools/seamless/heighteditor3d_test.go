@@ -244,3 +244,38 @@ return { res, e, e2, panx: p.tx, pany: q.ty };`)
 		t.Fatalf("pan: dragging right moves the target west (%v), dragging down moves it north (%v)", r.Panx, r.Pany)
 	}
 }
+
+// floorStep measures a seam the way the pipeline does: the first walkable dry cell within 24 cells
+// inward of each drawn edge, so a blocked border band does not hide the floor behind it.
+func TestProjFloorStepSeesPastBorderWalls(t *testing.T) {
+	out := runProjLib(t, swmSnippet+`
+const flat = (hgt, wallCols, fromEast) => swmParse(mk(50, 50, 2, () => hgt, (c, r) => {
+  const x = c * 2; const dist = fromEast ? 98 - x : x; return dist < wallCols ? 2 : 1; }, undefined));
+const A = (hgt, wall) => ({ g: flat(hgt, wall, true), m: { x: 0, y: 0 }, b: { x0: 0, y0: 0, x1: 99, y1: 99 }, z: 0 });
+const B = (hgt, wall) => ({ g: flat(hgt, wall, false), m: { x: 100, y: 0 }, b: { x0: 100, y0: 0, x1: 199, y1: 99 }, z: 0 });
+const ct = contactOf(A(0, 0).b, B(0, 0).b);
+const ok = floorStep(ct, A(10, 6), B(14, 6));          // 6 blocked cells at each edge
+const raised = floorStep(ct, A(10, 6), { ...B(14, 6), z: -4 });
+const walled = floorStep(ct, A(10, 40), B(14, 6));     // A blocked deeper than 24 cells
+const water = (() => { const g = swmParse(mk(50, 50, 2, () => 10, () => 1, 12)); return floorStep(ct, { g, m: { x: 0, y: 0 }, b: A(0,0).b, z: 0 }, B(14, 0)); })();
+return { ok, raised, walled, water };`)
+	var r struct {
+		Ok, Raised *struct {
+			Step float64
+			N    float64
+		}
+		Walled, Water *struct{}
+	}
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if r.Ok == nil || r.Ok.Step != 4 || r.Ok.N < 90 {
+		t.Fatalf("step past the wall: %+v", r.Ok)
+	}
+	if r.Raised == nil || r.Raised.Step != 0 {
+		t.Fatalf("a z of -4 on B should close the step: %+v", r.Raised)
+	}
+	if r.Walled != nil || r.Water != nil {
+		t.Fatalf("no floor on one side should give null: %+v %+v", r.Walled, r.Water)
+	}
+}

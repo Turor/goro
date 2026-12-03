@@ -128,7 +128,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
   function renderSet() {
     const sm = [...sel];
     if (!sm.length) return [];
-    const out = new Set(sm), g = inGroup();
+    const out = new Set(sm), g = maps;
     let front = sm;
     for (let ring = 0; ring < (opt.ring2 ? 2 : 1); ring++) {
       const next = [];
@@ -235,7 +235,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
       const r = terrainRes(m); if (!r) continue;
       gl.uniform3f(T.u.uOrg, m.x - anchor.x, m.y - anchor.y, zeff(m));
       gl.uniform1f(T.u.uUseTex, r.tex ? 1 : 0);
-      const s = sel.has(m), e = m.dz !== 0;
+      const s = sel.has(m), e = edited(m);
       const tint = s ? [1, 0.82, 0.25] : e ? [1, 0.6, 0.95] : [0, 0, 0];
       gl.uniform3f(T.u.uTint, tint[0], tint[1], tint[2]); gl.uniform1f(T.u.uTintA, s ? 0.14 : e ? 0.12 : 0);
       if (r.tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, r.tex); }
@@ -288,7 +288,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
     }
     // outlines of the drawn boxes (selected yellow, edited pink)
     for (const m of ready) {
-      const b = box(m), g = swm[m.name], S = side(m), col = sel.has(m) ? [1, 0.82, 0.25, 1] : m.dz ? [1, 0.6, 0.95, 1] : [1, 1, 1, 0.22];
+      const b = box(m), g = swm[m.name], S = side(m), col = sel.has(m) ? [1, 0.82, 0.25, 1] : edited(m) ? [1, 0.6, 0.95, 1] : [1, 1, 1, 0.22];
       const pts = [];
       for (let x = b.x0; x <= b.x1 + 1; x += 4) pts.push([Math.min(x, b.x1 + 1), b.y0]);
       for (let y = b.y0; y <= b.y1 + 1; y += 4) pts.push([b.x1 + 1, Math.min(y, b.y1 + 1)]);
@@ -334,7 +334,7 @@ precision highp float; in vec4 vC; out vec4 o; void main(){ o = vC; }`;
       d.style.display = 'block';
       d.style.left = ((p.x * 0.5 + 0.5) * cv.clientWidth) + 'px'; d.style.top = ((0.5 - p.y * 0.5) * cv.clientHeight) + 'px';
       d.className = 'lab' + (sel.has(m) ? ' sel' : m.gen ? ' gen' : '');
-      d.textContent = `${m.name}  z ${zfmt(zeff(m))}${m.dz ? ' (' + (m.dz > 0 ? '+' : '') + zfmt(m.dz) + ')' : ''}`;
+      d.textContent = `${m.name}  z ${zfmt(zeff(m))}${editTag(m)}`;
     }
     for (const n of Object.keys(lab)) if (!used.has(n)) lab[n].style.display = 'none';
   }
