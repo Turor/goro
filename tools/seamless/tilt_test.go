@@ -444,3 +444,37 @@ return { bad, mx: m.tx.m, my: m.ty.m, oldKeys: Object.keys(old), refused, c1, ef
 		t.Errorf("base keys: now %s, before tilts %s, with tilt_override %s", r.K0, r.LegacyKey, r.K1)
 	}
 }
+
+// auto-untilt under a water plane: the tilt is scaled down near the water, so one pass cancels only part of the
+// grade; the repeated fit still ends with (nearly) none, and a dry map is done in one pass
+func TestTiltAutoUntiltRepeatsUnderWater(t *testing.T) {
+	out := runTiltLib(t, swmSnippet+`
+const W = 100, H = 80;
+const grade = (c, r) => 10 + 0.5 * r + 0.05 * c;   // 40 cells of rise in y, 5 in x
+const wet = untiltFit(swmParse(mk(W, H, 1, grade, null, -2)), null, null, W, H);
+const dry = untiltFit(swmParse(mk(W, H, 1, grade, null, undefined)), null, null, W, H);
+const none = untiltFit(swmParse(mk(W, H, 1, () => 3, () => 0, undefined)), null, null, W, H);
+const rise = f => Math.hypot(f.ax * (W - 1), f.ay * (H - 1));
+return { wetOk: wet.ok, wetPasses: wet.passes, wetFirst: rise(wet.first), wetLast: rise(wet.last), wetAy: wet.ay,
+  dryPasses: dry.passes, dryLast: rise(dry.last), dryAy: dry.ay, dryAx: dry.ax, noneOk: none.ok };`)
+	var r struct {
+		WetOk                    bool
+		WetPasses                int
+		WetFirst, WetLast, WetAy float64
+		DryPasses                int
+		DryLast, DryAy, DryAx    float64
+		NoneOk                   bool
+	}
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !r.WetOk || r.WetFirst < 30 || r.WetLast > 1 || r.WetPasses < 2 || r.WetAy >= 0 {
+		t.Errorf("water map: first rise %.2f, last %.2f after %d passes, ay %.4f", r.WetFirst, r.WetLast, r.WetPasses, r.WetAy)
+	}
+	if r.DryPasses != 1 || r.DryLast > 0.01 || math.Abs(r.DryAy+0.5) > 1e-6 || math.Abs(r.DryAx+0.05) > 1e-6 {
+		t.Errorf("dry map: %d passes, last %.4f, slopes %.5f %.5f", r.DryPasses, r.DryLast, r.DryAx, r.DryAy)
+	}
+	if r.NoneOk {
+		t.Error("a map with no walkable floor must not fit a plane")
+	}
+}
