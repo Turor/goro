@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"image"
 	"sort"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/gogpu/ui/event"
 	"github.com/gogpu/ui/geometry"
@@ -20,7 +22,15 @@ type skillGridEntry struct {
 	display  session.Skill
 	name     string
 	icon     image.Image
+	// canStage is true when one more point can be staged on this skill, either
+	// directly or by staging its missing prerequisites with it.
 	canStage bool
+	// staged is how many points are staged on this skill and not yet applied.
+	staged int
+	// quest marks a skill the quest NPC teaches; points cannot raise it.
+	quest bool
+	// maxLevel is the highest level the skill can reach, or 0 when unknown.
+	maxLevel int
 }
 
 type skillGridConfig struct {
@@ -28,6 +38,7 @@ type skillGridConfig struct {
 	job           int
 	onPress       func(session.Skill)
 	onStage       func(session.Skill)
+	onUnstage     func(session.Skill)
 	selectedLevel func(session.Skill) int
 	onAdjustLevel func(session.Skill, int) int
 	onHover       func(session.Skill, int, int)
@@ -41,12 +52,23 @@ const (
 	skillGridPartCell skillGridPart = iota
 	skillGridPartLevelDown
 	skillGridPartLevelUp
+	skillGridPartStage
+	skillGridPartUnstage
 )
+
+// skillGridLink is one prerequisite arrow, from the required skill's cell to
+// the skill that needs it.
+type skillGridLink struct {
+	from, to           int
+	skillFrom, skillTo uint16
+	met                bool
+}
 
 type skillGridWidget struct {
 	widget.WidgetBase
 	cfg             skillGridConfig
 	entryByPosition map[int]int
+	links           []skillGridLink
 	hoveredPosition int
 	hoveredPart     skillGridPart
 	requiredLevels  map[uint16]int
@@ -70,9 +92,37 @@ func newSkillGridWidget(cfg skillGridConfig) *skillGridWidget {
 		w.entryByPosition[entry.position] = i
 		w.rows = maxInt(w.rows, entry.position/skillGridColumns+1)
 	}
+	w.links = skillGridLinks(cfg.job, cfg.entries)
 	w.SetVisible(true)
 	w.SetEnabled(true)
 	return w
+}
+
+// skillGridLinks lists the prerequisite arrows between skills that share the
+// tab. A prerequisite on another tab has no cell here, so it draws no arrow;
+// the tooltip and the hover highlight still name it.
+func skillGridLinks(job int, entries []skillGridEntry) []skillGridLink {
+	byID := make(map[uint16]skillGridEntry, len(entries))
+	for _, entry := range entries {
+		byID[entry.skill.ID] = entry
+	}
+	var links []skillGridLink
+	for _, entry := range entries {
+		for _, requirement := range db.SkillRequirementsForJob(job, entry.skill.ID) {
+			required, ok := byID[requirement.SkillID]
+			if !ok || required.skill.ID == entry.skill.ID {
+				continue
+			}
+			links = append(links, skillGridLink{
+				from:      required.position,
+				to:        entry.position,
+				skillFrom: required.skill.ID,
+				skillTo:   entry.skill.ID,
+				met:       required.display.Level >= requirement.Level,
+			})
+		}
+	}
+	return links
 }
 
 func (w *skillGridWidget) Layout(_ widget.Context, constraints geometry.Constraints) geometry.Size {
@@ -98,48 +148,159 @@ func (w *skillGridWidget) Draw(_ widget.Context, canvas widget.Canvas) {
 	bounds := w.Bounds()
 	canvas.DrawRect(bounds, rotheme.Default.Colors.WindowBody)
 	startRow, endRow := w.visibleRows(canvas)
+	// Empty slots are only outlines, so an arrow passing behind them shows.
 	for row := startRow; row < endRow; row++ {
 		for col := 0; col < skillGridColumns; col++ {
 			position := row*skillGridColumns + col
-			cell := w.cellBounds(position)
-			entry, occupied := w.entryAtPosition(position)
-			w.drawCell(canvas, cell, entry, occupied, position == w.hoveredPosition)
+			if _, occupied := w.entryAtPosition(position); !occupied {
+				w.drawEmptySlot(canvas, w.cellBounds(position))
+			}
+		}
+	}
+	w.drawLinks(canvas, startRow, endRow)
+	for row := startRow; row < endRow; row++ {
+		for col := 0; col < skillGridColumns; col++ {
+			position := row*skillGridColumns + col
+			if entry, occupied := w.entryAtPosition(position); occupied {
+				w.drawCell(canvas, w.cellBounds(position), entry, position == w.hoveredPosition)
+			}
 		}
 	}
 }
 
-func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, entry skillGridEntry, occupied, hovered bool) {
-	requiredLevel, highlighted := w.requiredLevels[entry.skill.ID]
-	slot := skillGridSlotBounds(cell)
-	slotColor := rotheme.Default.Colors.WindowBody
-	if occupied && entry.canStage {
-		slotColor = rotheme.Default.Colors.ButtonHover
-	}
-	if occupied && highlighted {
-		slotColor = rotheme.Default.Colors.SkillRequired
-	}
-	canvas.DrawRoundRect(slot, slotColor, skillGridSlotRadius)
+func (w *skillGridWidget) drawEmptySlot(canvas widget.Canvas, cell geometry.Rect) {
 	outline := rotheme.Default.Colors.FooterLine
 	outline.A *= skillGridOutlineAlpha
-	canvas.StrokeRoundRect(slot, outline, skillGridSlotRadius, 1)
-	if !occupied {
+	canvas.StrokeRoundRect(skillGridSlotBounds(cell), outline, skillGridSlotRadius, 1)
+}
+
+// cellScale is how much the laid-out cell is scaled against its design size.
+func (w *skillGridWidget) cellScale() float32 {
+	if w.laidW <= 0 {
+		return 1
+	}
+	return w.laidW / float32(skillGridCellW)
+}
+
+func (w *skillGridWidget) drawLinks(canvas widget.Canvas, startRow, endRow int) {
+	for _, link := range w.links {
+		fromRow, toRow := link.from/skillGridColumns, link.to/skillGridColumns
+		if maxInt(fromRow, toRow) < startRow || minInt(fromRow, toRow) >= endRow {
+			continue
+		}
+		_, fromOnChain := w.requiredLevels[link.skillFrom]
+		_, toOnChain := w.requiredLevels[link.skillTo]
+		onChain := fromOnChain && toOnChain
+		color := rotheme.Default.Colors.FooterLine
+		if link.met {
+			color = rotheme.Default.Colors.InputFocus
+		}
+		width := skillGridLinkWidth * w.cellScale()
+		if onChain {
+			color = rotheme.Default.Colors.Text
+			width *= skillGridLinkBoldGain
+		}
+		color.A *= skillGridLinkAlpha
+		if !onChain && w.linkCrossesSkills(link) {
+			// An arrow that runs behind other skills would read as a chain
+			// through them, so only the hovered skill's arrows keep full weight.
+			color.A *= skillGridLinkFaint
+		}
+		path := skillGridLinkPath(w.cellBounds(link.from), w.cellBounds(link.to))
+		for i := 1; i < len(path); i++ {
+			canvas.DrawLine(path[i-1], path[i], color, width)
+		}
+		skillGridDrawArrow(canvas, path, color, width, skillGridLinkArrow*w.cellScale())
+	}
+}
+
+// skillGridLinkPath routes an arrow from the required skill's slot to the
+// dependent's slot along the column boundary next to the dependent, so it does
+// not cross any icon, name or level text.
+func skillGridLinkPath(fromCell, toCell geometry.Rect) []geometry.Point {
+	from, to := skillGridSlotBounds(fromCell), skillGridSlotBounds(toCell)
+	fromY, toY := from.Center().Y, to.Center().Y
+	switch {
+	case fromCell.Min.X == toCell.Min.X:
+		lane := fromCell.Max.X
+		return []geometry.Point{
+			geometry.Pt(from.Max.X, fromY), geometry.Pt(lane, fromY),
+			geometry.Pt(lane, toY), geometry.Pt(to.Max.X, toY),
+		}
+	case toCell.Min.X > fromCell.Min.X:
+		if fromY == toY {
+			return []geometry.Point{geometry.Pt(from.Max.X, fromY), geometry.Pt(to.Min.X, toY)}
+		}
+		lane := toCell.Min.X
+		return []geometry.Point{
+			geometry.Pt(from.Max.X, fromY), geometry.Pt(lane, fromY),
+			geometry.Pt(lane, toY), geometry.Pt(to.Min.X, toY),
+		}
+	default:
+		if fromY == toY {
+			return []geometry.Point{geometry.Pt(from.Min.X, fromY), geometry.Pt(to.Max.X, toY)}
+		}
+		lane := toCell.Max.X
+		return []geometry.Point{
+			geometry.Pt(from.Min.X, fromY), geometry.Pt(lane, fromY),
+			geometry.Pt(lane, toY), geometry.Pt(to.Max.X, toY),
+		}
+	}
+}
+
+// skillGridDrawArrow draws the head at the last point of path, pointing the way
+// the last segment runs.
+func skillGridDrawArrow(canvas widget.Canvas, path []geometry.Point, color widget.Color, width, size float32) {
+	if len(path) < 2 {
 		return
 	}
-
-	textColor := rotheme.Default.Colors.Text
-	if entry.display.Level <= 0 {
-		textColor = rotheme.Default.Colors.MutedText
+	last := len(path) - 1
+	tip, prev := path[last], path[last-1]
+	dir := float32(1)
+	if tip.X < prev.X {
+		dir = -1
 	}
-	nameInset := cell.Width() * skillGridNameInsetX / float32(skillGridCellW)
-	rotheme.DrawText(
-		canvas,
-		trimRunes(entry.name, 10),
-		geometry.NewRect(cell.Min.X+nameInset, cell.Min.Y, cell.Width()-nameInset*2, cell.Height()*skillGridNameH/float32(skillGridCellH)),
-		rotheme.Default.Typography.TextSize,
-		textColor,
-		false,
-		widget.TextAlignCenter,
-	)
+	back := geometry.Pt(tip.X-dir*size, tip.Y)
+	half := size / 2
+	canvas.DrawLine(tip, geometry.Pt(back.X, back.Y-half), color, width)
+	canvas.DrawLine(tip, geometry.Pt(back.X, back.Y+half), color, width)
+}
+
+func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, entry skillGridEntry, hovered bool) {
+	requiredLevel, highlighted := w.requiredLevels[entry.skill.ID]
+	slot := skillGridSlotBounds(cell)
+	colors := rotheme.Default.Colors
+	slotColor := colors.WindowBody
+	switch {
+	case entry.display.Level > 0:
+		slotColor = colors.Button
+	}
+	if entry.canStage {
+		slotColor = colors.ButtonHover
+	}
+	if entry.staged > 0 {
+		slotColor = colors.ButtonDown
+	}
+	if highlighted {
+		slotColor = colors.SkillRequired
+	}
+	canvas.DrawRoundRect(slot, slotColor, skillGridSlotRadius)
+	outline := colors.FooterLine
+	outline.A *= skillGridOutlineAlpha
+	outlineWidth := float32(1)
+	switch {
+	case entry.staged > 0 || entry.canStage:
+		outline, outlineWidth = colors.InputFocus, skillGridFocusWidth*w.cellScale()
+	case entry.quest:
+		outline = colors.LabelText
+	}
+	canvas.StrokeRoundRect(slot, outline, skillGridSlotRadius, outlineWidth)
+
+	textColor := colors.Text
+	if entry.display.Level <= 0 {
+		textColor = colors.MutedText
+	}
+	w.drawName(canvas, cell, slot, entry.name, textColor)
 	if entry.icon != nil {
 		inset := slot.Width() * skillGridIconInset / skillGridSlotSize
 		iconBounds := geometry.NewRect(slot.Min.X+inset, slot.Min.Y+inset, slot.Width()-inset*2, slot.Height()-inset*2)
@@ -149,6 +310,14 @@ func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, ent
 				drawSkillCooldownOverlay(canvas, iconBounds, cd)
 			}
 		}
+	}
+	if entry.canStage {
+		rotheme.DrawIconButton(canvas, skillGridPartBounds(cell, skillGridPartStage), rotheme.IconButtonPlus,
+			hovered && w.hoveredPart == skillGridPartStage, false)
+	}
+	if entry.staged > 0 {
+		rotheme.DrawIconButton(canvas, skillGridPartBounds(cell, skillGridPartUnstage), rotheme.IconButtonMinus,
+			hovered && w.hoveredPart == skillGridPartUnstage, false)
 	}
 
 	w.drawLevel(canvas, cell, entry, textColor, hovered)
@@ -162,13 +331,93 @@ func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, ent
 	}
 }
 
+// drawName writes the full skill name under the icon, wrapped over up to
+// skillGridNameLines lines instead of cut to a few letters.
+func (w *skillGridWidget) drawName(canvas widget.Canvas, cell, slot geometry.Rect, name string, color widget.Color) {
+	if name == "" {
+		return
+	}
+	scale := w.cellScale()
+	inset := skillGridNameInsetX * scale
+	width := cell.Width() - inset*2
+	lines := skillGridWrapName(canvas, name, width, rotheme.Default.Typography.TextSize, skillGridNameLines)
+	lineH := skillGridNameH * scale / float32(maxInt(1, skillGridNameLines))
+	top := slot.Max.Y + skillGridNameGap*scale
+	for i, line := range lines {
+		rotheme.DrawText(canvas, line, geometry.NewRect(cell.Min.X+inset, top+float32(i)*lineH, width, lineH),
+			rotheme.Default.Typography.TextSize, color, false, widget.TextAlignCenter)
+	}
+}
+
+// skillGridWrapName breaks name into at most maxLines lines that each fit
+// width. Words wider than a line are split; text that still does not fit ends
+// in an ellipsis on the last line.
+func skillGridWrapName(canvas widget.Canvas, name string, width, size float32, maxLines int) []string {
+	if maxLines < 1 {
+		maxLines = 1
+	}
+	fits := func(text string) bool {
+		return rotheme.MeasureText(canvas, text, size, false) <= width
+	}
+	words := strings.Fields(name)
+	var lines []string
+	current := ""
+	for len(words) > 0 {
+		word := words[0]
+		candidate := word
+		if current != "" {
+			candidate = current + " " + word
+		}
+		if fits(candidate) {
+			current = candidate
+			words = words[1:]
+			continue
+		}
+		if current == "" {
+			// A single word wider than the line: take as many runes as fit.
+			cut := 1
+			for cut < utf8.RuneCountInString(word) && fits(string([]rune(word)[:cut+1])) {
+				cut++
+			}
+			runes := []rune(word)
+			current = string(runes[:cut])
+			words[0] = string(runes[cut:])
+			if words[0] == "" {
+				words = words[1:]
+			}
+		}
+		lines = append(lines, current)
+		current = ""
+		if len(lines) == maxLines {
+			break
+		}
+	}
+	if current != "" && len(lines) < maxLines {
+		lines = append(lines, current)
+		current = ""
+	}
+	if len(words) > 0 || current != "" {
+		// More text than lines: end the last line with an ellipsis.
+		rest := strings.Join(append([]string{lines[len(lines)-1]}, words...), " ")
+		runes := []rune(rest)
+		for len(runes) > 1 && !fits(string(runes)+"...") { // theme:ok ellipsis text
+			runes = runes[:len(runes)-1]
+		}
+		lines[len(lines)-1] = strings.TrimSpace(string(runes)) + "..." // theme:ok ellipsis text
+	}
+	return lines
+}
+
 func (w *skillGridWidget) drawLevel(canvas widget.Canvas, cell geometry.Rect, entry skillGridEntry, color widget.Color, hovered bool) {
 	selectable, known := db.SkillLevelSelectable(entry.skill.ID)
 	if !known || !selectable || entry.skill.Level <= 0 {
 		levelInset := cell.Width() * skillGridNameInsetX / float32(skillGridCellW)
+		if entry.staged > 0 {
+			color = rotheme.Default.Colors.InputFocus
+		}
 		rotheme.DrawText(
 			canvas,
-			fmt.Sprintf("Lv %d", entry.display.Level),
+			skillGridLevelText(entry),
 			geometry.NewRect(cell.Min.X+levelInset, cell.Max.Y-cell.Height()*skillGridLevelInsetY/float32(skillGridCellH), cell.Width()-levelInset*2, cell.Height()*skillGridLevelH/float32(skillGridCellH)),
 			rotheme.Default.Typography.TextSize,
 			color,
@@ -194,6 +443,20 @@ func (w *skillGridWidget) drawLevel(canvas widget.Canvas, cell geometry.Rect, en
 		false,
 		widget.TextAlignCenter,
 	)
+}
+
+// skillGridLevelText is the line under a skill name: the level over the
+// maximum, "Quest" for a quest skill that is not learned yet.
+func skillGridLevelText(entry skillGridEntry) string {
+	level := entry.display.Level
+	switch {
+	case entry.quest && level <= 0:
+		return "Quest"
+	case entry.maxLevel > 0:
+		return fmt.Sprintf("Lv %d/%d", level, entry.maxLevel)
+	default:
+		return fmt.Sprintf("Lv %d", level)
+	}
 }
 
 func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
@@ -230,7 +493,16 @@ func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
 		}
 		return false
 	case event.MousePress:
-		if mouse.Button != event.ButtonLeft || !occupied {
+		if !occupied {
+			return true
+		}
+		if mouse.Button == event.ButtonRight {
+			if entry.staged > 0 && w.cfg.onUnstage != nil {
+				w.cfg.onUnstage(entry.skill)
+			}
+			return true
+		}
+		if mouse.Button != event.ButtonLeft {
 			return true
 		}
 		switch part {
@@ -238,8 +510,20 @@ func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
 			w.adjustLevel(ctx, position, entry.skill, -1)
 		case skillGridPartLevelUp:
 			w.adjustLevel(ctx, position, entry.skill, 1)
+		case skillGridPartStage:
+			if w.cfg.onStage != nil {
+				w.cfg.onStage(entry.skill)
+			}
+		case skillGridPartUnstage:
+			if w.cfg.onUnstage != nil {
+				w.cfg.onUnstage(entry.skill)
+			}
 		default:
-			if entry.canStage && w.cfg.onStage != nil {
+			// A skill that is not learned yet can only be raised, so a click
+			// stages it. A learned skill stays usable: a click selects it for
+			// a double-click cast or a drag to the shortcut bar, and the plus
+			// button raises it.
+			if entry.skill.Level <= 0 && entry.canStage && w.cfg.onStage != nil {
 				w.cfg.onStage(entry.skill)
 			} else if w.cfg.onPress != nil {
 				w.cfg.onPress(entry.skill)
@@ -282,13 +566,72 @@ func (w *skillGridWidget) setHover(ctx widget.Context, position int, part skillG
 		}
 	}
 	w.SetNeedsRedraw(true)
+	dirty := make(map[int]bool)
 	for _, entry := range w.cfg.entries {
 		oldLevel, wasHighlighted := oldLevels[entry.skill.ID]
 		level, highlighted := w.requiredLevels[entry.skill.ID]
 		if entry.position == old || entry.position == position || wasHighlighted != highlighted || oldLevel != level {
-			ctx.InvalidateRect(w.cellBounds(entry.position))
+			dirty[entry.position] = true
 		}
 	}
+	// An arrow changes weight when the hover starts or stops using it, and it
+	// crosses the cells between its two ends.
+	for _, link := range w.links {
+		_, wasFrom := oldLevels[link.skillFrom]
+		_, wasTo := oldLevels[link.skillTo]
+		_, isFrom := w.requiredLevels[link.skillFrom]
+		_, isTo := w.requiredLevels[link.skillTo]
+		if (wasFrom && wasTo) != (isFrom && isTo) {
+			for _, cell := range w.linkCells(link) {
+				dirty[cell] = true
+			}
+		}
+	}
+	positions := make([]int, 0, len(dirty))
+	for cell := range dirty {
+		positions = append(positions, cell)
+	}
+	sort.Ints(positions)
+	for _, cell := range positions {
+		ctx.InvalidateRect(w.cellBounds(cell))
+	}
+}
+
+// linkCrossesSkills reports whether an arrow passes through a cell that holds
+// a skill other than its two ends.
+func (w *skillGridWidget) linkCrossesSkills(link skillGridLink) bool {
+	for _, cell := range w.linkCells(link) {
+		if cell == link.from || cell == link.to {
+			continue
+		}
+		if _, occupied := w.entryAtPosition(cell); occupied {
+			return true
+		}
+	}
+	return false
+}
+
+// linkCells lists the grid positions an arrow runs through: the row of the
+// required skill up to the dependent's column boundary, then the column.
+func (w *skillGridWidget) linkCells(link skillGridLink) []int {
+	fromRow, toRow := link.from/skillGridColumns, link.to/skillGridColumns
+	fromCol, toCol := link.from%skillGridColumns, link.to%skillGridColumns
+	var cells []int
+	step := 1
+	if toCol < fromCol {
+		step = -1
+	}
+	for col := fromCol; col != toCol+step; col += step {
+		cells = append(cells, fromRow*skillGridColumns+col)
+	}
+	step = 1
+	if toRow < fromRow {
+		step = -1
+	}
+	for row := fromRow + step; row != toRow+step; row += step {
+		cells = append(cells, row*skillGridColumns+toCol)
+	}
+	return cells
 }
 
 // Include the hovered skill at level zero, so it is highlighted without a badge.
@@ -311,6 +654,12 @@ func skillGridRequirements(job int, skillID uint16) map[uint16]int {
 }
 
 func skillGridHitPart(entry skillGridEntry, cell geometry.Rect, point geometry.Point) skillGridPart {
+	if entry.canStage && skillGridPartBounds(cell, skillGridPartStage).Contains(point) {
+		return skillGridPartStage
+	}
+	if entry.staged > 0 && skillGridPartBounds(cell, skillGridPartUnstage).Contains(point) {
+		return skillGridPartUnstage
+	}
 	selectable, known := db.SkillLevelSelectable(entry.skill.ID)
 	if !known || !selectable || entry.skill.Level <= 0 {
 		return skillGridPartCell
@@ -349,6 +698,14 @@ func skillGridPartBounds(cell geometry.Rect, part skillGridPart) geometry.Rect {
 	case skillGridPartLevelUp:
 		size := cell.Height() * float32(rotheme.IconButtonSize) / float32(skillGridCellH)
 		return geometry.NewRect(cell.Max.X-size-1, cell.Max.Y-size, size, size)
+	case skillGridPartStage, skillGridPartUnstage:
+		slot := skillGridSlotBounds(cell)
+		size := cell.Height() * skillGridStepSize / float32(skillGridCellH)
+		gap := cell.Width() * skillGridStepGap / float32(skillGridCellW)
+		if part == skillGridPartStage {
+			return geometry.NewRect(slot.Max.X+gap, slot.Max.Y-size, size, size)
+		}
+		return geometry.NewRect(slot.Min.X-gap-size, slot.Max.Y-size, size, size)
 	default:
 		return cell
 	}
@@ -424,15 +781,21 @@ func (w *SkillWindow) skillGridEntries(ctx Context, assets AssetProvider) []skil
 	w.ensureSkillView(ctx)
 	skills := w.activeSkills()
 	positions := skillGridPositions(ctx.Resources, selectedJob(ctx.Session), w.tab, skills)
+	planner := w.planner(ctx)
+	plan := w.currentPlan(planner)
 	entries := make([]skillGridEntry, 0, len(skills))
 	for _, skill := range skills {
+		_, canStage := planner.stage(plan, skill.ID)
 		entries = append(entries, skillGridEntry{
 			position: positions[skill.ID],
 			skill:    skill,
 			display:  w.skillWithPending(skill),
 			name:     skillDisplayName(ctx.Resources, skill),
 			icon:     w.skillIconImage(ctx, assets, skill),
-			canStage: w.canStageSkill(ctx.Session, skill),
+			canStage: canStage,
+			staged:   w.pendingFor(skill.ID),
+			quest:    planner.quest(skill.ID),
+			maxLevel: planner.cap(skill.ID),
 		})
 	}
 	return entries

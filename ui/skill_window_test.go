@@ -1957,7 +1957,7 @@ func TestSkillTooltipPreservesDescriptionColors(t *testing.T) {
 	if !window.tooltip.colorCodes || !window.tooltip.Open() {
 		t.Fatal("skill tooltip did not enable text colors")
 	}
-	want := strings.Join(append([]string{"Stone Curse", "Lv 0", ""}, wrapItemInfoLines(strings.Split(desc, "\n"), 38)...), "\n")
+	want := strings.Join(append([]string{"Stone Curse", "Lv 0 / 10", ""}, wrapItemInfoLines(strings.Split(desc, "\n"), 38)...), "\n")
 	if got := window.tooltip.Text(); got != want {
 		t.Fatalf("tooltip text = %q, want %q", got, want)
 	}

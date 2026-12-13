@@ -16,6 +16,8 @@ import (
 
 func TestUISettingsRestoreAndRelog(t *testing.T) {
 	ctx := chatShortcutTestContext(t)
+	// The expanded skill tree is taller than an 800x600 screen can place at y=60.
+	ctx.ScreenH = 720 // theme:ok test screen size
 	want := config.UISettings{
 		InventoryOpen: true, SkillsOpen: true, StatsOpen: true,
 		FriendsOpen: true, QuestsOpen: true, EquipmentTab: 1,

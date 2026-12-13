@@ -236,6 +236,16 @@ func (m *Manager) loadSkillMetadata() {
 	}
 }
 
+// SkillIsQuest reports a skill SKILL_INFO_LIST marks Type = "Quest": only the
+// quest NPC teaches it, so skill points never raise it.
+func (m *Manager) SkillIsQuest(skillID int) bool {
+	if m == nil {
+		return false
+	}
+	m.loadSkillInfoList()
+	return m.skillInfoQuest[skillID]
+}
+
 // loadSkillInfoList reads SKILL_INFO_LIST (skillinfolist.lub): display name
 // and max level per skill, keyed by SKID.
 func (m *Manager) loadSkillInfoList() {
@@ -247,6 +257,7 @@ func (m *Manager) loadSkillInfoList() {
 	m.skillInfoMaxLevels = make(map[int]int)
 	m.skillInfoReqs = make(map[int][]db.SkillRequirement)
 	m.skillInfoJobReqs = make(map[int]map[int][]db.SkillRequirement)
+	m.skillInfoQuest = make(map[int]bool)
 	m.skillInfoWarnings = nil
 	m.skillInfoSource = nil
 	_, data, ok := m.ReadFirst(skillInfoListLuaCandidates)
@@ -272,6 +283,9 @@ func (m *Manager) loadSkillInfoList() {
 		}
 		if level := luaField(entry, "MaxLv"); level.kind == luaNumber && level.num > 0 {
 			m.skillInfoMaxLevels[id] = int(level.num)
+		}
+		if kind := luaField(entry, "Type"); kind.kind == luaString && strings.EqualFold(kind.str, "Quest") {
+			m.skillInfoQuest[id] = true
 		}
 		m.skillInfoReqs[id] = m.parseSkillRequirements(id, -1, luaField(entry, "_NeedSkillList"))
 		if byJob := luaField(entry, "NeedSkillList"); byJob.kind == luaTable {

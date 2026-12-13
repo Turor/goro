@@ -471,6 +471,8 @@ func defaultConfig() Config {
 	return Config{
 		Data:          DataConfig{Remote: DataRemoteAuto, RemoteURL: DefaultDataRemoteURL},
 		ChatShortcuts: defaultChatShortcuts(),
+		// The skill window opens as the full tree until the player switches to the list.
+		UI: UISettings{SkillTree: true},
 		Window: WindowConfig{
 			Title:      "goro",
 			Width:      1280,
