@@ -9,59 +9,61 @@ import (
 
 // UISettings stores window choices, positions, and camera zoom.
 type UISettings struct {
-	InventoryOpen            bool
-	EquipmentOpen            bool
-	StatsOpen                bool
-	SkillsOpen               bool
-	QuestsOpen               bool
-	FriendsOpen              bool
-	GuildOpen                bool
-	CartOpen                 bool
-	WorldMapOpen             bool
-	WarpraOpen               bool
-	EmotesOpen               bool
-	ChatShortcutsOpen        bool
-	SettingsOpen             bool
-	PetOpen                  bool
-	CompanionOpen            bool
-	CompanionTab             int
-	EquipmentTab             int
-	HomunculusOpen           bool
-	HomunculusSkillsOpen     bool
-	MercenaryOpen            bool
-	MercenarySkillsOpen      bool
-	MinimapHidden            bool
-	BasicInfoCompact         bool
-	BasicMenuCollapsed       bool
-	QuestTrackerCollapsed    bool
-	SkillTree                bool
-	ShortcutRows             int
-	ShortcutPosition         WindowPosition
-	ConsolePosition          WindowPosition
-	StatsPosition            WindowPosition
-	InventoryPosition        WindowPosition
-	EquipmentPosition        WindowPosition
-	SkillsPosition           WindowPosition
-	QuestsPosition           WindowPosition
-	FriendsPosition          WindowPosition
-	GuildPosition            WindowPosition
-	CartPosition             WindowPosition
-	WorldMapPosition         WindowPosition
-	WarpraPosition           WindowPosition
-	EmotesPosition           WindowPosition
-	ChatShortcutsPosition    WindowPosition
-	SettingsPosition         WindowPosition
-	PetPosition              WindowPosition
-	CompanionPosition        WindowPosition
-	HomunculusPosition       WindowPosition
-	HomunculusSkillsPosition WindowPosition
-	MercenaryPosition        WindowPosition
-	MercenarySkillsPosition  WindowPosition
-	BasicInfoPosition        WindowPosition
-	MinimapPosition          WindowPosition
-	QuestTrackerPosition     WindowPosition
-	CameraZoom               float64
-	EquipLoadoutsJSON        string
+	InventoryOpen         bool
+	EquipmentOpen         bool
+	StatsOpen             bool
+	SkillsOpen            bool
+	QuestsOpen            bool
+	FriendsOpen           bool
+	GuildOpen             bool
+	CartOpen              bool
+	WorldMapOpen          bool
+	WarpraOpen            bool
+	EmotesOpen            bool
+	ChatShortcutsOpen     bool
+	SettingsOpen          bool
+	PetOpen               bool
+	CompanionOpen         bool
+	CompanionTab          int
+	EquipmentTab          int
+	HomunculusOpen        bool
+	HomunculusSkillsOpen  bool
+	MercenaryOpen         bool
+	MercenarySkillsOpen   bool
+	MinimapHidden         bool
+	BasicInfoCompact      bool
+	BasicMenuCollapsed    bool
+	QuestTrackerCollapsed bool
+	SkillTree             bool
+	// skill-view bookkeeping while one INI is read (see migrateSkillView).
+	sawSkillTree, sawSkillViewRev bool
+	ShortcutRows                  int
+	ShortcutPosition              WindowPosition
+	ConsolePosition               WindowPosition
+	StatsPosition                 WindowPosition
+	InventoryPosition             WindowPosition
+	EquipmentPosition             WindowPosition
+	SkillsPosition                WindowPosition
+	QuestsPosition                WindowPosition
+	FriendsPosition               WindowPosition
+	GuildPosition                 WindowPosition
+	CartPosition                  WindowPosition
+	WorldMapPosition              WindowPosition
+	WarpraPosition                WindowPosition
+	EmotesPosition                WindowPosition
+	ChatShortcutsPosition         WindowPosition
+	SettingsPosition              WindowPosition
+	PetPosition                   WindowPosition
+	CompanionPosition             WindowPosition
+	HomunculusPosition            WindowPosition
+	HomunculusSkillsPosition      WindowPosition
+	MercenaryPosition             WindowPosition
+	MercenarySkillsPosition       WindowPosition
+	BasicInfoPosition             WindowPosition
+	MinimapPosition               WindowPosition
+	QuestTrackerPosition          WindowPosition
+	CameraZoom                    float64
+	EquipLoadoutsJSON             string
 	// QuestUntracked lists quest IDs hidden from the tracker, comma separated.
 	QuestUntracked string
 }
@@ -180,6 +182,13 @@ func (s *UISettings) apply(key, value string) error {
 		}
 		s.QuestUntracked = ids
 		return nil
+	case "skillviewrev":
+		rev, err := strconv.Atoi(value)
+		if err != nil || rev < 0 {
+			return fmt.Errorf("skill_view_rev must be a non-negative integer")
+		}
+		s.sawSkillViewRev = rev >= skillViewRevision
+		return nil
 	case "camerazoom":
 		zoom, err := strconv.ParseFloat(value, 64)
 		if err != nil || zoom < 0 || math.IsNaN(zoom) || math.IsInf(zoom, 0) {
@@ -214,6 +223,9 @@ func (s *UISettings) apply(key, value string) error {
 	}
 	for name, field := range s.boolFields() {
 		if normalizeKey(name) == key {
+			if key == "skilltree" {
+				s.sawSkillTree = true
+			}
 			return setBool(value, field)
 		}
 	}
@@ -223,6 +235,22 @@ func (s *UISettings) apply(key, value string) error {
 		}
 	}
 	return fmt.Errorf("unknown UI setting %q", key)
+}
+
+// skillViewRevision numbers the skill window's default view. Saved configs
+// from before the tree became the default store skill_tree = false simply
+// because the list was the only view, so a config without this revision has
+// its saved skill_tree replaced by the tree once. After that the player's
+// choice sticks, because SaveUISettings writes the revision.
+const skillViewRevision = 2
+
+// migrateSkillView runs after one INI is read: a file that stored the old
+// list preference and no current revision opens the tree.
+func (s *UISettings) migrateSkillView() {
+	if s.sawSkillTree && !s.sawSkillViewRev {
+		s.SkillTree = true
+	}
+	s.sawSkillTree, s.sawSkillViewRev = false, false
 }
 
 func (cfg Config) LoadUISettings() (UISettings, error) {
@@ -255,6 +283,7 @@ func (cfg Config) SaveUISettings(settings UISettings) (string, error) {
 		"camera_zoom":     strconv.FormatFloat(settings.CameraZoom, 'f', -1, 64),
 		"equip_loadouts":  settings.EquipLoadoutsJSON,
 		"quest_untracked": settings.QuestUntracked,
+		"skill_view_rev":  strconv.Itoa(skillViewRevision),
 	}
 	for key, value := range settings.boolFields() {
 		values[key] = formatINIValueBool(*value)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"strings"
@@ -33,6 +34,9 @@ type ItemInfoWindow struct {
 	// skill marks a skill description: the illustration is the skill icon
 	// and there is no item artwork to load.
 	skill bool
+	// examineSkill is the skill this window examines (right click in the skill
+	// window), or 0 for every other description.
+	examineSkill uint16
 	// placeAt, when set, chooses the position from the window size instead
 	// of opening beside the pointer; the hover description uses it.
 	placeAt func(width, height int) (int, int)
@@ -87,13 +91,27 @@ func (w *ItemInfoWindow) openItem(ctx Context, item session.InventoryItem, mouse
 }
 
 func (w *ItemInfoWindow) openSkill(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int) {
+	w.openSkillWithHeader(ctx, skill, icon, mouseX, mouseY, nil)
+}
+
+// openSkillExamine opens the skill info window of the skill window: the level,
+// cost and prerequisites above the client's own description text.
+func (w *ItemInfoWindow) openSkillExamine(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int) {
+	w.openSkillWithHeader(ctx, skill, icon, mouseX, mouseY, skillExamineHeader(ctx, skill))
+	w.examineSkill = skill.ID
+}
+
+func (w *ItemInfoWindow) openSkillWithHeader(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int, header []itemInfoTextLine) {
 	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
 	w.item = session.InventoryItem{}
 	w.skill = true
 	w.title = skillDisplayName(ctx.Resources, skill)
-	w.lines = nil
+	w.lines = append([]itemInfoTextLine(nil), header...)
 	if ctx.Resources != nil {
 		if raw, ok := ctx.Resources.SkillDescription(int(skill.ID)); ok {
+			if len(header) > 0 {
+				w.lines = append(w.lines, itemInfoTextLine{})
+			}
 			for _, line := range raw {
 				w.lines = append(w.lines, parseItemInfoTextLine(line))
 			}
@@ -111,6 +129,59 @@ func (w *ItemInfoWindow) openSkill(ctx Context, skill session.Skill, icon image.
 	w.bindLayoutReload(ctx)
 	w.Publish(ctx)
 	w.ShowOverlay(ctx)
+}
+
+// skillExamineHeader lists what the skill window knows about a skill: its
+// level and maximum, SP cost and range when the server sent them, and its
+// prerequisites. A prerequisite the character has not reached is drawn in the
+// skill grid's prerequisite colour.
+func skillExamineHeader(ctx Context, skill session.Skill) []itemInfoTextLine {
+	plain := func(text string) itemInfoTextLine {
+		return itemInfoTextLine{Runs: []itemInfoTextRun{{Text: text}}}
+	}
+	var lines []itemInfoTextLine
+	maxLevel := skillMaxLevel(skill)
+	switch {
+	case skill.Level > 0 && maxLevel > 0:
+		lines = append(lines, plain(fmt.Sprintf("Level: %d / %d", skill.Level, maxLevel)))
+	case skill.Level > 0:
+		lines = append(lines, plain(fmt.Sprintf("Level: %d", skill.Level)))
+	case maxLevel > 0:
+		lines = append(lines, plain(fmt.Sprintf("Not learned (max Lv %d)", maxLevel)))
+	default:
+		lines = append(lines, plain("Not learned"))
+	}
+	if skill.SPCost > 0 {
+		lines = append(lines, plain(fmt.Sprintf("SP Cost: %d", skill.SPCost)))
+	}
+	if skill.Range > 0 {
+		lines = append(lines, plain(fmt.Sprintf("Range: %d", skill.Range)))
+	}
+	if ctx.Resources != nil && ctx.Resources.SkillIsQuest(int(skill.ID)) {
+		lines = append(lines, plain("Quest skill: learned from its quest NPC."))
+	}
+	for _, requirement := range db.SkillRequirementsForJob(selectedJob(ctx.Session), skill.ID) {
+		name := skillDisplayName(ctx.Resources, session.Skill{ID: requirement.SkillID})
+		line := plain(fmt.Sprintf("Requires: %s Lv %d", name, requirement.Level))
+		if skillLevelOf(ctx.Session, requirement.SkillID) < requirement.Level {
+			line.Runs[0].Color = widgetColorRGBA(skillGridPrereqText)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// skillLevelOf is the learned level of a skill in the session, 0 when unknown.
+func skillLevelOf(s *session.Session, id uint16) int {
+	if s == nil {
+		return 0
+	}
+	for _, skill := range s.Skills.List {
+		if skill.ID == id {
+			return skill.Level
+		}
+	}
+	return 0
 }
 
 func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
@@ -761,4 +832,9 @@ func (w *itemInfoCardSlotWidget) Event(ctx widget.Context, e event.Event) bool {
 		}
 	}
 	return false
+}
+
+func widgetColorRGBA(c widget.Color) color.RGBA {
+	channel := func(v float32) uint8 { return uint8(max(0, min(1, v))*255 + 0.5) } // theme:ok float colour to 8-bit channel
+	return color.RGBA{R: channel(c.R), G: channel(c.G), B: channel(c.B), A: channel(c.A)}
 }

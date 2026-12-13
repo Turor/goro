@@ -47,8 +47,11 @@ type skillGridConfig struct {
 	onDragStart func(session.Skill)
 	onStage     func(session.Skill)
 	onUnstage   func(session.Skill)
-	// onUnlearn asks to take a point back out of a learned skill. It is only
-	// called while canUnlearn reports the server supports it.
+	// onExamine opens the skill's info window (a right click) at the pointer.
+	onExamine func(skill session.Skill, mouseX, mouseY int)
+	// onUnlearn asks to take a point back out of a learned skill (a Shift click
+	// with nothing staged). It is only called while canUnlearn reports the
+	// server supports it.
 	onUnlearn     func(session.Skill)
 	canUnlearn    func() bool
 	selectedLevel func(session.Skill) int
@@ -85,6 +88,7 @@ type skillGridWidget struct {
 	// release on the same cell without a drag is a click.
 	pressPosition  int
 	pressPoint     geometry.Point
+	pressShift     bool
 	pressDragged   bool
 	requiredLevels map[uint16]int
 	rows           int
@@ -557,25 +561,20 @@ func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
 	return true
 }
 
-// press handles a mouse button going down. A right press takes a staged point
-// back, or offers to unlearn a point of a learned skill when the server
-// supports it. A left press on the level arrows acts at once; anywhere else on
-// a skill it waits for the release (a click) or for the mouse to move (a drag
-// to the shortcut bar).
+// press handles a mouse button going down. A right press examines the skill.
+// A left press on the level arrows acts at once; anywhere else on a skill it
+// waits for the release (a click) or for the mouse to move (a drag to the
+// shortcut bar).
 func (w *skillGridWidget) press(ctx widget.Context, mouse *event.MouseEvent, position int, part skillGridPart, entry skillGridEntry, occupied bool) bool {
 	w.pressPosition = -1
+	w.pressShift = false
 	if !occupied {
 		return true
 	}
 	switch mouse.Button {
 	case event.ButtonRight:
-		switch {
-		case entry.staged > 0:
-			if w.cfg.onUnstage != nil {
-				w.cfg.onUnstage(entry.skill)
-			}
-		case entry.skill.Level > 0 && w.cfg.onUnlearn != nil && w.cfg.canUnlearn != nil && w.cfg.canUnlearn():
-			w.cfg.onUnlearn(entry.skill)
+		if w.cfg.onExamine != nil {
+			w.cfg.onExamine(entry.skill, int(mouse.GlobalPosition.X), int(mouse.GlobalPosition.Y))
 		}
 		return true
 	case event.ButtonLeft:
@@ -591,6 +590,7 @@ func (w *skillGridWidget) press(ctx widget.Context, mouse *event.MouseEvent, pos
 		w.pressPosition = position
 		w.pressPoint = mouse.Position
 		w.pressDragged = false
+		w.pressShift = mouse.Modifiers().Has(event.ModShift)
 	}
 	return true
 }
@@ -598,7 +598,7 @@ func (w *skillGridWidget) press(ctx widget.Context, mouse *event.MouseEvent, pos
 // dragFrom starts a drag once the mouse has moved far enough from a left press
 // on a learned skill.
 func (w *skillGridWidget) dragFrom(mouse *event.MouseEvent) {
-	if w.pressPosition < 0 || w.pressDragged {
+	if w.pressPosition < 0 || w.pressDragged || w.pressShift {
 		return
 	}
 	dx := mouse.Position.X - w.pressPoint.X
@@ -617,13 +617,28 @@ func (w *skillGridWidget) dragFrom(mouse *event.MouseEvent) {
 // release ends a left press. Released on the cell it started on without a
 // drag, it is a click: it stages a point when the skill can take one (with any
 // prerequisites it is missing), and otherwise it counts towards a double click
-// that uses the skill.
+// that uses the skill. A Shift click goes the other way: it takes a staged
+// point back, or with nothing staged offers to unlearn a point of a learned
+// skill when the server supports that.
 func (w *skillGridWidget) release(mouse *event.MouseEvent, position int, entry skillGridEntry, occupied bool) bool {
 	pressed := w.pressPosition
 	dragged := w.pressDragged
+	shift := w.pressShift || mouse.Modifiers().Has(event.ModShift)
 	w.pressPosition = -1
 	w.pressDragged = false
+	w.pressShift = false
 	if mouse.Button != event.ButtonLeft || !occupied || pressed != position || dragged {
+		return true
+	}
+	if shift {
+		switch {
+		case entry.staged > 0:
+			if w.cfg.onUnstage != nil {
+				w.cfg.onUnstage(entry.skill)
+			}
+		case entry.skill.Level > 0 && w.cfg.onUnlearn != nil && w.cfg.canUnlearn != nil && w.cfg.canUnlearn():
+			w.cfg.onUnlearn(entry.skill)
+		}
 		return true
 	}
 	if entry.canStage && w.cfg.onStage != nil {
@@ -707,6 +722,7 @@ func (w *skillGridWidget) resetHover() {
 	w.requiredLevels = nil
 	w.pressPosition = -1
 	w.pressDragged = false
+	w.pressShift = false
 	w.SetNeedsRedraw(true)
 }
 

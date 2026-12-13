@@ -67,6 +67,16 @@ Turoran `turoran_warpra` destination list, warp and 50,000,000-zeny unlock.
 the ZC length table. Catalog contents come from the live server; tests use
 golden fixtures of the Hercules struct layout.
 
+## Skill unlearn (`0x0EE5` / `0x0EE6`, `0x0EF1` bit 1)
+
+The server plugin `turoran_skill_unlearn` (off unless `skill_unlearn: true`) announces
+itself with bit 1 of the `0x0EF1` features packet after every map load. Only then does the
+client send `0x0EE5` (len 4, `skill_id.W`): take one level out of a learned skill and get
+the point back. The reply `0x0EE6` (len 8: `skill_id.W result.B level.B blocker.W`) is sent
+only to that request. Results: 0 ok, 1 off, 2 not learned, 3 not allowed, 4 another skill
+needs it (`blocker`, and `level` it needs), 5 busy. The skill window sends it on a
+Shift + left click with nothing staged.
+
 ## Not yet in this profile
 
 PIN, Bank, Refine UI, Enchant UI, RoDEX, attendance, achievements, grade

@@ -84,6 +84,24 @@ type SkillWindow struct {
 	selectedLevels map[uint16]int
 	// Confirm asks before a learned point is unlearned.
 	Confirm ConfirmModal
+	// info is where a right click opens the skill info window.
+	info *ItemWindows
+}
+
+// SetInfoWindows is where a right click opens the skill's info window.
+func (w *SkillWindow) SetInfoWindows(info *ItemWindows) { w.info = info }
+
+// examineSkill opens (or toggles) the info window of a skill.
+func (w *SkillWindow) examineSkill(ctx Context, skill session.Skill, mouseX, mouseY int) {
+	if w.info == nil {
+		return
+	}
+	w.hideTooltip()
+	var icon image.Image
+	if w.assets != nil {
+		icon = w.assets.SkillIconImage(ctx.Resources, skill)
+	}
+	w.info.examineSkill(ctx, skill, icon, mouseX, mouseY)
 }
 
 func (w *SkillWindow) Toggle(ctx Context) {
@@ -338,6 +356,9 @@ func (w *SkillWindow) skillGridWidget(ctx Context, assets AssetProvider, actions
 		},
 		onDragStart: func(skill session.Skill) {
 			w.startSkillDrag(skill)
+		},
+		onExamine: func(skill session.Skill, mx, my int) {
+			w.examineSkill(ctx, skill, mx, my)
 		},
 		onUnlearn: func(skill session.Skill) {
 			w.confirmUnlearn(ctx, skill)

@@ -113,3 +113,56 @@ func TestUIWindowPositionParsing(t *testing.T) {
 		t.Fatalf("sized ini = %q", cfg.UI.EquipmentPosition.iniValue())
 	}
 }
+
+func TestSavedListPreferenceMigratesToTreeOnce(t *testing.T) {
+	read := func(ini string) UISettings {
+		cfg := defaultConfig()
+		if err := applyINI(&cfg, strings.NewReader(ini)); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.UI
+	}
+	if !read("[ui]\nskill_tree = false").SkillTree {
+		t.Fatal("a config saved before the tree became the default must open the tree")
+	}
+	if !read("[ui]\nshortcut_rows = 2").SkillTree || !read("").SkillTree {
+		t.Fatal("configs without a saved skill_tree keep the tree default")
+	}
+	if read("[ui]\nskill_view_rev = 2\nskill_tree = false").SkillTree {
+		t.Fatal("a list choice saved after the migration must stick")
+	}
+	if !read("[ui]\nskill_view_rev = 2\nskill_tree = true").SkillTree {
+		t.Fatal("tree choice lost")
+	}
+	if _, err := read2(t, "[ui]\nskill_view_rev = -1"); err == nil {
+		t.Fatal("negative revision accepted")
+	}
+
+	// Saving writes the revision, so the next load keeps the player's list choice.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "goro.ini")
+	if err := os.WriteFile(path, []byte("[ui]\nskill_tree = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := defaultConfig()
+	cfg.ConfigPath = path
+	loaded, err := cfg.LoadUISettings()
+	if err != nil || !loaded.SkillTree {
+		t.Fatalf("load = %+v, %v", loaded, err)
+	}
+	loaded.SkillTree = false // the player switches to the list and quits
+	if _, err := cfg.SaveUISettings(loaded); err != nil {
+		t.Fatal(err)
+	}
+	again, err := cfg.LoadUISettings()
+	if err != nil || again.SkillTree {
+		t.Fatalf("saved list choice not kept: %+v, %v", again, err)
+	}
+}
+
+func read2(t *testing.T, ini string) (UISettings, error) {
+	t.Helper()
+	cfg := defaultConfig()
+	err := applyINI(&cfg, strings.NewReader(ini))
+	return cfg.UI, err
+}

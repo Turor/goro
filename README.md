@@ -132,7 +132,8 @@ file is created when saving preferences.
 
 The `[ui]` section remembers which ordinary game windows are open, whether Basic
 Info and its button menu are collapsed, `shortcut_rows` (1–3), and `skill_tree`
-(`true` for the tree, `false` for the list). These choices determine window sizes;
+(`true` for the tree, `false` for the list; `skill_view_rev` records that the choice was saved after the
+tree became the default, so an older config opens the tree once). These choices determine window sizes;
 the console, shortcut bars, and Stats window also remember their dragged positions
 as `console_position = x,y`, `shortcut_position = x,y`, and `stats_position = x,y`.
 An empty position keeps automatic placement. NPC, shop, storage, and trade dialogs
@@ -447,3 +448,17 @@ Currently implemented (not a claim of complete reference-client parity):
    * Lua-defined keyboard controls for movement, combat, looting, and skill target cycling
  * Tools
    * GRF packing and extraction
+
+### Skill window controls
+
+In the tree view (Alt+S, the title bar button switches to the list):
+
+* **Left click** a skill stages one point, with any prerequisites it is missing.
+* **Shift + left click** takes one staged point back off before Apply. With nothing
+  staged on a learned skill it asks to unlearn one point, only when the map server
+  announced support (`skill_unlearn` in the server's skill.conf).
+* **Right click** opens that skill's info window (level, SP cost, range, prerequisites
+  and the client description). One is open at a time: another skill replaces it, and
+  right-clicking the same skill again closes it.
+* Drag a learned skill to the shortcut bar; double-click a skill that cannot take a
+  point to use it.

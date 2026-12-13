@@ -718,6 +718,7 @@ func applyINI(cfg *Config, r io.Reader) error {
 	scanner := bufio.NewScanner(r)
 	section := ""
 	lineNo := 0
+	cfg.UI.sawSkillTree, cfg.UI.sawSkillViewRev = false, false
 	for scanner.Scan() {
 		lineNo++
 		line := strings.TrimSpace(scanner.Text())
@@ -739,6 +740,7 @@ func applyINI(cfg *Config, r io.Reader) error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
+	cfg.UI.migrateSkillView()
 	return validateConfig(cfg)
 }
 
