@@ -66,6 +66,7 @@ type Manager struct {
 	skillInfoSource          []byte
 	skillInfoReqs            map[int][]db.SkillRequirement
 	skillInfoJobReqs         map[int]map[int][]db.SkillRequirement
+	skillInfoQuest           map[int]bool
 	skillInfoWarnings        []string
 	skillTreeDataLoaded      bool
 	skillTreeData            *db.SkillTreeData

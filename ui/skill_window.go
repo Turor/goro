@@ -262,10 +262,10 @@ func (w *SkillWindow) widgetTreeWithAssets(ctx Context, assets AssetProvider, ac
 		body = w.skillTableWidget(ctx, assets, actions)
 		viewWidth = skillTableViewW
 	}
-	w.setTitleButtonCount(2) // Minus and close.
+	w.setTitleButtonCount(2) // View toggle and close.
 	return Win(
 		Title("Skill Tree"),
-		TitleButton(rotheme.IconButtonMinus, func() {
+		TitleButton(w.viewToggleIcon(), func() {
 			w.toggleGridMode(ctx, assets, actions)
 		}),
 		CloseButton(true),
@@ -283,13 +283,13 @@ func (w *SkillWindow) widgetTreeWithAssets(ctx Context, assets AssetProvider, ac
 			),
 		),
 		Footer(
-			footerLabel(fmt.Sprintf("Skill Points: %d", maxInt(0, sessionSkillPoints(ctx.Session)-w.pendingCount()))),
+			footerLabel(skillPointsLabel(sessionSkillPoints(ctx.Session), w.pendingCount())),
 			primitives.Expanded(primitives.Box()),
 			rotheme.ButtonDisabled("Reset", w.pendingCount() == 0, func() {
 				w.clearPending()
 				w.dirty = true
 			}),
-			rotheme.ButtonDisabled("Confirm", w.pendingCount() == 0, func() {
+			rotheme.ButtonDisabled("Apply", w.pendingCount() == 0, func() {
 				w.confirmPending(ctx)
 				w.dirty = true
 			}),
@@ -332,11 +332,14 @@ func (w *SkillWindow) skillGridWidget(ctx Context, assets AssetProvider, actions
 			w.pressSkill(ctx, actions, skill)
 		},
 		onStage: func(skill session.Skill) {
-			if !w.canStageSkill(ctx.Session, skill) {
-				return
+			if w.stageSkillWithPrerequisites(ctx, skill.ID) {
+				w.dirty = true
 			}
-			w.stageSkill(skill.ID)
-			w.dirty = true
+		},
+		onUnstage: func(skill session.Skill) {
+			if w.unstageSkill(ctx, skill.ID) {
+				w.dirty = true
+			}
 		},
 		selectedLevel: w.selectedSkillLevel,
 		onAdjustLevel: func(skill session.Skill, delta int) int {
@@ -785,19 +788,26 @@ func (w *SkillWindow) canStageSkill(s *session.Session, skill session.Skill) boo
 }
 
 func (w *SkillWindow) confirmPending(ctx Context) {
-	if len(w.pendingOrder) == 0 {
+	if len(w.pending) == 0 {
 		return
 	}
 	if ctx.Network == nil {
 		glog.Warnf("skill level up failed: not connected")
 		return
 	}
-	for _, skillID := range w.pendingOrder {
-		for i := 0; i < w.pending[skillID]; i++ {
-			if err := ctx.Network.SendSkillLevelUp(skillID); err != nil {
-				glog.Warnf("skill level up failed id=%d: %v", skillID, err)
-				return
-			}
+	// One packet per level, every prerequisite before the skills that need it.
+	// A plan the server state no longer supports is dropped, not half sent.
+	planner := w.planner(ctx)
+	order, ok := planner.order(w.currentPlan(planner))
+	if !ok {
+		glog.Warnf("skill level up dropped: staged points no longer match the skill tree")
+		w.clearPending()
+		return
+	}
+	for _, skillID := range order {
+		if err := ctx.Network.SendSkillLevelUp(skillID); err != nil {
+			glog.Warnf("skill level up failed id=%d: %v", skillID, err)
+			return
 		}
 	}
 	w.clearPending()
@@ -1076,12 +1086,16 @@ func skillTooltipLines(ctx Context, skill session.Skill) []string {
 	lines := []string{
 		fmt.Sprintf("Lv %d", skill.Level),
 	}
+	if limit := skillMaxLevel(skill); limit > 0 {
+		lines[0] = fmt.Sprintf("Lv %d / %d", skill.Level, limit)
+	}
 	if skill.SPCost > 0 {
 		lines = append(lines, fmt.Sprintf("SP Cost: %d", skill.SPCost))
 	}
 	if skill.Range > 0 {
 		lines = append(lines, fmt.Sprintf("Range: %d", skill.Range))
 	}
+	lines = append(lines, skillRequirementLines(ctx, skill)...)
 	hasDescription := false
 	if ctx.Resources != nil {
 		if desc, ok := ctx.Resources.SkillDescription(int(skill.ID)); ok {
