@@ -206,18 +206,26 @@ type vnDialogBand struct {
 	Width, Height, Margin float32
 }
 
+// vnDialogBandWidthShare is the share of the screen width the visual-novel
+// dialog band covers: the middle three fifths, centred, leaving one fifth on
+// each side.
+const vnDialogBandWidthShare = 3.0 / 5.0 // theme:ok fixed middle-three-fifths share of the screen width
+
+// vnDialogBandLayout sizes the band to the middle three fifths of the screen.
+// Margin is the resulting side margin. On very narrow screens the band never
+// drops below vnBandMinWidth unless the screen itself is narrower.
 func vnDialogBandLayout(screenW, screenH float32) vnDialogBand {
-	margin := float32(vnBandMargin)
-	width := screenW - margin*2
+	width := screenW * vnDialogBandWidthShare
 	minW := float32(vnBandMinWidth)
 	if width < minW {
 		width = minW
 	}
-	if width > screenW && screenW > 0 {
+	if screenW > 0 && width > screenW {
 		width = screenW
 	}
-	if width < minW && screenW >= minW {
-		width = minW
+	margin := (screenW - width) / 2
+	if margin < 0 {
+		margin = 0
 	}
 	height := screenH * vnBandHeightRatio
 	minH := float32(vnBandHeightMin)
@@ -229,6 +237,10 @@ func vnDialogBandLayout(screenW, screenH float32) vnDialogBand {
 		height = maxH
 	}
 	return vnDialogBand{Width: width, Height: height, Margin: margin}
+}
+
+func vnBottomMargin() float32 {
+	return float32(vnBandMargin)
 }
 
 type vnPortraitFrame struct {
@@ -253,29 +265,31 @@ type vnBandLayout struct {
 
 func vnBandLayoutFor(screenW, screenH float32) vnBandLayout {
 	band := vnDialogBandLayout(screenW, screenH)
-	top := screenH - band.Height - band.Margin
-	room := (band.Width-float32(vnMinWindowWidth))/2 - float32(vnFrameGap)
+	top := screenH - band.Height - vnBottomMargin()
+	// Keep room for the speaker highlight just outside each portrait frame.
+	ring := vnSpeakerHighlightRoom()
+	room := (band.Width-float32(vnMinWindowWidth))/2 - float32(vnFrameGap) - ring
 	if room < 0 {
 		room = 0
 	}
-	size := band.Height
+	size := band.Height - ring*2
 	if size > room {
 		size = room
 	}
 	side := float32(0)
 	if size > 0 {
-		side = size + float32(vnFrameGap)
+		side = ring + size + float32(vnFrameGap)
 	}
 	return vnBandLayout{
 		Band: band,
 		PlayerFrame: vnPortraitFrame{
-			Left: band.Margin,
-			Top:  top + band.Height - size,
+			Left: band.Margin + ring,
+			Top:  top + band.Height - ring - size,
 			Size: size,
 		},
 		NPCFrame: vnPortraitFrame{
-			Left: band.Margin + band.Width - size,
-			Top:  top + band.Height - size,
+			Left: band.Margin + band.Width - ring - size,
+			Top:  top + band.Height - ring - size,
 			Size: size,
 		},
 		WindowLeft:  band.Margin + side,
@@ -412,26 +426,6 @@ func vnDialogFooterLayout(left, bottom, width float32, optionCount int, inputOpe
 
 func vnNPCIsSpeaking(choice, input bool) bool {
 	return !choice && !input
-}
-
-func vnSideAlpha(isSpeaker bool, dim float32) float32 {
-	if isSpeaker {
-		return 1
-	}
-	return vnPortraitDimAmount(dim)
-}
-
-func vnPortraitDimAmount(dim float32) float32 {
-	if !isFinitePositive(dim) && dim != 0 {
-		return vnPortraitDim
-	}
-	if dim < 0.15 {
-		return 0.15
-	}
-	if dim > 1 {
-		return 1
-	}
-	return dim
 }
 
 // vnDisplayName hides unique NPC suffixes ("Kafra#prt", "Guard::01").

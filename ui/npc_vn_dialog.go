@@ -361,8 +361,8 @@ func (d *NPCDialog) vnClickBand(ctx Context) {
 func (d *NPCDialog) vnOpenWindows(ctx Context) bool {
 	width, height := ctx.ScreenSize()
 	layout := vnBandLayoutFor(float32(width), float32(height))
-	x := int(layout.Band.Margin)
-	y := int(layout.Top)
+	x := int(layout.Band.Margin + 0.5) // theme:ok round to the nearest pixel
+	y := int(layout.Top + 0.5)         // theme:ok round to the nearest pixel
 	if y < 0 {
 		y = 0
 	}
@@ -731,8 +731,9 @@ func (w *vnBandWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	}
 	canvas.DrawRect(bounds, npcDialogWidgetColor(vnBandColor))
 	speakingNPC := vnNPCIsSpeaking(w.dialog.action == npcDialogActionMenu, w.dialog.isInputAction())
-	w.drawPortrait(canvas, w.layout.PlayerFrame, bounds, w.dialog.vnPlayerArt, vnSideAlpha(!speakingNPC, vnPortraitDim), !speakingNPC)
-	w.drawPortrait(canvas, w.layout.NPCFrame, bounds, w.dialog.vnNPCArt, vnSideAlpha(speakingNPC, vnPortraitDim), speakingNPC)
+	// Both characters stay fully opaque; the speaker gets a highlight ring.
+	w.drawPortrait(canvas, w.layout.PlayerFrame, bounds, w.dialog.vnPlayerArt, !speakingNPC)
+	w.drawPortrait(canvas, w.layout.NPCFrame, bounds, w.dialog.vnNPCArt, speakingNPC)
 
 	if w.child != nil {
 		canvas.PushTransform(bounds.Min)
@@ -743,25 +744,20 @@ func (w *vnBandWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	w.drawChoices(canvas, bounds)
 }
 
-func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame, band geometry.Rect, art image.Image, alpha float32, accent bool) {
+func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame, band geometry.Rect, art image.Image, speaking bool) {
 	if frame.Size <= 0 {
 		return
 	}
 	left := band.Min.X + (frame.Left - w.layout.Band.Margin)
 	top := band.Min.Y + (frame.Top - w.layout.Top)
 	outer := geometry.NewRect(left, top, frame.Size, frame.Size)
-	border := vnFrameBorderColor
-	if accent {
-		border = vnFrameAccent
+	if speaking {
+		w.drawSpeakerHighlight(canvas, outer)
 	}
-	canvas.DrawRect(outer, npcDialogWidgetColor(border))
+	canvas.DrawRect(outer, npcDialogWidgetColor(vnFrameBorderColor))
 	inset := float32(vnFrameBorder)
 	inner := geometry.NewRect(left+inset, top+inset, frame.Size-inset*2, frame.Size-inset*2)
-	fill := vnFrameFill
-	if alpha < 1 {
-		fill.A = uint8(float32(fill.A) * alpha)
-	}
-	canvas.DrawRect(inner, npcDialogWidgetColor(fill))
+	canvas.DrawRect(inner, npcDialogWidgetColor(vnFrameFill))
 	if art == nil {
 		return
 	}
@@ -770,7 +766,7 @@ func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame,
 	if box.Width() <= 0 || box.Height() <= 0 {
 		return
 	}
-	scaled := scaleImageNearest(art, int(box.Width()), int(box.Height()), alpha)
+	scaled := scaleImageNearest(art, int(box.Width()), int(box.Height()), 1)
 	if scaled == nil {
 		return
 	}
@@ -778,6 +774,17 @@ func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame,
 	x := box.Min.X + (box.Width()-float32(b.Dx()))/2
 	y := box.Min.Y + box.Height() - float32(b.Dy())
 	canvas.DrawImage(scaled, geometry.Pt(x, y))
+}
+
+// drawSpeakerHighlight paints a ring of vnSpeakerHighlightWidth pixels just
+// outside the portrait frame. The layout reserves that room inside the band.
+func (w *vnBandWidget) drawSpeakerHighlight(canvas widget.Canvas, outer geometry.Rect) {
+	hw := vnSpeakerHighlightRoom()
+	if hw <= 0 {
+		return
+	}
+	ring := geometry.NewRect(outer.Min.X-hw, outer.Min.Y-hw, outer.Width()+hw*2, outer.Height()+hw*2)
+	canvas.DrawRect(ring, npcDialogWidgetColor(vnSpeakerHighlight))
 }
 
 func (w *vnBandWidget) Event(ctx widget.Context, raw event.Event) bool {

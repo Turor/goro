@@ -191,6 +191,7 @@ var paletteRefs = map[string]string{
 	"vn_dialog.input_background":        "@background",
 	"vn_dialog.input_border":            "@border spin(-79.6) desaturate(43.9%) lighten(7.6%)",
 	"vn_dialog.name_plate_color":        "@text spin(0.9) saturate(39.2%) lighten(2.7%)",
+	"vn_dialog.speaker_highlight_color": "@accent",
 	"whisper.empty_text":                "@text_dim spin(1.9) saturate(5.5%) lighten(21.2%)",
 	"whisper.incoming_text":             "@accent spin(-13.8) saturate(17.1%) lighten(18.8%)",
 	"whisper.outgoing_text":             "@highlight lighten(23.5%)",
