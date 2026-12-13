@@ -82,6 +82,8 @@ type SkillWindow struct {
 	gridMode       bool
 	gridRows       int
 	selectedLevels map[uint16]int
+	// Confirm asks before a learned point is unlearned.
+	Confirm ConfirmModal
 }
 
 func (w *SkillWindow) Toggle(ctx Context) {
@@ -113,6 +115,9 @@ func (w *SkillWindow) Update(ctx Context, shortcuts *ShortcutBar, actions GameAc
 		w.assets = assets
 		w.lastIconAssets = true
 		w.snapshot = ""
+	}
+	if w.Confirm.Update(ctx) {
+		return true
 	}
 	if ctx.Input == nil {
 		w.Publish(ctx)
@@ -329,7 +334,16 @@ func (w *SkillWindow) skillGridWidget(ctx Context, assets AssetProvider, actions
 		entries: entries,
 		job:     selectedJob(ctx.Session),
 		onPress: func(skill session.Skill) {
-			w.pressSkill(ctx, actions, skill)
+			w.useSkillOnDoubleClick(ctx, actions, skill)
+		},
+		onDragStart: func(skill session.Skill) {
+			w.startSkillDrag(skill)
+		},
+		onUnlearn: func(skill session.Skill) {
+			w.confirmUnlearn(ctx, skill)
+		},
+		canUnlearn: func() bool {
+			return skillUnlearnSupported(ctx.Session)
 		},
 		onStage: func(skill session.Skill) {
 			if w.stageSkillWithPrerequisites(ctx, skill.ID) {
@@ -563,35 +577,55 @@ func (w *SkillWindow) setGridMode(ctx Context, tree bool, assets AssetProvider, 
 	w.Publish(ctx)
 }
 
+// pressSkill is a press on a skill in the list: it arms a drag to the
+// shortcut bar, and a second press soon after uses the skill.
 func (w *SkillWindow) pressSkill(ctx Context, actions GameActions, skill session.Skill) {
+	if w.useSkillOnDoubleClick(ctx, actions, skill) {
+		return
+	}
+	w.startSkillDrag(skill)
+}
+
+// useSkillOnDoubleClick uses a learned, usable skill when this is the second
+// click on it within the double-click time, and reports whether it did.
+func (w *SkillWindow) useSkillOnDoubleClick(ctx Context, actions GameActions, skill session.Skill) bool {
 	if skill.Level <= 0 {
 		glog.Debugf("skill use ignored id=%d: not learned", skill.ID)
-		return
+		return false
 	}
 	if !skillCanUseShortcut(skill) {
 		glog.Debugf("skill use ignored id=%d: passive skill", skill.ID)
-		return
+		return false
 	}
 	skill.Level = w.selectedSkillLevel(skill)
 	now := time.Now()
-	if w.lastClick == skill.ID && now.Sub(w.lastClickAt) <= 360*time.Millisecond {
+	if w.lastClick == skill.ID && now.Sub(w.lastClickAt) <= skillDoubleClickTime {
 		w.lastClick = 0
 		w.lastClickAt = time.Time{}
 		if actions == nil {
 			glog.Warnf("skill use failed id=%d: no game actions", skill.ID)
-			return
+			return true
 		}
 		if err := actions.UseShortcutSkill(ctx, skill); err != nil {
 			glog.Warnf("skill use failed id=%d: %v", skill.ID, err)
 		}
-		return
+		return true
 	}
 	w.lastClick = skill.ID
 	w.lastClickAt = now
+	return false
+}
+
+// startSkillDrag picks up a learned, usable skill for the shortcut bar.
+func (w *SkillWindow) startSkillDrag(skill session.Skill) {
+	if skill.Level <= 0 || !skillCanUseShortcut(skill) {
+		return
+	}
+	skill.Level = w.selectedSkillLevel(skill)
 	w.dragSkill = skill
 	w.dragActive = true
 	w.hideTooltip()
-	w.dragFrom = now
+	w.dragFrom = time.Now()
 }
 
 func (w *SkillWindow) showTooltip(ctx Context, skill session.Skill, mx, my int) {

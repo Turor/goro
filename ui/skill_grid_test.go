@@ -128,7 +128,7 @@ func TestSkillGridHoverDrawsRequiredLevelEvenWhenAlreadyLearned(t *testing.T) {
 				badges = append(badges, call)
 			}
 		}
-		if len(badges) != 1 || badges[0].Text != "5" || !grid.cellBounds(1).Contains(badges[0].Bounds.Center()) {
+		if len(badges) != 1 || badges[0].Text != "Needs Lv 5" || !grid.cellBounds(1).Contains(badges[0].Bounds.Center()) {
 			t.Fatalf("level %d: required-level badges = %+v, want 5 on Divine Protection only", learnedLevel, badges)
 		}
 		grid.setHover(ctx, -1, skillGridPartCell, false)
@@ -188,40 +188,40 @@ func TestSkillGridKeepsFixedPositionsAndMinimumRows(t *testing.T) {
 	}
 }
 
+// gridClick presses and, for the left button, releases at point: a click.
 func gridClick(grid *skillGridWidget, point geometry.Point, button event.Button) {
 	state := event.ButtonStateLeft
 	if button == event.ButtonRight {
 		state = event.ButtonStateRight
 	}
 	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MousePress, button, state, point, point, event.ModNone))
+	if button == event.ButtonLeft {
+		grid.Event(widget.NewContext(), event.NewMouseEvent(event.MouseRelease, button, 0, point, point, event.ModNone))
+	}
 }
 
-func TestSkillGridUnlearnedCellStagesAndLearnedCellPresses(t *testing.T) {
+func TestSkillGridLeftClickStagesAndOtherwisePresses(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		level           int
-		wantStaged      int
-		wantPressed     int
-		clickPlusButton bool
+		name        string
+		level       int
+		canStage    bool
+		wantStaged  int
+		wantPressed int
 	}{
-		{"unlearned skill stages on click", 0, 1, 0, false},
-		{"learned skill is pressed so it can be used or dragged", 1, 0, 1, false},
-		{"plus button stages a learned skill", 1, 1, 0, true},
+		{"unlearned skill stages on click", 0, true, 1, 0},
+		{"learned skill that can take a point stages on click", 1, true, 1, 0},
+		{"maxed learned skill counts towards a double click", 1, false, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			skill := session.Skill{ID: db.SkillSMBash, Level: tc.level, Upgradable: true}
+			skill := session.Skill{ID: db.SkillSMBash, Level: tc.level, Upgradable: tc.canStage}
 			staged, pressed := 0, 0
 			grid := newSkillGridWidget(skillGridConfig{
-				entries: []skillGridEntry{{position: 0, skill: skill, display: skill, canStage: true}},
+				entries: []skillGridEntry{{position: 0, skill: skill, display: skill, canStage: tc.canStage}},
 				onStage: func(session.Skill) { staged++ },
 				onPress: func(session.Skill) { pressed++ },
 			})
 			grid.Layout(widget.NewContext(), geometry.Tight(geometry.Sz(float32(skillGridViewW), float32(skillGridViewH))))
-			point := skillGridSlotBounds(grid.cellBounds(0)).Center()
-			if tc.clickPlusButton {
-				point = skillGridPartBounds(grid.cellBounds(0), skillGridPartStage).Center()
-			}
-			gridClick(grid, point, event.ButtonLeft)
+			gridClick(grid, skillGridSlotBounds(grid.cellBounds(0)).Center(), event.ButtonLeft)
 			if staged != tc.wantStaged || pressed != tc.wantPressed {
 				t.Fatalf("click = staged %d pressed %d, want %d and %d", staged, pressed, tc.wantStaged, tc.wantPressed)
 			}
@@ -229,24 +229,79 @@ func TestSkillGridUnlearnedCellStagesAndLearnedCellPresses(t *testing.T) {
 	}
 }
 
-func TestSkillGridMinusButtonAndRightClickUnstage(t *testing.T) {
-	skill := session.Skill{ID: db.SkillSMBash, Level: 1}
-	for _, name := range []string{"minus button", "right click"} {
-		t.Run(name, func(t *testing.T) {
-			unstaged := 0
+func TestSkillGridPressAloneDoesNothingUntilRelease(t *testing.T) {
+	skill := session.Skill{ID: db.SkillSMBash, Level: 1, Upgradable: true}
+	staged := 0
+	grid := newSkillGridWidget(skillGridConfig{
+		entries: []skillGridEntry{{position: 0, skill: skill, display: skill, canStage: true}},
+		onStage: func(session.Skill) { staged++ },
+	})
+	grid.Layout(widget.NewContext(), geometry.Tight(geometry.Sz(float32(skillGridViewW), float32(skillGridViewH))))
+	center := skillGridSlotBounds(grid.cellBounds(0)).Center()
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MousePress, event.ButtonLeft, event.ButtonStateLeft, center, center, event.ModNone))
+	if staged != 0 {
+		t.Fatal("a press staged before the release")
+	}
+	// Released over another cell: not a click.
+	other := skillGridSlotBounds(grid.cellBounds(1)).Center()
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MouseRelease, event.ButtonLeft, 0, other, other, event.ModNone))
+	if staged != 0 {
+		t.Fatal("a release on another cell staged")
+	}
+}
+
+func TestSkillGridDragStartsOnMoveAndDoesNotStage(t *testing.T) {
+	skill := session.Skill{ID: db.SkillSMBash, Level: 3, Upgradable: true}
+	staged, dragged := 0, 0
+	grid := newSkillGridWidget(skillGridConfig{
+		entries:     []skillGridEntry{{position: 0, skill: skill, display: skill, canStage: true}},
+		onStage:     func(session.Skill) { staged++ },
+		onDragStart: func(s session.Skill) { dragged++ },
+	})
+	grid.Layout(widget.NewContext(), geometry.Tight(geometry.Sz(float32(skillGridViewW), float32(skillGridViewH))))
+	start := skillGridSlotBounds(grid.cellBounds(0)).Center()
+	near := geometry.Pt(start.X+skillGridDragDistance/2, start.Y)
+	far := geometry.Pt(start.X+skillGridDragDistance*2, start.Y)
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MousePress, event.ButtonLeft, event.ButtonStateLeft, start, start, event.ModNone))
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MouseDrag, event.ButtonLeft, event.ButtonStateLeft, near, near, event.ModNone))
+	if dragged != 0 {
+		t.Fatal("drag started before the mouse moved far enough")
+	}
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MouseDrag, event.ButtonLeft, event.ButtonStateLeft, far, far, event.ModNone))
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MouseDrag, event.ButtonLeft, event.ButtonStateLeft, far, far, event.ModNone))
+	grid.Event(widget.NewContext(), event.NewMouseEvent(event.MouseRelease, event.ButtonLeft, 0, start, start, event.ModNone))
+	if dragged != 1 || staged != 0 {
+		t.Fatalf("dragged %d staged %d, want 1 and 0", dragged, staged)
+	}
+}
+
+func TestSkillGridRightClickUnstagesOrUnlearns(t *testing.T) {
+	learned := session.Skill{ID: db.SkillSMBash, Level: 3}
+	locked := session.Skill{ID: db.SkillSMMagnum}
+	for _, tc := range []struct {
+		name          string
+		entry         skillGridEntry
+		supported     bool
+		wantUnstaged  int
+		wantUnlearned int
+	}{
+		{"staged point comes off first", skillGridEntry{skill: learned, display: learned, staged: 2}, true, 1, 0},
+		{"learned point unlearns when the server supports it", skillGridEntry{skill: learned, display: learned}, true, 0, 1},
+		{"learned point does nothing without server support", skillGridEntry{skill: learned, display: learned}, false, 0, 0},
+		{"unlearned skill does nothing", skillGridEntry{skill: locked, display: locked}, true, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unstaged, unlearned := 0, 0
 			grid := newSkillGridWidget(skillGridConfig{
-				entries:   []skillGridEntry{{position: 0, skill: skill, display: skill, staged: 2}, {position: 1, skill: session.Skill{ID: db.SkillSMProvoke}}},
-				onUnstage: func(session.Skill) { unstaged++ },
+				entries:    []skillGridEntry{tc.entry},
+				onUnstage:  func(session.Skill) { unstaged++ },
+				onUnlearn:  func(session.Skill) { unlearned++ },
+				canUnlearn: func() bool { return tc.supported },
 			})
 			grid.Layout(widget.NewContext(), geometry.Tight(geometry.Sz(float32(skillGridViewW), float32(skillGridViewH))))
-			if name == "minus button" {
-				gridClick(grid, skillGridPartBounds(grid.cellBounds(0), skillGridPartUnstage).Center(), event.ButtonLeft)
-			} else {
-				gridClick(grid, skillGridSlotBounds(grid.cellBounds(0)).Center(), event.ButtonRight)
-				gridClick(grid, skillGridSlotBounds(grid.cellBounds(1)).Center(), event.ButtonRight) // nothing staged there
-			}
-			if unstaged != 1 {
-				t.Fatalf("unstaged %d times, want 1", unstaged)
+			gridClick(grid, skillGridSlotBounds(grid.cellBounds(0)).Center(), event.ButtonRight)
+			if unstaged != tc.wantUnstaged || unlearned != tc.wantUnlearned {
+				t.Fatalf("right click = unstaged %d unlearned %d, want %d and %d", unstaged, unlearned, tc.wantUnstaged, tc.wantUnlearned)
 			}
 		})
 	}

@@ -42,9 +42,10 @@ func PacketLengths20250716() LengthTable {
 var turoranCustomLengths = LengthTable{
 	0x0EE3: 18, // ZC_TURORAN_STORAGE_RESULT (turoran_storage_move)
 	0x0EE4: -1, // ZC_TURORAN_STORAGE_LIST (turoran_storage_move)
+	0x0EE6: 8,  // ZC_TURORAN_SKILL_UNLEARN_RESULT (turoran_skill_unlearn), only in reply to 0x0EE5
 	0x0EE8: -1, // ZC_ITEM_MARKS_LIST (turoran_item_marks), opt-in
 	0x0EE9: 7,  // ZC_ITEM_MARK_RESULT (turoran_item_marks)
-	0x0EF1: 6,  // ZC_TURORAN_FEATURES (turoran_item_marks), every client after every map load
+	0x0EF1: 6,  // ZC_TURORAN_FEATURES (turoran_item_marks bit 0, turoran_skill_unlearn bit 1), after every map load
 	0x0EF5: -1, // ZC_MVP_MINIMAP (turoran_mvp_minimap), every client on MVP maps
 	0x0EF6: -1, // stable owned materials (turoran_stable)
 	0x0EF8: -1, // stable homunculus list (turoran_stable)

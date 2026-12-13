@@ -196,6 +196,7 @@ func (u *worldUI) nonConsoleKeyboardInputBlockedExcept(ctx client.Context, excep
 		u.worldMap.Confirm.IsOpen() ||
 		u.worldMap.Picker.IsOpen() ||
 		u.warpra.Confirm.IsOpen() ||
+		u.skillWindow.Confirm.IsOpen() ||
 		u.bank.IsOpen() ||
 		u.refineUI.IsOpen() ||
 		u.enchantUI.IsOpen() ||
@@ -256,6 +257,7 @@ func (u *worldUI) interactionModalOpen() bool {
 		u.worldMap.Confirm.IsOpen() ||
 		u.worldMap.Picker.IsOpen() ||
 		u.warpra.Confirm.IsOpen() ||
+		u.skillWindow.Confirm.IsOpen() ||
 		u.social.MailWindow.ModalOpen() ||
 		u.battle.AutoSpell.IsOpen() ||
 		u.npc.StoragePassword.IsOpen() ||

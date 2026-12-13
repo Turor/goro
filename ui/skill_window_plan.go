@@ -3,8 +3,11 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/kivutar/goro/db"
+	"github.com/kivutar/goro/glog"
+	"github.com/kivutar/goro/network"
 	"github.com/kivutar/goro/session"
 	"github.com/kivutar/goro/ui/rotheme"
 )
@@ -131,4 +134,59 @@ func skillRequirementLines(ctx Context, skill session.Skill) []string {
 		parts = append(parts, fmt.Sprintf("%s Lv %d", skillDisplayName(ctx.Resources, session.Skill{ID: requirement.SkillID}), requirement.Level))
 	}
 	return append(lines, "Requires: "+strings.Join(parts, ", "))
+}
+
+// skillDoubleClickTime is how soon a second click must follow to use a skill.
+const skillDoubleClickTime = 360 * time.Millisecond // theme:ok double-click window
+
+// skillUnlearnSupported reports whether the map server announced the skill
+// unlearn packets for this session.
+func skillUnlearnSupported(s *session.Session) bool {
+	return s != nil && s.TuroranFeatures&network.TuroranFeatureSkillUnlearn != 0
+}
+
+// confirmUnlearn asks before taking one point back out of a learned skill.
+func (w *SkillWindow) confirmUnlearn(ctx Context, skill session.Skill) {
+	if !skillUnlearnSupported(ctx.Session) || skill.Level <= 0 || w.pendingFor(skill.ID) > 0 {
+		return
+	}
+	name := skillDisplayName(ctx.Resources, skill)
+	message := fmt.Sprintf("Take one point out of %s (Lv %d to Lv %d) and get the skill point back?", name, skill.Level, skill.Level-1)
+	w.hideTooltip()
+	w.hasHover = false
+	if w.grid != nil {
+		w.grid.resetHover()
+	}
+	w.Confirm.Open(ctx, "Unlearn Skill", message, func() {
+		if ctx.Network == nil {
+			glog.Warnf("skill unlearn failed id=%d: not connected", skill.ID)
+			return
+		}
+		if err := ctx.Network.SendSkillUnlearn(skill.ID); err != nil {
+			glog.Warnf("skill unlearn failed id=%d: %v", skill.ID, err)
+		}
+	}, nil)
+}
+
+// UnlearnResultMessage is the chat line for the server's answer to an
+// unlearn request.
+func (w *SkillWindow) UnlearnResultMessage(ctx Context, result network.SkillUnlearnResult) string {
+	name := skillDisplayName(ctx.Resources, session.Skill{ID: result.SkillID})
+	switch result.Result {
+	case network.SkillUnlearnOK:
+		return fmt.Sprintf("%s is now Lv %d. 1 skill point refunded.", name, result.Level)
+	case network.SkillUnlearnDisabled:
+		return "Unlearning skills is turned off on this server."
+	case network.SkillUnlearnNotLearned:
+		return fmt.Sprintf("%s has no learned points to take back.", name)
+	case network.SkillUnlearnNotAllowed:
+		return fmt.Sprintf("%s cannot be unlearned (quest, granted, copied or Basic Skill).", name)
+	case network.SkillUnlearnRequired:
+		blocker := skillDisplayName(ctx.Resources, session.Skill{ID: result.Blocker})
+		return fmt.Sprintf("%s cannot go lower: %s needs it at Lv %d.", name, blocker, result.Level)
+	case network.SkillUnlearnBusy:
+		return "You cannot unlearn skills right now."
+	default:
+		return fmt.Sprintf("%s could not be unlearned (code %d).", name, result.Result)
+	}
 }

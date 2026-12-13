@@ -25,6 +25,10 @@ type skillGridEntry struct {
 	// canStage is true when one more point can be staged on this skill, either
 	// directly or by staging its missing prerequisites with it.
 	canStage bool
+	// rankUp is true when one more point fits on this skill by itself: points
+	// are left, its prerequisites are met and it is below its maximum. It
+	// shows the + badge.
+	rankUp bool
 	// staged is how many points are staged on this skill and not yet applied.
 	staged int
 	// quest marks a skill the quest NPC teaches; points cannot raise it.
@@ -34,11 +38,19 @@ type skillGridEntry struct {
 }
 
 type skillGridConfig struct {
-	entries       []skillGridEntry
-	job           int
-	onPress       func(session.Skill)
-	onStage       func(session.Skill)
-	onUnstage     func(session.Skill)
+	entries []skillGridEntry
+	job     int
+	// onPress is a click on a skill that cannot take a point: a double click
+	// uses it.
+	onPress func(session.Skill)
+	// onDragStart starts dragging a learned skill to the shortcut bar.
+	onDragStart func(session.Skill)
+	onStage     func(session.Skill)
+	onUnstage   func(session.Skill)
+	// onUnlearn asks to take a point back out of a learned skill. It is only
+	// called while canUnlearn reports the server supports it.
+	onUnlearn     func(session.Skill)
+	canUnlearn    func() bool
 	selectedLevel func(session.Skill) int
 	onAdjustLevel func(session.Skill, int) int
 	onHover       func(session.Skill, int, int)
@@ -52,8 +64,6 @@ const (
 	skillGridPartCell skillGridPart = iota
 	skillGridPartLevelDown
 	skillGridPartLevelUp
-	skillGridPartStage
-	skillGridPartUnstage
 )
 
 // skillGridLink is one prerequisite arrow, from the required skill's cell to
@@ -71,11 +81,16 @@ type skillGridWidget struct {
 	links           []skillGridLink
 	hoveredPosition int
 	hoveredPart     skillGridPart
-	requiredLevels  map[uint16]int
-	rows            int
-	laidW           float32
-	laidH           float32
-	scale           float32
+	// pressPosition is the cell a left press started on, -1 when none. A
+	// release on the same cell without a drag is a click.
+	pressPosition  int
+	pressPoint     geometry.Point
+	pressDragged   bool
+	requiredLevels map[uint16]int
+	rows           int
+	laidW          float32
+	laidH          float32
+	scale          float32
 }
 
 func newSkillGridWidget(cfg skillGridConfig) *skillGridWidget {
@@ -86,6 +101,7 @@ func newSkillGridWidget(cfg skillGridConfig) *skillGridWidget {
 		cfg:             cfg,
 		entryByPosition: make(map[int]int, len(cfg.entries)),
 		hoveredPosition: -1,
+		pressPosition:   -1,
 		rows:            skillGridMinRows,
 	}
 	for i, entry := range cfg.entries {
@@ -197,7 +213,7 @@ func (w *skillGridWidget) drawLinks(canvas widget.Canvas, startRow, endRow int) 
 		}
 		width := skillGridLinkWidth * w.cellScale()
 		if onChain {
-			color = rotheme.Default.Colors.Text
+			color = skillGridPrereqLink
 			width *= skillGridLinkBoldGain
 		}
 		color.A *= skillGridLinkAlpha
@@ -268,6 +284,7 @@ func skillGridDrawArrow(canvas widget.Canvas, path []geometry.Point, color widge
 
 func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, entry skillGridEntry, hovered bool) {
 	requiredLevel, highlighted := w.requiredLevels[entry.skill.ID]
+	prerequisite := highlighted && requiredLevel > 0
 	slot := skillGridSlotBounds(cell)
 	colors := rotheme.Default.Colors
 	slotColor := colors.WindowBody
@@ -282,6 +299,7 @@ func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, ent
 		slotColor = colors.ButtonDown
 	}
 	if highlighted {
+		// The hovered skill and its whole prerequisite chain.
 		slotColor = colors.SkillRequired
 	}
 	canvas.DrawRoundRect(slot, slotColor, skillGridSlotRadius)
@@ -289,6 +307,8 @@ func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, ent
 	outline.A *= skillGridOutlineAlpha
 	outlineWidth := float32(1)
 	switch {
+	case prerequisite:
+		outline, outlineWidth = skillGridPrereqOutline, skillGridPrereqOutlineWidth*w.cellScale()
 	case entry.staged > 0 || entry.canStage:
 		outline, outlineWidth = colors.InputFocus, skillGridFocusWidth*w.cellScale()
 	case entry.quest:
@@ -311,24 +331,59 @@ func (w *skillGridWidget) drawCell(canvas widget.Canvas, cell geometry.Rect, ent
 			}
 		}
 	}
-	if entry.canStage {
-		rotheme.DrawIconButton(canvas, skillGridPartBounds(cell, skillGridPartStage), rotheme.IconButtonPlus,
-			hovered && w.hoveredPart == skillGridPartStage, false)
+	if entry.rankUp {
+		w.drawRankBadge(canvas, slot)
 	}
-	if entry.staged > 0 {
-		rotheme.DrawIconButton(canvas, skillGridPartBounds(cell, skillGridPartUnstage), rotheme.IconButtonMinus,
-			hovered && w.hoveredPart == skillGridPartUnstage, false)
+	if prerequisite {
+		w.drawRequiredLevel(canvas, cell, requiredLevel, entry.display.Level >= requiredLevel)
+		return
 	}
-
 	w.drawLevel(canvas, cell, entry, textColor, hovered)
-	if requiredLevel > 0 {
-		badgeW := slot.Width() * skillGridBadgeW / skillGridSlotSize
-		badgeH := slot.Height() * skillGridBadgeH / skillGridSlotSize
-		badgeY := slot.Height() * skillGridBadgeInsetY / skillGridSlotSize
-		badge := geometry.NewRect(slot.Max.X, slot.Max.Y-badgeY, badgeW, badgeH)
-		rotheme.DrawText(canvas, fmt.Sprint(requiredLevel), badge,
-			rotheme.Default.Typography.TextSize, rotheme.Default.Colors.Text, true, widget.TextAlignCenter)
+}
+
+// drawRankBadge puts the + badge over the bottom-right corner of the icon.
+func (w *skillGridWidget) drawRankBadge(canvas widget.Canvas, slot geometry.Rect) {
+	badge := skillGridRankBadgeBounds(slot, w.cellScale())
+	radius := badge.Width() / 2
+	canvas.DrawRoundRect(badge, skillGridRankBadgeColor, radius)
+	canvas.StrokeRoundRect(badge, skillGridRankBadgeBorder, radius, 1)
+	inset := skillGridRankBadgePlusInset * w.cellScale()
+	width := skillGridRankBadgePlusWidth * w.cellScale()
+	center := badge.Center()
+	canvas.DrawLine(geometry.Pt(badge.Min.X+inset, center.Y), geometry.Pt(badge.Max.X-inset, center.Y), skillGridRankBadgePlusColor, width)
+	canvas.DrawLine(geometry.Pt(center.X, badge.Min.Y+inset), geometry.Pt(center.X, badge.Max.Y-inset), skillGridRankBadgePlusColor, width)
+}
+
+// skillGridRankBadgeBounds is the + badge, overlapping the slot's bottom-right
+// corner by the configured offsets.
+func skillGridRankBadgeBounds(slot geometry.Rect, scale float32) geometry.Rect {
+	size := skillGridRankBadgeSize * scale
+	return geometry.NewRect(
+		slot.Max.X+skillGridRankBadgeOffsetX*scale-size,
+		slot.Max.Y+skillGridRankBadgeOffsetY*scale-size,
+		size,
+		size,
+	)
+}
+
+// drawRequiredLevel replaces the level line of a prerequisite of the hovered
+// skill with the level it needs: in the prerequisite colour while it falls
+// short, in the focus colour once it is met.
+func (w *skillGridWidget) drawRequiredLevel(canvas widget.Canvas, cell geometry.Rect, level int, met bool) {
+	color := skillGridPrereqText
+	if met {
+		color = rotheme.Default.Colors.InputFocus
 	}
+	levelInset := cell.Width() * skillGridNameInsetX / float32(skillGridCellW)
+	rotheme.DrawText(
+		canvas,
+		fmt.Sprintf("Needs Lv %d", level),
+		geometry.NewRect(cell.Min.X+levelInset, cell.Max.Y-cell.Height()*skillGridLevelInsetY/float32(skillGridCellH), cell.Width()-levelInset*2, cell.Height()*skillGridLevelH/float32(skillGridCellH)),
+		rotheme.Default.Typography.TextSize,
+		color,
+		true,
+		widget.TextAlignCenter,
+	)
 }
 
 // drawName writes the full skill name under the icon, wrapped over up to
@@ -472,6 +527,7 @@ func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
 	}
 	switch mouse.MouseType {
 	case event.MouseEnter, event.MouseMove, event.MouseDrag:
+		w.dragFrom(mouse)
 		w.setHover(ctx, position, part, occupied)
 		if occupied {
 			ctx.SetCursor(widget.CursorPointer)
@@ -486,6 +542,7 @@ func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
 		}
 		return true
 	case event.MouseLeave:
+		w.dragFrom(mouse)
 		w.setHover(ctx, -1, skillGridPartCell, false)
 		ctx.SetCursor(widget.CursorDefault)
 		if w.cfg.onLeave != nil {
@@ -493,43 +550,88 @@ func (w *skillGridWidget) Event(ctx widget.Context, e event.Event) bool {
 		}
 		return false
 	case event.MousePress:
-		if !occupied {
-			return true
-		}
-		if mouse.Button == event.ButtonRight {
-			if entry.staged > 0 && w.cfg.onUnstage != nil {
-				w.cfg.onUnstage(entry.skill)
-			}
-			return true
-		}
-		if mouse.Button != event.ButtonLeft {
-			return true
-		}
-		switch part {
-		case skillGridPartLevelDown:
-			w.adjustLevel(ctx, position, entry.skill, -1)
-		case skillGridPartLevelUp:
-			w.adjustLevel(ctx, position, entry.skill, 1)
-		case skillGridPartStage:
-			if w.cfg.onStage != nil {
-				w.cfg.onStage(entry.skill)
-			}
-		case skillGridPartUnstage:
+		return w.press(ctx, mouse, position, part, entry, occupied)
+	case event.MouseRelease:
+		return w.release(mouse, position, entry, occupied)
+	}
+	return true
+}
+
+// press handles a mouse button going down. A right press takes a staged point
+// back, or offers to unlearn a point of a learned skill when the server
+// supports it. A left press on the level arrows acts at once; anywhere else on
+// a skill it waits for the release (a click) or for the mouse to move (a drag
+// to the shortcut bar).
+func (w *skillGridWidget) press(ctx widget.Context, mouse *event.MouseEvent, position int, part skillGridPart, entry skillGridEntry, occupied bool) bool {
+	w.pressPosition = -1
+	if !occupied {
+		return true
+	}
+	switch mouse.Button {
+	case event.ButtonRight:
+		switch {
+		case entry.staged > 0:
 			if w.cfg.onUnstage != nil {
 				w.cfg.onUnstage(entry.skill)
 			}
-		default:
-			// A skill that is not learned yet can only be raised, so a click
-			// stages it. A learned skill stays usable: a click selects it for
-			// a double-click cast or a drag to the shortcut bar, and the plus
-			// button raises it.
-			if entry.skill.Level <= 0 && entry.canStage && w.cfg.onStage != nil {
-				w.cfg.onStage(entry.skill)
-			} else if w.cfg.onPress != nil {
-				w.cfg.onPress(entry.skill)
-			}
+		case entry.skill.Level > 0 && w.cfg.onUnlearn != nil && w.cfg.canUnlearn != nil && w.cfg.canUnlearn():
+			w.cfg.onUnlearn(entry.skill)
 		}
 		return true
+	case event.ButtonLeft:
+	default:
+		return true
+	}
+	switch part {
+	case skillGridPartLevelDown:
+		w.adjustLevel(ctx, position, entry.skill, -1)
+	case skillGridPartLevelUp:
+		w.adjustLevel(ctx, position, entry.skill, 1)
+	default:
+		w.pressPosition = position
+		w.pressPoint = mouse.Position
+		w.pressDragged = false
+	}
+	return true
+}
+
+// dragFrom starts a drag once the mouse has moved far enough from a left press
+// on a learned skill.
+func (w *skillGridWidget) dragFrom(mouse *event.MouseEvent) {
+	if w.pressPosition < 0 || w.pressDragged {
+		return
+	}
+	dx := mouse.Position.X - w.pressPoint.X
+	dy := mouse.Position.Y - w.pressPoint.Y
+	distance := skillGridDragDistance * w.cellScale()
+	if dx*dx+dy*dy < distance*distance {
+		return
+	}
+	w.pressDragged = true
+	entry, ok := w.entryAtPosition(w.pressPosition)
+	if ok && entry.skill.Level > 0 && w.cfg.onDragStart != nil {
+		w.cfg.onDragStart(entry.skill)
+	}
+}
+
+// release ends a left press. Released on the cell it started on without a
+// drag, it is a click: it stages a point when the skill can take one (with any
+// prerequisites it is missing), and otherwise it counts towards a double click
+// that uses the skill.
+func (w *skillGridWidget) release(mouse *event.MouseEvent, position int, entry skillGridEntry, occupied bool) bool {
+	pressed := w.pressPosition
+	dragged := w.pressDragged
+	w.pressPosition = -1
+	w.pressDragged = false
+	if mouse.Button != event.ButtonLeft || !occupied || pressed != position || dragged {
+		return true
+	}
+	if entry.canStage && w.cfg.onStage != nil {
+		w.cfg.onStage(entry.skill)
+		return true
+	}
+	if w.cfg.onPress != nil {
+		w.cfg.onPress(entry.skill)
 	}
 	return true
 }
@@ -597,6 +699,17 @@ func (w *skillGridWidget) setHover(ctx widget.Context, position int, part skillG
 	}
 }
 
+// resetHover forgets the hovered cell and any press, for when a modal opens
+// over the grid and the mouse leaves without the grid seeing it.
+func (w *skillGridWidget) resetHover() {
+	w.hoveredPosition = -1
+	w.hoveredPart = skillGridPartCell
+	w.requiredLevels = nil
+	w.pressPosition = -1
+	w.pressDragged = false
+	w.SetNeedsRedraw(true)
+}
+
 // linkCrossesSkills reports whether an arrow passes through a cell that holds
 // a skill other than its two ends.
 func (w *skillGridWidget) linkCrossesSkills(link skillGridLink) bool {
@@ -654,12 +767,6 @@ func skillGridRequirements(job int, skillID uint16) map[uint16]int {
 }
 
 func skillGridHitPart(entry skillGridEntry, cell geometry.Rect, point geometry.Point) skillGridPart {
-	if entry.canStage && skillGridPartBounds(cell, skillGridPartStage).Contains(point) {
-		return skillGridPartStage
-	}
-	if entry.staged > 0 && skillGridPartBounds(cell, skillGridPartUnstage).Contains(point) {
-		return skillGridPartUnstage
-	}
 	selectable, known := db.SkillLevelSelectable(entry.skill.ID)
 	if !known || !selectable || entry.skill.Level <= 0 {
 		return skillGridPartCell
@@ -698,14 +805,6 @@ func skillGridPartBounds(cell geometry.Rect, part skillGridPart) geometry.Rect {
 	case skillGridPartLevelUp:
 		size := cell.Height() * float32(rotheme.IconButtonSize) / float32(skillGridCellH)
 		return geometry.NewRect(cell.Max.X-size-1, cell.Max.Y-size, size, size)
-	case skillGridPartStage, skillGridPartUnstage:
-		slot := skillGridSlotBounds(cell)
-		size := cell.Height() * skillGridStepSize / float32(skillGridCellH)
-		gap := cell.Width() * skillGridStepGap / float32(skillGridCellW)
-		if part == skillGridPartStage {
-			return geometry.NewRect(slot.Max.X+gap, slot.Max.Y-size, size, size)
-		}
-		return geometry.NewRect(slot.Min.X-gap-size, slot.Max.Y-size, size, size)
 	default:
 		return cell
 	}
@@ -785,7 +884,8 @@ func (w *SkillWindow) skillGridEntries(ctx Context, assets AssetProvider) []skil
 	plan := w.currentPlan(planner)
 	entries := make([]skillGridEntry, 0, len(skills))
 	for _, skill := range skills {
-		_, canStage := planner.stage(plan, skill.ID)
+		next, canStage := planner.stage(plan, skill.ID)
+		rankUp := canStage && planner.cost(next) == planner.cost(plan)+1
 		entries = append(entries, skillGridEntry{
 			position: positions[skill.ID],
 			skill:    skill,
@@ -793,6 +893,7 @@ func (w *SkillWindow) skillGridEntries(ctx Context, assets AssetProvider) []skil
 			name:     skillDisplayName(ctx.Resources, skill),
 			icon:     w.skillIconImage(ctx, assets, skill),
 			canStage: canStage,
+			rankUp:   rankUp,
 			staged:   w.pendingFor(skill.ID),
 			quest:    planner.quest(skill.ID),
 			maxLevel: planner.cap(skill.ID),

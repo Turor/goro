@@ -227,26 +227,69 @@ func TestSkillGridLevelTextShowsMaximumAndQuest(t *testing.T) {
 	}
 }
 
-func TestSkillGridDrawsPlusOnlyWhereAPointCanGo(t *testing.T) {
+func TestSkillGridDrawsRankBadgeOnlyWhereAPointFitsNow(t *testing.T) {
 	skill := session.Skill{ID: db.SkillSMBash, Level: 1}
+	chain := session.Skill{ID: db.SkillSMMagnum}
 	other := session.Skill{ID: db.SkillSMProvoke, Level: 1}
 	grid := newSkillGridWidget(skillGridConfig{entries: []skillGridEntry{
-		{position: 0, skill: skill, display: skill, canStage: true},
-		{position: 1, skill: other, display: other},
+		{position: 0, skill: skill, display: skill, canStage: true, rankUp: true},
+		// Stageable only with its prerequisites: no badge.
+		{position: 1, skill: chain, display: chain, canStage: true},
+		{position: 2, skill: other, display: other},
 	}})
 	ctx := widget.NewContext()
 	grid.Layout(ctx, geometry.Tight(geometry.Sz(float32(skillGridViewW), float32(skillGridViewH))))
 	canvas := &uitest.MockCanvas{}
 	grid.Draw(ctx, canvas)
-	plus := skillGridPartBounds(grid.cellBounds(0), skillGridPartStage)
-	noPlus := skillGridPartBounds(grid.cellBounds(1), skillGridPartStage)
+	badge := func(position int) geometry.Rect {
+		return skillGridRankBadgeBounds(skillGridSlotBounds(grid.cellBounds(position)), grid.cellScale())
+	}
 	drew := func(b geometry.Rect) bool {
-		return slices.ContainsFunc(canvas.StrokeRoundRects, func(c uitest.StrokeRoundRectCall) bool { return c.Bounds == b })
+		return slices.ContainsFunc(canvas.RoundRects, func(c uitest.DrawRoundRectCall) bool {
+			return c.Bounds == b && c.Color == skillGridRankBadgeColor
+		})
 	}
-	if !drew(plus) {
-		t.Fatalf("no plus button at %v", plus)
+	if !drew(badge(0)) {
+		t.Fatalf("no + badge at %v", badge(0))
 	}
-	if drew(noPlus) {
-		t.Fatalf("plus button drawn for a skill that cannot take a point: %v", noPlus)
+	for _, position := range []int{1, 2} {
+		if drew(badge(position)) {
+			t.Fatalf("+ badge drawn on position %d", position)
+		}
+	}
+	// The badge overlaps the icon's bottom-right corner.
+	slot := skillGridSlotBounds(grid.cellBounds(0))
+	if b := badge(0); !(b.Min.X < slot.Max.X && b.Max.X > slot.Max.X && b.Min.Y < slot.Max.Y && b.Max.Y > slot.Max.Y) {
+		t.Fatalf("badge %v does not overlap the slot corner %v", b, slot.Max)
+	}
+}
+
+func TestSkillGridHoverHighlightsPrerequisitesWithTheirLevel(t *testing.T) {
+	bash := session.Skill{ID: db.SkillSMBash, Level: 2}
+	magnum := session.Skill{ID: db.SkillSMMagnum}
+	grid := newSkillGridWidget(skillGridConfig{job: db.JobSwordman, entries: []skillGridEntry{
+		{position: 0, skill: bash, display: bash, name: "Bash"},
+		{position: 7, skill: magnum, display: magnum, name: "Magnum Break"},
+	}})
+	ctx := widget.NewContext()
+	grid.Layout(ctx, geometry.Tight(geometry.Sz(float32(skillGridViewW), float32(skillGridViewH))))
+	grid.setHover(ctx, 7, skillGridPartCell, true)
+	canvas := &uitest.MockCanvas{}
+	grid.Draw(ctx, canvas)
+	slot := skillGridSlotBounds(grid.cellBounds(0))
+	if !slices.ContainsFunc(canvas.StrokeRoundRects, func(c uitest.StrokeRoundRectCall) bool {
+		return c.Bounds == slot && c.Color == skillGridPrereqOutline
+	}) {
+		t.Fatal("Bash is not outlined as Magnum Break's prerequisite")
+	}
+	if !slices.ContainsFunc(canvas.StyledTexts, func(c uitest.DrawStyledTextCall) bool {
+		return c.Text == "Needs Lv 5" && c.Style.Color == skillGridPrereqText
+	}) {
+		t.Fatalf("no required level on Bash; texts: %+v", canvas.StyledTexts)
+	}
+	if !slices.ContainsFunc(canvas.Lines, func(c uitest.DrawLineCall) bool {
+		return c.Color.A > 0 && c.Color.R == skillGridPrereqLink.R && c.Color.G == skillGridPrereqLink.G
+	}) {
+		t.Fatal("the arrow to Magnum Break is not in the prerequisite colour")
 	}
 }
