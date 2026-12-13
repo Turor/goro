@@ -100,3 +100,48 @@ func TestSkillExamineWindowIsSingleReplacedAndToggled(t *testing.T) {
 		t.Fatalf("hotbar description was closed by examine: %d windows", len(windows.descriptions))
 	}
 }
+
+func TestSkillExamineWindowHasNoIconAndUsesTheWidth(t *testing.T) {
+	ctx := examineContext()
+	windows := &ItemWindows{}
+	bash := session.Skill{ID: db.SkillSMBash, Level: 3, SPCost: 8, Range: 1}
+
+	windows.examineSkill(ctx, bash, nil, 300, 200)
+	var examine *ItemInfoWindow
+	for _, info := range windows.descriptions {
+		if info.examineSkill == db.SkillSMBash {
+			examine = info
+		}
+	}
+	if examine == nil {
+		t.Fatal("no examine window")
+	}
+	if examine.showsIllustration() {
+		t.Fatal("the skill info window still shows the icon column")
+	}
+	if len(examine.contentPanels(ctx)) != 1 {
+		t.Fatalf("examine content has %d panels, want only the text", len(examine.contentPanels(ctx)))
+	}
+	if examine.width != itemInfoExamineWidth {
+		t.Fatalf("examine window width = %d, want %d", examine.width, itemInfoExamineWidth)
+	}
+	if got, want := examine.descriptionWidth(), itemInfoExamineWidth-itemInfoWindowPad*2; got != want {
+		t.Fatalf("examine text width = %d, want %d", got, want)
+	}
+	if examine.descriptionWidth() <= itemInfoDescriptionW {
+		t.Fatalf("examine text width %d is not wider than the column beside an icon (%d)", examine.descriptionWidth(), itemInfoDescriptionW)
+	}
+
+	// The hotbar description keeps its icon column and the usual width.
+	hotbar := &ItemInfoWindow{}
+	hotbar.openSkill(ctx, bash, nil, 100, 100)
+	if !hotbar.showsIllustration() || len(hotbar.contentPanels(ctx)) != 2 {
+		t.Fatal("the hotbar skill description lost its icon column")
+	}
+	if hotbar.width != itemInfoWindowWidth || hotbar.descriptionWidth() != itemInfoDescriptionW {
+		t.Fatalf("hotbar description width = %d / text %d", hotbar.width, hotbar.descriptionWidth())
+	}
+	if hotbar.examineSkill != 0 {
+		t.Fatal("hotbar description marked as an examine window")
+	}
+}

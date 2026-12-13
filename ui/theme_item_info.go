@@ -4,7 +4,10 @@ import "github.com/kivutar/goro/ui/rotheme"
 
 // [item_info] defaults: the item description pop-up.
 var (
-	itemInfoWindowWidth       = 340
+	itemInfoWindowWidth = 340
+	// itemInfoExamineWidth is the skill info window opened from the skill
+	// window, which has no icon column.
+	itemInfoExamineWidth      = 340
 	itemInfoWindowMaxHeight   = 304
 	itemInfoWindowPad         = 10
 	itemInfoIllustrationWidth = 75
@@ -32,6 +35,7 @@ func recomputeItemInfoMetrics() {
 func init() {
 	s := rotheme.Section("item_info", "item description pop-up")
 	s.Int("width", &itemInfoWindowWidth, 200, 960, "item info window width")
+	s.Int("examine_width", &itemInfoExamineWidth, 160, 960, "width of the skill info window opened from the skill window, which has no icon column")
 	s.Int("max_height", &itemInfoWindowMaxHeight, 120, 900, "item info window maximum height")
 	s.Int("padding", &itemInfoWindowPad, 0, 40, "item info padding")
 	s.Int("illustration_width", &itemInfoIllustrationWidth, 32, 240, "item illustration width")

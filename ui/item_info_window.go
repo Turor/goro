@@ -57,12 +57,34 @@ type itemInfoCardRequest struct {
 	X, Y   int
 }
 
+// showsIllustration reports whether the window has the picture column. The
+// skill info window opened by right-clicking a skill in the skill window has
+// none, so its text uses the whole width.
+func (w *ItemInfoWindow) showsIllustration() bool { return w.examineSkill == 0 }
+
+// windowWidth is the width this window opens at.
+func (w *ItemInfoWindow) windowWidth() int {
+	if w.showsIllustration() {
+		return itemInfoWindowWidth
+	}
+	return itemInfoExamineWidth
+}
+
+// descriptionWidth is the width of the text column.
+func (w *ItemInfoWindow) descriptionWidth() int {
+	if w.showsIllustration() {
+		return itemInfoDescriptionW
+	}
+	return itemInfoExamineWidth - itemInfoWindowPad*2
+}
+
 func (w *ItemInfoWindow) openItem(ctx Context, item session.InventoryItem, mouseX, mouseY int) {
 	if item.ItemID == 0 {
 		return
 	}
-	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
+	w.EnsureWindow(w.windowWidth(), itemInfoWindowMaxHeight)
 	w.item = item
+	w.examineSkill = 0
 	w.title = ItemDisplayName(ctx.Resources, item)
 	w.lines = itemInfoDescriptionLines(ctx, item)
 	w.illustration = nil
@@ -97,12 +119,13 @@ func (w *ItemInfoWindow) openSkill(ctx Context, skill session.Skill, icon image.
 // openSkillExamine opens the skill info window of the skill window: the level,
 // cost and prerequisites above the client's own description text.
 func (w *ItemInfoWindow) openSkillExamine(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int) {
+	w.examineSkill = skill.ID
 	w.openSkillWithHeader(ctx, skill, icon, mouseX, mouseY, skillExamineHeader(ctx, skill))
 	w.examineSkill = skill.ID
 }
 
 func (w *ItemInfoWindow) openSkillWithHeader(ctx Context, skill session.Skill, icon image.Image, mouseX, mouseY int, header []itemInfoTextLine) {
-	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
+	w.EnsureWindow(w.windowWidth(), itemInfoWindowMaxHeight)
 	w.item = session.InventoryItem{}
 	w.skill = true
 	w.title = skillDisplayName(ctx.Resources, skill)
@@ -121,9 +144,9 @@ func (w *ItemInfoWindow) openSkillWithHeader(ctx Context, skill session.Skill, i
 	w.bookAvailable = false
 	w.tooltip.Hide()
 	height := w.windowHeight(ctx)
-	w.SetSize(itemInfoWindowWidth, height)
+	w.SetSize(w.windowWidth(), height)
 	screenW, screenH := ctx.ScreenSize()
-	x := clampWindowInt(mouseX+itemInfoOpenOffsetX, windowScreenMargin, maxInt(windowScreenMargin, screenW-itemInfoWindowWidth-windowScreenMargin))
+	x := clampWindowInt(mouseX+itemInfoOpenOffsetX, windowScreenMargin, maxInt(windowScreenMargin, screenW-w.windowWidth()-windowScreenMargin))
 	y := clampWindowInt(mouseY-itemInfoOpenOffsetY, windowScreenMargin, maxInt(windowScreenMargin, screenH-height-windowScreenMargin))
 	w.OpenAt(x, y, w.widgetTree(ctx))
 	w.bindLayoutReload(ctx)
@@ -185,12 +208,12 @@ func skillLevelOf(s *session.Session, id uint16) int {
 }
 
 func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
-	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
+	w.EnsureWindow(w.windowWidth(), itemInfoWindowMaxHeight)
 	if !w.IsOpen() {
 		w.tooltip.Hide()
 		return false
 	}
-	w.SetSize(itemInfoWindowWidth, w.windowHeight(ctx))
+	w.SetSize(w.windowWidth(), w.windowHeight(ctx))
 	// A card shows its own illustration here. The picture is nil while a
 	// remote read is pending, so try again on a later update and rebuild only
 	// once it arrives.
@@ -211,12 +234,12 @@ func (w *ItemInfoWindow) Update(ctx Context, assets AssetProvider) bool {
 }
 
 func (w *ItemInfoWindow) Rebind(ctx Context, assets AssetProvider) {
-	w.EnsureWindow(itemInfoWindowWidth, itemInfoWindowMaxHeight)
+	w.EnsureWindow(w.windowWidth(), itemInfoWindowMaxHeight)
 	if !w.IsOpen() {
 		return
 	}
 	w.bookAvailable = itemInfoShowsReadBook(ctx, w.item)
-	w.SetSize(itemInfoWindowWidth, w.windowHeight(ctx))
+	w.SetSize(w.windowWidth(), w.windowHeight(ctx))
 	if assets != nil && !w.skill {
 		w.illustration = assets.ItemInfoIllustrationImage(ctx.Resources, w.item, itemInfoIllustrationWidth, itemInfoIllustrationH)
 	}
@@ -230,7 +253,7 @@ func (w *ItemInfoWindow) bindLayoutReload(ctx Context) {
 		if !w.IsOpen() {
 			return
 		}
-		w.SetSize(itemInfoWindowWidth, w.windowHeight(ctx))
+		w.SetSize(w.windowWidth(), w.windowHeight(ctx))
 		w.SetContent(w.widgetTree(ctx))
 	})
 }
@@ -244,11 +267,10 @@ func (w *ItemInfoWindow) widgetTree(ctx Context) widget.Widget {
 			w.Window.Close()
 			w.Publish(ctx)
 		}),
-		Size(float32(itemInfoWindowWidth), float32(w.windowHeight(ctx))),
+		Size(float32(w.windowWidth()), float32(w.windowHeight(ctx))),
 		Content(
 			primitives.HBox(
-				w.illustrationPanel(),
-				w.infoPanel(ctx),
+				w.contentPanels(ctx)...,
 			).
 				Padding(float32(itemInfoWindowPad)).
 				Gap(float32(itemInfoPanelGap)),
@@ -260,6 +282,14 @@ func (w *ItemInfoWindow) widgetTree(ctx Context) widget.Widget {
 		)
 	}
 	return Win(options...)
+}
+
+// contentPanels is the picture column (when there is one) and the text column.
+func (w *ItemInfoWindow) contentPanels(ctx Context) []widget.Widget {
+	if !w.showsIllustration() {
+		return []widget.Widget{w.infoPanel(ctx)}
+	}
+	return []widget.Widget{w.illustrationPanel(), w.infoPanel(ctx)}
 }
 
 func (w *ItemInfoWindow) illustrationPanel() widget.Widget {
@@ -277,12 +307,12 @@ func (w *ItemInfoWindow) infoPanel(ctx Context) widget.Widget {
 		w.descriptionPanel(ctx),
 	}
 	return primitives.Box(children...).
-		Width(float32(itemInfoDescriptionW)).
+		Width(float32(w.descriptionWidth())).
 		Gap(float32(itemInfoInfoGap))
 }
 
 func (w *ItemInfoWindow) descriptionPanel(ctx Context) widget.Widget {
-	lines := w.wrappedLines(itemInfoDescriptionRunes())
+	lines := w.wrappedLines(itemInfoDescriptionRunes(w.descriptionWidth()))
 	if len(lines) == 0 {
 		lines = []itemInfoTextLine{parseItemInfoTextLine("No description available.")}
 	}
@@ -474,13 +504,16 @@ func (w *ItemInfoWindow) windowHeight(ctx Context) int {
 }
 
 func (w *ItemInfoWindow) bodyHeight(ctx Context) int {
-	lineCount := len(w.wrappedLines(itemInfoDescriptionRunes()))
+	lineCount := len(w.wrappedLines(itemInfoDescriptionRunes(w.descriptionWidth())))
 	if lineCount == 0 {
 		lineCount = 1
 	}
 	descriptionH := lineCount * itemInfoLineH
 	maxDescriptionH := itemInfoDescriptionMaxH - w.footerHeight(ctx)
 	descriptionH = clampWindowInt(descriptionH, itemInfoLineH, maxDescriptionH)
+	if !w.showsIllustration() {
+		return descriptionH
+	}
 	return maxInt(itemInfoIllustrationH, descriptionH)
 }
 
@@ -511,8 +544,8 @@ func (w *ItemInfoWindow) wrappedLines(maxRunes int) []itemInfoTextLine {
 	return wrapItemInfoTextLines(w.lines, maxRunes)
 }
 
-func itemInfoDescriptionRunes() int {
-	runes := (itemInfoDescriptionW - itemInfoDescInset) / itemInfoRuneW
+func itemInfoDescriptionRunes(width int) int {
+	runes := (width - itemInfoDescInset) / itemInfoRuneW
 	if runes < 10 {
 		return 10
 	}
