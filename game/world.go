@@ -1028,6 +1028,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 		return nil, nil
 	}
 	m.ui.shortcutBar.SetInfoWindows(&m.ui.itemWindows)
+	m.ui.skillWindow.SetInfoWindows(&m.ui.itemWindows)
 	if m.ui.shortcutBar.Update(ctx, m) {
 		return nil, nil
 	}

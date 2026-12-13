@@ -44,6 +44,32 @@ func (w *ItemWindows) openSkill(ctx Context, skill session.Skill, icon image.Ima
 	w.descriptions = append(w.descriptions, info)
 }
 
+// examineSkill opens the skill info window of the skill window. Only one is
+// open at a time: examining another skill replaces it, and examining the same
+// skill again closes it.
+func (w *ItemWindows) examineSkill(ctx Context, skill session.Skill, icon image.Image, x, y int) {
+	if skill.ID == 0 {
+		return
+	}
+	same := false
+	for _, info := range w.descriptions {
+		if info.examineSkill == 0 || !info.IsOpen() {
+			continue
+		}
+		same = same || info.examineSkill == skill.ID
+		info.Window.Close()
+		info.Publish(ctx)
+	}
+	w.pruneClosed()
+	if same {
+		return
+	}
+	info := &ItemInfoWindow{}
+	info.openSkillExamine(ctx, skill, icon, x, y)
+	info.placeNew(ctx, info.x, info.y)
+	w.descriptions = append(w.descriptions, info)
+}
+
 func (w *ItemWindows) Update(ctx Context, assets AssetProvider) (bool, error) {
 	w.pruneClosed()
 	if consumed, err := w.handleRequests(ctx); consumed {
