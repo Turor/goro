@@ -392,8 +392,17 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 		glog.Errorf("parse features 0x%04X: %v", pkt.ID, err)
 	} else if ok {
 		if ctx.Session != nil {
-			ctx.Session.TuroranFeatures = feat.Flags
+			// Each plugin announces its own bit, so the packet can come more
+			// than once per map load. The bits reset when a map server accepts
+			// the character.
+			ctx.Session.TuroranFeatures |= feat.Flags
 		}
+		return nil, false
+	}
+	if result, ok, err := network.ParseSkillUnlearnResult(pkt); err != nil {
+		glog.Errorf("parse skill unlearn result 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		m.ui.console.AddSystemMessage("%s", m.ui.skillWindow.UnlearnResultMessage(ctx, result))
 		return nil, false
 	}
 	if hat, ok, err := network.ParseHatEffect(pkt); err != nil {

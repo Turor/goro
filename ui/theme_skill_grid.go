@@ -1,6 +1,9 @@
 package ui
 
-import "github.com/kivutar/goro/ui/rotheme"
+import (
+	"github.com/gogpu/ui/widget"
+	"github.com/kivutar/goro/ui/rotheme"
+)
 
 // [skill_grid] defaults: the skill tree grid inside the skill window.
 var (
@@ -18,18 +21,30 @@ var (
 	skillGridNameInsetX   float32 = 4
 	skillGridLevelInsetY  float32 = 15
 	skillGridLevelH       float32 = 14
-	skillGridBadgeW       float32 = 16
-	skillGridBadgeH       float32 = 14
-	skillGridBadgeInsetY  float32 = 14
 	skillGridIconInset    float32 = 2
-	skillGridStepSize     float32 = 14
-	skillGridStepGap      float32 = 2
 	skillGridLinkWidth    float32 = 1.5
 	skillGridLinkAlpha    float32 = 0.8
 	skillGridLinkArrow    float32 = 4
 	skillGridLinkBoldGain float32 = 1.5
 	skillGridLinkFaint    float32 = 0.35
 	skillGridFocusWidth   float32 = 2
+	skillGridDragDistance float32 = 4
+
+	// The "+" badge on a skill that can take a point right now.
+	skillGridRankBadgeSize      float32 = 12
+	skillGridRankBadgeOffsetX   float32 = 4
+	skillGridRankBadgeOffsetY   float32 = 4
+	skillGridRankBadgePlusInset float32 = 3
+	skillGridRankBadgePlusWidth float32 = 1.5
+	skillGridRankBadgeColor             = widget.RGBA8(64, 160, 92, 255)
+	skillGridRankBadgePlusColor         = widget.RGBA8(255, 255, 255, 255)
+	skillGridRankBadgeBorder            = widget.RGBA8(255, 255, 255, 230)
+
+	// The hovered skill's prerequisites.
+	skillGridPrereqOutline              = widget.RGBA8(214, 84, 104, 255)
+	skillGridPrereqLink                 = widget.RGBA8(214, 84, 104, 255)
+	skillGridPrereqText                 = widget.RGBA8(196, 52, 76, 255)
+	skillGridPrereqOutlineWidth float32 = 2
 )
 
 func init() {
@@ -48,16 +63,24 @@ func init() {
 	s.Float("name_inset_x", &skillGridNameInsetX, 0, 16, "skill grid name horizontal inset")
 	s.Float("level_inset_y", &skillGridLevelInsetY, 0, 40, "skill grid level line inset from the bottom")
 	s.Float("level_height", &skillGridLevelH, 8, 40, "skill grid level line height")
-	s.Float("badge_width", &skillGridBadgeW, 8, 48, "skill requirement badge width")
-	s.Float("badge_height", &skillGridBadgeH, 8, 40, "skill requirement badge height")
-	s.Float("badge_inset_y", &skillGridBadgeInsetY, 0, 40, "skill requirement badge inset from the slot bottom")
 	s.Float("icon_inset", &skillGridIconInset, 0, 16, "skill grid icon inset inside the slot")
-	s.Float("step_size", &skillGridStepSize, 8, 32, "skill grid add and remove point button size")
-	s.Float("step_gap", &skillGridStepGap, 0, 16, "skill grid gap between the slot and its point buttons")
 	s.Float("link_width", &skillGridLinkWidth, 0.5, 6, "skill prerequisite line width")
 	s.Float("link_alpha", &skillGridLinkAlpha, 0, 1, "skill prerequisite line opacity")
 	s.Float("link_arrow", &skillGridLinkArrow, 2, 16, "skill prerequisite arrow head size")
 	s.Float("link_faint", &skillGridLinkFaint, 0, 1, "opacity factor for an arrow that passes behind other skills")
 	s.Float("link_bold_gain", &skillGridLinkBoldGain, 1, 4, "line width multiplier for the hovered skill's prerequisites")
 	s.Float("focus_width", &skillGridFocusWidth, 0.5, 6, "outline width of a skill that can take a point")
+	s.Float("drag_distance", &skillGridDragDistance, 1, 24, "mouse travel that turns a press on a learned skill into a drag to the shortcut bar")
+	s.Float("rank_badge_size", &skillGridRankBadgeSize, 6, 32, "size of the + badge on a skill that can take a point now")
+	s.Float("rank_badge_offset_x", &skillGridRankBadgeOffsetX, -16, 16, "how far the + badge reaches past the icon's right edge")
+	s.Float("rank_badge_offset_y", &skillGridRankBadgeOffsetY, -16, 16, "how far the + badge reaches past the icon's bottom edge")
+	s.Float("rank_badge_plus_inset", &skillGridRankBadgePlusInset, 0, 12, "inset of the + sign inside its badge")
+	s.Float("rank_badge_plus_width", &skillGridRankBadgePlusWidth, 0.5, 6, "stroke width of the + sign")
+	s.Color("rank_badge_color", &skillGridRankBadgeColor, "fill of the + badge")
+	s.Color("rank_badge_plus_color", &skillGridRankBadgePlusColor, "the + sign in the badge")
+	s.Color("rank_badge_border", &skillGridRankBadgeBorder, "outline of the + badge")
+	s.Color("prereq_outline", &skillGridPrereqOutline, "outline of a prerequisite of the hovered skill")
+	s.Color("prereq_link", &skillGridPrereqLink, "arrow between the hovered skill and its prerequisites")
+	s.Color("prereq_text", &skillGridPrereqText, "required level shown on a prerequisite of the hovered skill")
+	s.Float("prereq_outline_width", &skillGridPrereqOutlineWidth, 0.5, 6, "outline width of a prerequisite of the hovered skill")
 }

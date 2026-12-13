@@ -468,7 +468,12 @@ func LocalPlayerIsAdmin(ctx client.Context) bool {
 }
 
 func ApplyMapAcceptEnter(ctx client.Context, enter network.MapAcceptEnter) {
-	if ctx.Session == nil || ctx.World == nil {
+	if ctx.Session == nil {
+		return
+	}
+	// The map server announces its Turoran features again after the map loads.
+	ctx.Session.TuroranFeatures = 0
+	if ctx.World == nil {
 		return
 	}
 	ResetWorldForSelectedCharacterIfNeeded(ctx)

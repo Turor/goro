@@ -96,11 +96,3 @@ func colorsClose(got, want color.RGBA) bool {
 	db := abs8(got.B, want.B)
 	return dr+dg+db < 80
 }
-
-func abs8(a, b uint8) int {
-	d := int(a) - int(b)
-	if d < 0 {
-		return -d
-	}
-	return d
-}
