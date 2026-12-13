@@ -96,8 +96,8 @@ func TestVNRightPortraitPrefersCutin(t *testing.T) {
 
 func TestVNBandLayoutPlacesFramedPortraits(t *testing.T) {
 	layout := vnBandLayoutFor(1280, 720)
-	if layout.Band.Width != 1280-2*float32(vnBandMargin) {
-		t.Fatalf("width = %v", layout.Band.Width)
+	if layout.Band.Width != 1280*3.0/5.0 {
+		t.Fatalf("width = %v, want the middle three fifths", layout.Band.Width)
 	}
 	if layout.PlayerFrame.Size <= 0 || layout.NPCFrame.Size <= 0 {
 		t.Fatal("expected portrait frames")
@@ -105,12 +105,13 @@ func TestVNBandLayoutPlacesFramedPortraits(t *testing.T) {
 	if layout.WindowWidth < float32(vnMinWindowWidth)-0.001 {
 		t.Fatalf("text window too narrow: %v", layout.WindowWidth)
 	}
-	if layout.PlayerFrame.Left != layout.Band.Margin {
+	ring := vnSpeakerHighlightRoom()
+	if layout.PlayerFrame.Left != layout.Band.Margin+ring {
 		t.Fatalf("player frame left = %v", layout.PlayerFrame.Left)
 	}
 	right := layout.NPCFrame.Left + layout.NPCFrame.Size
-	if right != layout.Band.Margin+layout.Band.Width {
-		t.Fatalf("npc frame right = %v, want %v", right, layout.Band.Margin+layout.Band.Width)
+	if right != layout.Band.Margin+layout.Band.Width-ring {
+		t.Fatalf("npc frame right = %v, want %v", right, layout.Band.Margin+layout.Band.Width-ring)
 	}
 }
 
@@ -182,12 +183,9 @@ func TestVNChoiceKeysWrapAndPick(t *testing.T) {
 	}
 }
 
-func TestVNSpeakerDimAndNamePlate(t *testing.T) {
+func TestVNSpeakerAndNamePlate(t *testing.T) {
 	if !vnNPCIsSpeaking(false, false) || vnNPCIsSpeaking(true, false) || vnNPCIsSpeaking(false, true) {
 		t.Fatal("NPC speaks only when the player is not answering")
-	}
-	if vnSideAlpha(true, 0.45) != 1 || vnSideAlpha(false, 0.45) != 0.45 {
-		t.Fatal("dim amounts")
 	}
 	if vnDisplayName("Kafra#prt") != "Kafra" {
 		t.Fatalf("suffix: %q", vnDisplayName("Kafra#prt"))
@@ -197,6 +195,33 @@ func TestVNSpeakerDimAndNamePlate(t *testing.T) {
 	}
 	if vnDisplayName("  ") != "NPC" {
 		t.Fatal("empty name")
+	}
+}
+
+func TestVNBandSpansMiddleThreeFifthsAtAnyWidth(t *testing.T) {
+	for _, screen := range [][2]float32{{800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1440}} {
+		layout := vnBandLayoutFor(screen[0], screen[1])
+		wantW := screen[0] * 3 / 5
+		if diff := layout.Band.Width - wantW; diff > 0.01 || diff < -0.01 {
+			t.Fatalf("%v: band width = %v, want %v", screen, layout.Band.Width, wantW)
+		}
+		left := layout.Band.Margin
+		right := screen[0] - (layout.Band.Margin + layout.Band.Width)
+		if diff := left - right; diff > 0.01 || diff < -0.01 {
+			t.Fatalf("%v: band not centred: left %v right %v", screen, left, right)
+		}
+		if diff := left - screen[0]/5; diff > 0.01 || diff < -0.01 {
+			t.Fatalf("%v: left margin = %v, want one fifth", screen, left)
+		}
+	}
+	// Very narrow screens keep the minimum width but never exceed the screen.
+	narrow := vnBandLayoutFor(400, 600)
+	if narrow.Band.Width != float32(vnBandMinWidth) {
+		t.Fatalf("narrow band width = %v", narrow.Band.Width)
+	}
+	tiny := vnBandLayoutFor(240, 320)
+	if tiny.Band.Width != 240 || tiny.Band.Margin != 0 {
+		t.Fatalf("tiny band = %+v", tiny)
 	}
 }
 
