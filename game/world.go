@@ -1198,7 +1198,8 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 				m.requestChangeDirection(ctx, targetX, targetY, "click")
 				return nil, nil
 			}
-			m.requestMove(ctx, targetX, targetY, "click")
+			fx, fy, fine := maps.ClickedWalkPoint(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, targetX, targetY)
+			m.requestMoveTo(ctx, targetX, targetY, fx, fy, fine, "click")
 		}
 	}
 	if m.updateHeldWalk(ctx, pointerBlocked, now) {

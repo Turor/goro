@@ -235,6 +235,14 @@ func ClearActorMovement(actor *worldstate.Actor) {
 	actor.MoveStartY = 0
 	actor.WalkDistance = 0
 	actor.MoveSpeed = 0
+	ClearActorSubPath(actor)
+}
+
+// ClearActorSubPath drops a sub-cell walk; whole-cell movement owns the actor again.
+func ClearActorSubPath(actor *worldstate.Actor) {
+	actor.SubPath = nil
+	actor.SubTimes = nil
+	actor.HasSubPath = false
 }
 
 func actorRenderWalkDistance(actor worldstate.Actor, now time.Time) float64 {

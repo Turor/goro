@@ -395,8 +395,31 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 			// Each plugin announces its own bit, so the packet can come more
 			// than once per map load. The bits reset when a map server accepts
 			// the character.
+			hadSubcell := ctx.Session.TuroranFeatures&network.TuroranFeatureSubcell != 0
 			ctx.Session.TuroranFeatures |= feat.Flags
+			if !hadSubcell && feat.Flags&network.TuroranFeatureSubcell != 0 && ctx.Network != nil {
+				if err := ctx.Network.SendSubcellHello(); err != nil {
+					glog.Warnf("sub-cell hello failed: %v", err)
+				}
+			}
 		}
+		return nil, false
+	}
+	if mv, ok, err := network.ParseSubcellMove(pkt); err != nil {
+		glog.Errorf("parse sub-cell move 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		if actors.ApplySubcellMove(ctx, mv, time.Now()) && scene.IsLocalActor(ctx, mv.ID) {
+			m.walkAwaitingAck = false
+			m.clearLocalActorAction(ctx)
+			m.continuePendingPickup(ctx, "sub-cell walk")
+			m.skills().ContinuePendingTarget(ctx, "sub-cell walk")
+		}
+		return nil, false
+	}
+	if pos, ok, err := network.ParseSubcellPos(pkt); err != nil {
+		glog.Errorf("parse sub-cell position 0x%04X: %v", pkt.ID, err)
+	} else if ok {
+		actors.ApplySubcellPos(ctx, pos, time.Now())
 		return nil, false
 	}
 	if result, ok, err := network.ParseSkillUnlearnResult(pkt); err != nil {
