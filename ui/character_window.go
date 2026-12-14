@@ -26,13 +26,14 @@ var (
 
 type CharacterWindow struct {
 	Window
-	snapshot      string
-	compact       bool
-	title         state.Signal[string]
-	body          *characterInfoBody
-	portrait      image.Image
-	portraitKey   string
-	deferPortrait bool
+	snapshot        string
+	compact         bool
+	title           state.Signal[string]
+	body            *characterInfoBody
+	portrait        image.Image
+	portraitKey     string
+	portraitGenSize int // size the current portrait image was generated at
+	deferPortrait   bool
 }
 
 func (w *CharacterWindow) Update(ctx Context, assets AssetProvider) bool {
@@ -48,17 +49,20 @@ func (w *CharacterWindow) Update(ctx Context, assets AssetProvider) bool {
 		w.snapshot = characterWindowSnapshot(ctx.Session)
 		w.portrait = nil
 		w.portraitKey = ""
+		w.portraitGenSize = 0
 		w.deferPortrait = true
 		w.SetAutoPosition(characterWindowX, characterWindowY)
 		w.Open(ctx, w.widgetTree(ctx))
 		w.bindLayoutReload()
 	}
 	appearance := characterPortraitAppearanceKey(ctx)
-	needsPortrait := assets != nil && !w.deferPortrait && (w.portrait == nil || appearance != w.portraitKey)
+	size := w.portraitSize()
+	needsPortrait := assets != nil && !w.deferPortrait && (w.portrait == nil || appearance != w.portraitKey || size != w.portraitGenSize)
 	w.deferPortrait = false
 	if needsPortrait {
-		w.portrait = assets.CharacterPortraitImage(ctx, characterPortraitSize, characterPortraitSize)
+		w.portrait = assets.CharacterPortraitImage(ctx, size, size)
 		w.portraitKey = appearance
+		w.portraitGenSize = size
 	}
 	nextSnapshot := characterWindowSnapshot(ctx.Session)
 	if nextSnapshot != w.snapshot || needsPortrait {
@@ -88,8 +92,10 @@ func (w *CharacterWindow) Rebind(ctx Context, assets AssetProvider) {
 	w.SetSize(characterWindowWidth, w.windowHeight())
 	w.snapshot = characterWindowSnapshot(ctx.Session)
 	if assets != nil && !w.deferPortrait {
-		w.portrait = assets.CharacterPortraitImage(ctx, characterPortraitSize, characterPortraitSize)
+		size := w.portraitSize()
+		w.portrait = assets.CharacterPortraitImage(ctx, size, size)
 		w.portraitKey = characterPortraitAppearanceKey(ctx)
+		w.portraitGenSize = size
 	}
 	w.RebindContent(ctx, w.widgetTree(ctx))
 	w.bindLayoutReload()
@@ -104,6 +110,14 @@ func (w *CharacterWindow) bindLayoutReload() {
 		w.snapshot = characterWindowSnapshot(w.ctx.Session)
 		w.SetContent(w.widgetTree(w.ctx))
 	})
+}
+
+// portraitSize is the portrait's pixel size in the current view.
+func (w *CharacterWindow) portraitSize() int {
+	if w.compact {
+		return characterCompactPortraitSize
+	}
+	return characterPortraitSize
 }
 
 func (w *CharacterWindow) windowHeight() int {
@@ -181,8 +195,15 @@ func (w *CharacterWindow) bodyTree(ctx Context) *primitives.BoxWidget {
 					MaxLines(1).Ellipsis(),
 			).Height(characterNameLineH).CrossAlign(primitives.CrossAxisStretch),
 		}
-		compactRows = append(compactRows, characterResourceBars(vitals, contentWidth)...)
-		return primitives.Box(compactRows...).PaddingXY(characterBodyPadX, characterBodyPadY).Gap(characterVitalsGap).CrossAlign(primitives.CrossAxisStretch)
+		compactRows = append(compactRows, characterResourceBars(vitals, contentWidth-float32(characterCompactPortraitSize)-characterHeaderGap)...)
+		// The portrait stays in the layout while its image is still loading, so
+		// the rows do not move when it arrives.
+		return primitives.Box(
+			primitives.HBox(
+				characterPortraitFrameSized(w.portrait, characterCompactPortraitSize),
+				primitives.Box(compactRows...).Gap(characterVitalsGap).CrossAlign(primitives.CrossAxisStretch),
+			).Gap(characterHeaderGap).CrossAlign(primitives.CrossAxisStart),
+		).PaddingXY(characterBodyPadX, characterBodyPadY)
 	}
 	name := strings.TrimSpace(character.Name)
 	if name == "" {
@@ -193,7 +214,7 @@ func (w *CharacterWindow) bodyTree(ctx Context) *primitives.BoxWidget {
 	}, characterResourceBars(vitals, contentWidth-float32(characterPortraitSize)-characterHeaderGap)...)
 	return primitives.Box(
 		primitives.HBox(
-			characterPortraitFrame(w.portrait),
+			characterPortraitFrameSized(w.portrait, characterPortraitSize),
 			primitives.Box(resourceCol...).Gap(characterVitalsGap).CrossAlign(primitives.CrossAxisStretch),
 		).Gap(characterHeaderGap).CrossAlign(primitives.CrossAxisStart),
 		characterEXPPanel(progress, contentWidth),
@@ -433,11 +454,11 @@ func characterResourceBars(vitals session.Vitals, width float32) []widget.Widget
 	return rows
 }
 
-func characterPortraitFrame(img image.Image) widget.Widget {
-	inner := newStaticImageWidget(img, characterPortraitSize, characterPortraitSize)
+func characterPortraitFrameSized(img image.Image, size int) widget.Widget {
+	inner := newStaticImageWidget(img, size, size)
 	return primitives.Box(inner).
-		Width(float32(characterPortraitSize)).
-		Height(float32(characterPortraitSize)).
+		Width(float32(size)).
+		Height(float32(size)).
 		Background(Color(characterBarTrackColor)).
 		Rounded(characterPortraitRadius)
 }

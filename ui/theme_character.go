@@ -23,6 +23,7 @@ var (
 	characterBodyGap               float32 = 8
 	characterStatCellW             float32 = 146
 	characterPortraitSize                  = 72
+	characterCompactPortraitSize           = 56
 	characterPortraitRadius        float32 = 4
 	characterHeaderGap             float32 = 8
 	characterResourceBarH          float32 = 16
@@ -64,6 +65,7 @@ func init() {
 	s.Float("body_gap", &characterBodyGap, 0, 32, "gap between character body rows")
 	s.Float("stat_cell_width", &characterStatCellW, 48, 400, "hp, sp, weight and zeny cell width")
 	s.Int("portrait_size", &characterPortraitSize, 32, 160, "character HUD portrait size")
+	s.Int("compact_portrait_size", &characterCompactPortraitSize, 16, 160, "character HUD portrait size in the compact view")
 	s.Float("portrait_radius", &characterPortraitRadius, 0, 24, "character HUD portrait corner radius")
 	s.Float("header_gap", &characterHeaderGap, 0, 24, "gap between the portrait and resource column")
 	s.Float("resource_bar_height", &characterResourceBarH, 8, 32, "HP, SP and AP bar height")
@@ -113,7 +115,11 @@ func characterWindowBodyHeight(compact, hasAP bool) int {
 	if compact {
 		bars := characterResourceBarCount(hasAP)
 		children := 1 + bars
-		return int(characterBodyPadY*2) + int(characterNameLineH) + bars*int(characterResourceBarH) + int(float32(children-1)*characterVitalsGap)
+		rows := int(characterNameLineH) + bars*int(characterResourceBarH) + int(float32(children-1)*characterVitalsGap)
+		if characterCompactPortraitSize > rows {
+			rows = characterCompactPortraitSize
+		}
+		return int(characterBodyPadY*2) + rows
 	}
 	header := characterPortraitSize
 	if col := characterResourceColumnHeight(hasAP); col > header {
