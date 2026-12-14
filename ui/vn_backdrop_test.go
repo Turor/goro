@@ -232,8 +232,9 @@ func TestVNBackdropFindWithoutArtFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if img, key := vnBackdropFind(manager, "prontera"); img != nil || key != "" {
-		t.Fatalf("expected no art, got key %q", key)
+	// No client data: the built-in art for the map's group is used.
+	if img, key := vnBackdropFind(manager, "prontera"); img == nil || key != "prontera" {
+		t.Fatalf("expected the embedded prontera art, got key %q (nil=%v)", key, img == nil)
 	}
 	frame := vnBackdropFrameImage(manager, "prontera", 48, 48, 0)
 	if frame == nil || frame.Bounds().Dx() != 48 || frame.Bounds().Dy() != 48 {
@@ -246,7 +247,7 @@ func TestVNBackdropFindWithoutArtFallsBack(t *testing.T) {
 		t.Fatal("empty frame must return nil")
 	}
 	if vnBackdropFrameImage(nil, "prontera", 10, 10, 0) == nil {
-		t.Fatal("a nil resource manager still gets the gradient")
+		t.Fatal("a nil resource manager still gets a backdrop")
 	}
 }
 
