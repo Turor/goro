@@ -39,6 +39,8 @@ func vnContainsRect(outer geometry.Rect, x, y, w, h float32) bool {
 // Both portraits are drawn fully opaque, and only the speaking character's
 // frame gets the themed highlight ring.
 func TestVNPortraitsOpaqueWithSpeakerHighlight(t *testing.T) {
+	defer func(v int) { vnBackdropEnabled = v }(vnBackdropEnabled)
+	vnBackdropEnabled = 0 // portraits only; backdrops have their own test
 	layout := vnBandLayoutFor(1280, 720)
 	player := vnOpaqueArt(color.NRGBA{R: 200, G: 10, B: 10, A: 255})
 	npc := vnOpaqueArt(color.NRGBA{R: 10, G: 10, B: 200, A: 255})

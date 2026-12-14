@@ -732,8 +732,8 @@ func (w *vnBandWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	canvas.DrawRect(bounds, npcDialogWidgetColor(vnBandColor))
 	speakingNPC := vnNPCIsSpeaking(w.dialog.action == npcDialogActionMenu, w.dialog.isInputAction())
 	// Both characters stay fully opaque; the speaker gets a highlight ring.
-	w.drawPortrait(canvas, w.layout.PlayerFrame, bounds, w.dialog.vnPlayerArt, !speakingNPC)
-	w.drawPortrait(canvas, w.layout.NPCFrame, bounds, w.dialog.vnNPCArt, speakingNPC)
+	w.drawPortrait(canvas, w.layout.PlayerFrame, bounds, w.dialog.vnPlayerArt, !speakingNPC, vnBackdropAnchorPlayer)
+	w.drawPortrait(canvas, w.layout.NPCFrame, bounds, w.dialog.vnNPCArt, speakingNPC, vnBackdropAnchorNPC)
 
 	if w.child != nil {
 		canvas.PushTransform(bounds.Min)
@@ -744,7 +744,7 @@ func (w *vnBandWidget) Draw(ctx widget.Context, canvas widget.Canvas) {
 	w.drawChoices(canvas, bounds)
 }
 
-func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame, band geometry.Rect, art image.Image, speaking bool) {
+func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame, band geometry.Rect, art image.Image, speaking bool, backdropAnchor float32) {
 	if frame.Size <= 0 {
 		return
 	}
@@ -758,6 +758,7 @@ func (w *vnBandWidget) drawPortrait(canvas widget.Canvas, frame vnPortraitFrame,
 	inset := float32(vnFrameBorder)
 	inner := geometry.NewRect(left+inset, top+inset, frame.Size-inset*2, frame.Size-inset*2)
 	canvas.DrawRect(inner, npcDialogWidgetColor(vnFrameFill))
+	w.drawBackdrop(canvas, inner, backdropAnchor)
 	if art == nil {
 		return
 	}
