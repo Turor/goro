@@ -190,9 +190,20 @@ func vnBackdropLoad(manager *res.Manager, key string) image.Image {
 
 // vnBackdropFind returns the best backdrop for a map and the key it came from.
 // key is "" when no art exists and the generated gradient applies.
+//
+// Client data comes first for the whole key chain (exact map, group, default).
+// Only when the data has none of them is the built-in art tried, along the
+// same chain, so any data backdrop overrides the embedded art. With neither,
+// key is "" and the generated gradient applies.
 func vnBackdropFind(manager *res.Manager, mapName string) (img image.Image, key string) {
-	for _, candidate := range VNBackdropKeys(mapName) {
+	keys := VNBackdropKeys(mapName)
+	for _, candidate := range keys {
 		if art := vnBackdropLoad(manager, candidate); art != nil {
+			return art, candidate
+		}
+	}
+	for _, candidate := range keys {
+		if art := vnBackdropEmbedded(candidate); art != nil {
 			return art, candidate
 		}
 	}

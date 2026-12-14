@@ -2,7 +2,8 @@
 
 The visual-novel NPC dialog draws a backdrop inside each portrait frame, behind
 the character sprites. It follows the map the player is on. Backdrops are
-optional: with no art the client draws a gradient derived from the theme's
+optional: with no art in the client data or built into the client, the
+client draws a gradient derived from the theme's
 `vn_dialog.frame_fill`, so a frame is never blank.
 
 ## Where the art goes
@@ -29,7 +30,26 @@ exists:
 1. the exact map name, for example `prt_in.png`, `prt_fild08.png`
 2. the map's group, for example `prontera.png`, `field.png`, `dungeon.png`
 3. `default.png`
-4. no file: the generated gradient
+
+The client data is searched first for the whole chain: loose files in the data
+directory, local GRFs and files streamed from the asset server all count. Only
+when none of the three keys exists in the client data does the client try the
+backdrops built into it, along the same chain (exact map, group, default). So
+any backdrop in the client data overrides the built-in art, even a data
+`default.png` for a map whose group has built-in art. When neither has art, the
+generated gradient is drawn.
+
+## Built-in backdrops
+
+The client ships six backdrops, compiled in from `ui/vn_backdrop/`:
+`default.jpg`, `prontera.jpg`, `payon.jpg`, `geffen.jpg`, `dungeon.jpg` and
+`field.jpg`, each 1024 x 576. They are used when the client data has no
+backdrop for the map, so a fresh install shows painted art instead of the
+gradient without any download. To replace one, put a file with the same key in
+the client data as described above.
+
+The built-in art is output of FLUX.3 Image Klein, generated locally, and is
+provided under the FLUX Kommunity License. See `CREDITS.md`.
 
 Groups come from a table in `ui/vn_backdrop.go` (`vnBackdropGroupRules`),
 matching the lowercase map name against patterns, first match wins. Map-type
@@ -112,3 +132,5 @@ effect follows the theme.
   docs/turoran-data.md) with no
   client change.
 - Add `default.png` first: it covers every map until the specific art exists.
+  Remember that a data `default.png` also hides the built-in art of every
+  group.
