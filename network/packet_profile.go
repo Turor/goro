@@ -45,7 +45,9 @@ var turoranCustomLengths = LengthTable{
 	0x0EE6: 8,  // ZC_TURORAN_SKILL_UNLEARN_RESULT (turoran_skill_unlearn), only in reply to 0x0EE5
 	0x0EE8: -1, // ZC_ITEM_MARKS_LIST (turoran_item_marks), opt-in
 	0x0EE9: 7,  // ZC_ITEM_MARK_RESULT (turoran_item_marks)
-	0x0EF1: 6,  // ZC_TURORAN_FEATURES (turoran_item_marks bit 0, turoran_skill_unlearn bit 1), after every map load
+	0x0EEC: -1, // ZC_SUBCELL_MOVE (Hercules TURORAN_SUBCELL builds), only after feature bit 2
+	0x0EED: 20, // ZC_SUBCELL_POS (Hercules TURORAN_SUBCELL builds), only after feature bit 2
+	0x0EF1: 6,  // ZC_TURORAN_FEATURES (turoran_item_marks bit 0, turoran_skill_unlearn bit 1, turoran_subcell bit 2), after every map load
 	0x0EF5: -1, // ZC_MVP_MINIMAP (turoran_mvp_minimap), every client on MVP maps
 	0x0EF6: -1, // stable owned materials (turoran_stable)
 	0x0EF8: -1, // stable homunculus list (turoran_stable)

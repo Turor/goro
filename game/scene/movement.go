@@ -17,6 +17,58 @@ func ActorHasSlideAt(actor worldstate.Actor, now time.Time) bool {
 }
 
 func ActorRenderPosition(actor worldstate.Actor, now time.Time) (float64, float64) {
+	x, y := actorBaseRenderPosition(actor, now)
+	if actor.BlendDuration > 0 && !actor.BlendStarted.IsZero() {
+		t := float64(now.Sub(actor.BlendStarted)) / float64(actor.BlendDuration)
+		if t < 1 {
+			if t < 0 {
+				t = 0
+			}
+			x += actor.BlendDX * (1 - t)
+			y += actor.BlendDY * (1 - t)
+		}
+	}
+	return x, y
+}
+
+// actorSubPathValid reports whether the actor's sub-cell walk still belongs
+// to its current cell (a later whole-cell packet makes it stale).
+func actorSubPathValid(actor worldstate.Actor) bool {
+	if !actor.HasSubPath || len(actor.SubPath) < 2 || len(actor.SubTimes) != len(actor.SubPath) {
+		return false
+	}
+	last := actor.SubPath[len(actor.SubPath)-1]
+	return int(math.Round(last.X)) == actor.X && int(math.Round(last.Y)) == actor.Y
+}
+
+func actorFineValid(actor worldstate.Actor) bool {
+	return actor.HasFine && int(math.Round(actor.FineX)) == actor.X && int(math.Round(actor.FineY)) == actor.Y
+}
+
+// SubPathPositionAt returns the point elapsed into a sub-cell walk and the
+// index of the segment it is on.
+func SubPathPositionAt(points []worldstate.SubPoint, times []time.Duration, elapsed time.Duration) (float64, float64, int) {
+	if len(points) == 0 {
+		return 0, 0, 0
+	}
+	if elapsed <= 0 || len(points) == 1 {
+		return points[0].X, points[0].Y, 0
+	}
+	for i := 0; i+1 < len(points) && i+1 < len(times); i++ {
+		if elapsed < times[i+1] {
+			span := times[i+1] - times[i]
+			if span <= 0 {
+				return points[i+1].X, points[i+1].Y, i
+			}
+			t := float64(elapsed-times[i]) / float64(span)
+			return points[i].X + (points[i+1].X-points[i].X)*t, points[i].Y + (points[i+1].Y-points[i].Y)*t, i
+		}
+	}
+	last := len(points) - 1
+	return points[last].X, points[last].Y, last - 1
+}
+
+func actorBaseRenderPosition(actor worldstate.Actor, now time.Time) (float64, float64) {
 	if ActorHasSlideAt(actor, now) {
 		t := float64(now.Sub(actor.SlideStarted)) / float64(actor.SlideDuration)
 		if t < 0 {
@@ -26,7 +78,14 @@ func ActorRenderPosition(actor worldstate.Actor, now time.Time) (float64, float6
 		}
 		return actor.SlideFromX + (float64(actor.X)-actor.SlideFromX)*t, actor.SlideFromY + (float64(actor.Y)-actor.SlideFromY)*t
 	}
+	if actorSubPathValid(actor) && ActorIsMovingAt(actor, now) {
+		x, y, _ := SubPathPositionAt(actor.SubPath, actor.SubTimes, now.Sub(actor.MoveStarted))
+		return x, y
+	}
 	if !ActorIsMovingAt(actor, now) || actor.MoveDuration <= 0 {
+		if actorFineValid(actor) {
+			return actor.FineX, actor.FineY
+		}
 		return float64(actor.X), float64(actor.Y)
 	}
 	elapsed := now.Sub(actor.MoveStarted)
@@ -50,6 +109,17 @@ func ActorRenderDirection(actor worldstate.Actor, now time.Time) int {
 			return actor.Dir
 		}
 		return DirectionFromFloatDelta(actor.SlideFromX, actor.SlideFromY, float64(actor.X), float64(actor.Y), actor.Dir)
+	}
+	if actorSubPathValid(actor) && ActorIsMovingAt(actor, now) {
+		_, _, seg := SubPathPositionAt(actor.SubPath, actor.SubTimes, now.Sub(actor.MoveStarted))
+		if seg < 0 || seg+1 >= len(actor.SubPath) {
+			return actor.Dir
+		}
+		from, to := actor.SubPath[seg], actor.SubPath[seg+1]
+		if math.Abs(from.X-to.X) < 0.001 && math.Abs(from.Y-to.Y) < 0.001 {
+			return actor.Dir
+		}
+		return DirectionFromFloatDelta(from.X, from.Y, to.X, to.Y, actor.Dir)
 	}
 	if !ActorIsMovingAt(actor, now) || len(actor.MovePath) < 2 {
 		return actor.Dir

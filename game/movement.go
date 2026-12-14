@@ -89,7 +89,8 @@ func (m *WorldMode) updateHeldWalk(ctx client.Context, pointerBlocked bool, now 
 	if !ok || playerAtWalkTarget(ctx.World.Player, targetX, targetY, now) {
 		return false
 	}
-	m.requestMove(ctx, targetX, targetY, "held click")
+	fx, fy, fine := maps.ClickedWalkPoint(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, targetX, targetY)
+	m.requestMoveTo(ctx, targetX, targetY, fx, fy, fine, "held click")
 	return true
 }
 
@@ -146,6 +147,15 @@ type walkIntent struct {
 	x, y    int
 	source  string
 	chasing bool
+	// fine is a clicked ground point (1/256 cell) inside x,y; only sent to a
+	// server that announced sub-cell movement.
+	fine   bool
+	fx, fy int32
+}
+
+// subcellActive reports whether the map server announced Turoran sub-cell movement.
+func subcellActive(ctx client.Context) bool {
+	return ctx.Session != nil && ctx.Session.TuroranFeatures&network.TuroranFeatureSubcell != 0
 }
 
 func (m *WorldMode) playerChasing() bool {
@@ -166,6 +176,21 @@ func (m *WorldMode) requestMove(ctx client.Context, x, y int, source string) boo
 	}
 	m.cancelPlayerAction(ctx)
 	return m.requestWalk(ctx, x, y, source)
+}
+
+// requestMoveTo is requestMove with the exact clicked ground point. A server
+// without sub-cell movement still gets the plain cell request.
+func (m *WorldMode) requestMoveTo(ctx client.Context, x, y int, fx, fy int32, hasFine bool, source string) bool {
+	if !hasFine || !subcellActive(ctx) {
+		return m.requestMove(ctx, x, y, source)
+	}
+	if !playerCanWalkTo(ctx, x, y) {
+		return false
+	}
+	m.cancelPlayerAction(ctx)
+	m.queuedWalk = &walkIntent{x: x, y: y, source: source, chasing: m.playerChasing(), fine: true, fx: fx, fy: fy}
+	m.walkSequence++
+	return m.processQueuedWalk(ctx, time.Now())
 }
 
 func (m *WorldMode) playerAnimation(ctx client.Context, now time.Time) (scene.ActorAnimation, bool) {
@@ -213,7 +238,11 @@ func (m *WorldMode) processQueuedWalk(ctx client.Context, now time.Time) bool {
 	if (walk.chasing && !m.playerChasing()) || !playerCanWalkTo(ctx, walk.x, walk.y) {
 		return false
 	}
-	if err := ctx.Network.SendWalkToXY(walk.x, walk.y); err != nil {
+	send := func() error { return ctx.Network.SendWalkToXY(walk.x, walk.y) }
+	if walk.fine && subcellActive(ctx) {
+		send = func() error { return ctx.Network.SendSubcellWalk(walk.fx, walk.fy) }
+	}
+	if err := send(); err != nil {
 		glog.Warnf("%s walk request failed to=%d,%d: %v", walk.source, walk.x, walk.y, err)
 		m.setWalkCooldown(walkErrorCooldown)
 		return false
@@ -261,6 +290,10 @@ func (m *WorldMode) requestWalkStop(ctx client.Context, source string) bool {
 }
 
 func nextPlayerPathCell(player worldstate.Actor, now time.Time) (int, int) {
+	if player.HasSubPath {
+		// Sub-cell walks stop where the player is; the server never finishes a cell.
+		return scene.ActorCurrentCell(player, now)
+	}
 	if len(player.MovePath) >= 2 {
 		elapsed := now.Sub(player.MoveStarted)
 		_, _, x, y := scene.RenderPathSegmentWithSpeed(
@@ -449,6 +482,7 @@ func setPlayerMovementPathAt(ctx client.Context, path []worldstate.WalkStep, fro
 	ctx.World.Player.Sitting = false
 	ctx.World.Player.MoveStarted = now.Add(-offset)
 	ctx.World.Player.MovePath = path
+	actors.ClearActorSubPath(&ctx.World.Player)
 	ctx.World.Player.MoveDuration = duration
 	ctx.World.Player.MoveSpeed = speed
 	ctx.World.Player.MoveStartX = startX

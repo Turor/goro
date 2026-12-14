@@ -127,6 +127,19 @@ type Actor struct {
 	MoveStartY       float64
 	HasMoveStart     bool
 	WalkDistance     float64
+	// Sub-cell movement (Turoran 0x0EEC/0x0EED). Render coordinates, where a
+	// whole number is a cell centre. Only used while they agree with X/Y, so a
+	// whole-cell packet that moves the actor always wins.
+	SubPath          []SubPoint
+	SubTimes         []time.Duration
+	HasSubPath       bool
+	FineX            float64
+	FineY            float64
+	HasFine          bool
+	BlendDX          float64
+	BlendDY          float64
+	BlendStarted     time.Time
+	BlendDuration    time.Duration
 	HasSlide         bool
 	SlideFromX       float64
 	SlideFromY       float64
@@ -172,6 +185,12 @@ type Actor struct {
 type WalkStep struct {
 	X int
 	Y int
+}
+
+// SubPoint is a sub-cell waypoint in render coordinates.
+type SubPoint struct {
+	X float64
+	Y float64
 }
 
 type Camera struct {
