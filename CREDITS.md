@@ -25,9 +25,3 @@ Turoran-specific code (for example `updater/`, `cmd/goro-sign-release/`,
 `scripts/release/`) is © Turoran contributors under the same MIT license. The
 auto-update design follows our Korangar fork (`Turor/korangar`, itself a fork
 of <https://github.com/vE5li/korangar>, MIT).
-
-## Art
-
-- Visual-novel portrait backdrops (`ui/vn_backdrop/`): output of FLUX.3 Image Klein,
-  generated locally, provided under the FLUX Kommunity License. See
-  `docs/vn-backdrops.md`.

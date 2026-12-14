@@ -41,12 +41,21 @@ var (
 	vnFrameAccent           = color.RGBA{R: 118, G: 160, B: 206, A: 255}
 	vnSpeakerHighlight      = color.RGBA{R: 118, G: 160, B: 206, A: 255}
 	vnSpeakerHighlightWidth = 3
-	// Portrait frame backdrops (docs/vn-backdrops.md).
-	vnBackdropEnabled               = 1
-	vnBackdropOverlay       float32 = 0.35
-	vnBackdropVignette      float32 = 0.25
-	vnBackdropFallbackLight float32 = 0.1
-	vnBackdropFallbackDark  float32 = 0.22
+	// Portrait frame backdrops, drawn from the theme (docs/vn-backdrops.md).
+	vnBackdropEnabled                = 1
+	vnBackdropOverlay        float32 = 0.35
+	vnBackdropVignette       float32 = 0.25
+	vnBackdropGradientTop            = color.RGBA{R: 236, G: 244, B: 252, A: 255}
+	vnBackdropGradientBottom         = color.RGBA{R: 192, G: 219, B: 245, A: 255}
+	vnBackdropPattern                = vnBackdropPatternLattice
+	vnBackdropPatternColor           = color.RGBA{R: 118, G: 160, B: 206, A: 255}
+	vnBackdropPatternAlpha   float32 = 0.22
+	vnBackdropPatternScale           = 14
+	// vnBackdropFallbackLegacy and vnBackdropFallbackDarkLegacy swallow the
+	// retired backdrop_fallback_light / backdrop_fallback_dark keys so existing
+	// ui-layout.ini files still load. The gradient now uses backdrop_gradient_*.
+	vnBackdropFallbackLightLegacy float32 = 0.1
+	vnBackdropFallbackDarkLegacy  float32 = 0.22
 	// vnPortraitDimLegacy swallows the retired portrait_dim key so existing
 	// ui-layout.ini files still load. Portraits are always drawn fully opaque.
 	vnPortraitDimLegacy float32 = 0.45
@@ -90,11 +99,17 @@ func init() {
 	s.RGBA("frame_accent", &vnFrameAccent, "focused choice ring")
 	s.RGBA("speaker_highlight_color", &vnSpeakerHighlight, "highlight drawn around the speaking character's portrait frame")
 	s.Int("speaker_highlight_width", &vnSpeakerHighlightWidth, 0, 12, "width of the highlight around the speaking character's portrait frame (0 disables it)")
-	s.Int("backdrop_enabled", &vnBackdropEnabled, 0, 1, "1 draws a per-map backdrop (or a gradient from frame_fill when there is no art) behind each portrait; 0 keeps the flat frame_fill")
+	s.Int("backdrop_enabled", &vnBackdropEnabled, 0, 1, "1 draws a themed backdrop (gradient plus pattern, drawn from the theme colours) behind each portrait; 0 keeps the flat frame_fill")
+	s.RGBA("backdrop_gradient_top", &vnBackdropGradientTop, "backdrop gradient colour at the top of each portrait frame")
+	s.RGBA("backdrop_gradient_bottom", &vnBackdropGradientBottom, "backdrop gradient colour at the bottom of each portrait frame")
+	s.String("backdrop_pattern", &vnBackdropPattern, 16, false, "repeating backdrop pattern: none, lines (diagonal), dots or lattice (diamonds); anything else draws none")
+	s.RGBA("backdrop_pattern_color", &vnBackdropPatternColor, "colour of the backdrop pattern")
+	s.Float("backdrop_pattern_alpha", &vnBackdropPatternAlpha, 0, 1, "strength of the backdrop pattern over the gradient (0 hides it)")
+	s.Int("backdrop_pattern_scale", &vnBackdropPatternScale, 4, 96, "size in pixels of one repeat of the backdrop pattern")
 	s.Float("backdrop_overlay", &vnBackdropOverlay, 0, 1, "strength of the gradient that darkens the lower part of each backdrop so the sprite stands out")
 	s.Float("backdrop_vignette", &vnBackdropVignette, 0, 1, "strength of the edge darkening on each backdrop")
-	s.Float("backdrop_fallback_light", &vnBackdropFallbackLight, 0, 1, "no-art gradient: how far the top is lightened from frame_fill")
-	s.Float("backdrop_fallback_dark", &vnBackdropFallbackDark, 0, 1, "no-art gradient: how far the bottom is darkened from frame_fill")
+	s.Float("backdrop_fallback_light", &vnBackdropFallbackLightLegacy, 0, 1, "retired: the backdrop gradient uses backdrop_gradient_top and backdrop_gradient_bottom")
+	s.Float("backdrop_fallback_dark", &vnBackdropFallbackDarkLegacy, 0, 1, "retired: the backdrop gradient uses backdrop_gradient_top and backdrop_gradient_bottom")
 	s.RGBA("choice_fill", &vnChoiceFill, "choice button background")
 	s.RGBA("choice_focus_fill", &vnChoiceFocusFill, "focused choice button background")
 	s.RGBA("highlight_color", &vnHighlightColor, "colour of the ^000001 highlight token")
