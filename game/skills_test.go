@@ -6552,8 +6552,8 @@ func TestGroundSkillSendsExactPointOnSubcellSkillServer(t *testing.T) {
 			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
 		{"no features", 0, 30*256 + 37, 20*256 + 201, true,
 			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
-		{"point outside cell", network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills, 31*256 + 2, 20*256 + 201, true,
-			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
+		{"point outside cell is clamped", network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills, 31*256 + 2, 20*256 + 201, true,
+			func() []byte { return network.BuildSubcellSkillGroundPacket(skill.ID, 1, 30*256+255, 20*256+201) }},
 		{"no fine point", network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills, 0, 0, false,
 			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
 	} {
@@ -6567,6 +6567,174 @@ func TestGroundSkillSendsExactPointOnSubcellSkillServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			readBotTestPackets(t, serverConn, tc.want())
+		})
+	}
+}
+
+func decodeGroundFinePacket(t *testing.T, b []byte) (skillID, level uint16, fx, fy int32) {
+	t.Helper()
+	if len(b) != 14 || binary.LittleEndian.Uint16(b[0:2]) != network.PacketCZSubcellSkillGround {
+		t.Fatalf("not a 0x0EEE packet: %x", b)
+	}
+	return binary.LittleEndian.Uint16(b[4:6]), binary.LittleEndian.Uint16(b[2:4]),
+		int32(binary.LittleEndian.Uint32(b[6:10])), int32(binary.LittleEndian.Uint32(b[10:14]))
+}
+
+// drainTestPackets returns everything the server connection has received.
+func drainTestPackets(t *testing.T, conn net.Conn) []byte {
+	t.Helper()
+	var all []byte
+	buf := make([]byte, 512)
+	for {
+		if err := conn.SetReadDeadline(time.Now().Add(60 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		n, err := conn.Read(buf)
+		all = append(all, buf[:n]...)
+		if err != nil {
+			return all
+		}
+	}
+}
+
+func fineSkillTestSession(ctx client.Context) {
+	ctx.Session.TuroranFeatures = network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills
+}
+
+// clickGroundPoint puts the mouse on the world point (wx, wz) in cell units.
+func clickGroundPoint(ctx client.Context, wx, wz float64) scene.Projection {
+	projection := testutil.Projection(ctx.ScreenW, ctx.ScreenH, scene.CellCenter(20), scene.CellCenter(20), 0)
+	point := projection.Project(wx, wz, 0)
+	ctx.Input.SetMousePosition(int(math.Round(float64(point.X))), int(math.Round(float64(point.Y))))
+	return projection
+}
+
+// assertExactPoint fails unless the sent point lies in the cell of the click and
+// within a hair (mouse pixel rounding) of the clicked world point.
+func assertExactPoint(t *testing.T, fx, fy int32, wx, wz float64) {
+	t.Helper()
+	if int(fx>>8) != int(math.Floor(wx)) || int(fy>>8) != int(math.Floor(wz)) {
+		// A click within pixel rounding of a cell edge may land in the neighbour.
+		if math.Abs(float64(fx)/256-wx) > 0.04 || math.Abs(float64(fy)/256-wz) > 0.04 {
+			t.Fatalf("sent point %d,%d (%.3f,%.3f) is not the click %.3f,%.3f", fx, fy, float64(fx)/256, float64(fy)/256, wx, wz)
+		}
+	}
+	if math.Abs(float64(fx)/256-wx) > 0.04 || math.Abs(float64(fy)/256-wz) > 0.04 {
+		t.Fatalf("sent point %.3f,%.3f is %.3f,%.3f away from the click %.3f,%.3f", float64(fx)/256, float64(fy)/256,
+			float64(fx)/256-wx, float64(fy)/256-wz, wx, wz)
+	}
+}
+
+var midCellClicks = []struct{ wx, wz float64 }{
+	{25.38, 21.71}, {26.07, 22.93}, {24.55, 20.26}, {27.91, 23.04},
+	{23.18, 22.47}, {25.50, 24.50}, {22.76, 19.64}, {26.33, 18.88},
+}
+
+func TestGroundSkillClickAlwaysSendsExactPoint(t *testing.T) {
+	// A hotkey puts the skill on the cursor (Use), the click then casts it. The
+	// exact point must go out every time, wherever in the cell the click lands.
+	skill := session.Skill{ID: db.SkillHTBlastmine, Level: 3, Type: skills.SkillTargetPlace, Range: 9}
+	for _, tc := range midCellClicks {
+		t.Run(fmt.Sprintf("%.2f,%.2f", tc.wx, tc.wz), func(t *testing.T) {
+			ctx, mode, serverConn := groundSkillTestContext(t)
+			fineSkillTestSession(ctx)
+			if err := mode.skills().Use(ctx, skill, "shortcut"); err != nil {
+				t.Fatal(err)
+			}
+			projection := clickGroundPoint(ctx, tc.wx, tc.wz)
+			mode.skills().HandleClick(ctx, projection, time.Now())
+			id, level, fx, fy := decodeGroundFinePacket(t, drainTestPackets(t, serverConn))
+			if id != skill.ID || level != 3 {
+				t.Fatalf("skill %d level %d", id, level)
+			}
+			assertExactPoint(t, fx, fy, tc.wx, tc.wz)
+		})
+	}
+}
+
+func TestGroundSkillChaseThenCastKeepsExactPoint(t *testing.T) {
+	skill := session.Skill{ID: db.SkillHTBlastmine, Level: 3, Type: skills.SkillTargetPlace, Range: 3}
+	for _, tc := range []struct{ wx, wz float64 }{
+		{25.38, 21.71}, {26.07, 22.93}, {27.91, 23.04}, {25.50, 24.50}, {26.33, 18.88}, {26.71, 20.30}, {24.93, 25.18}, {27.22, 24.67},
+	} {
+		t.Run(fmt.Sprintf("%.2f,%.2f", tc.wx, tc.wz), func(t *testing.T) {
+			ctx, mode, serverConn := groundSkillTestContext(t)
+			fineSkillTestSession(ctx)
+			if err := mode.skills().Use(ctx, skill, "shortcut"); err != nil {
+				t.Fatal(err)
+			}
+			projection := clickGroundPoint(ctx, tc.wx, tc.wz)
+			mode.skills().HandleClick(ctx, projection, time.Now())
+			if !mode.skillSystem.Pending.Ground || !mode.skillSystem.Pending.Fine {
+				t.Fatalf("out-of-range cast did not queue a fine ground target: %+v", mode.skillSystem.Pending)
+			}
+			if sent := drainTestPackets(t, serverConn); bytes.Contains(sent, []byte{0xEE, 0x0E}) {
+				t.Fatalf("cast went out before the walk finished: %x", sent)
+			}
+			// The walk ends next to the target; the queued cast fires there.
+			ctx.World.Player.X, ctx.World.Player.Y = int(tc.wx)-2, int(tc.wz)
+			mode.skillSystem.Pending.ReadyAt = time.Now().Add(-time.Millisecond)
+			mode.skills().ProcessPendingTarget(ctx)
+			sent := drainTestPackets(t, serverConn)
+			if len(sent) < 14 {
+				t.Fatalf("queued cast sent nothing: %x", sent)
+			}
+			_, _, fx, fy := decodeGroundFinePacket(t, sent[len(sent)-14:])
+			assertExactPoint(t, fx, fy, tc.wx, tc.wz)
+			if mode.skillSystem.Pending.Skill.ID != 0 {
+				t.Fatal("ground skill remained pending after casting")
+			}
+		})
+	}
+}
+
+func TestGroundSkillRepeatedCastsEachSendTheirOwnPoint(t *testing.T) {
+	// Land Mine, then Blast Mine: the second cast must carry its own point, not
+	// the first one's and not the cell centre.
+	ctx, mode, serverConn := groundSkillTestContext(t)
+	fineSkillTestSession(ctx)
+	first := session.Skill{ID: db.SkillHTLandmine, Level: 5, Type: skills.SkillTargetPlace, Range: 9}
+	second := session.Skill{ID: db.SkillHTBlastmine, Level: 5, Type: skills.SkillTargetPlace, Range: 9}
+	casts := []struct {
+		skill  session.Skill
+		wx, wz float64
+	}{{first, 25.31, 21.77}, {second, 25.31, 21.77}, {second, 26.62, 22.14}, {first, 24.08, 23.93}, {second, 24.08, 23.93}}
+	for i, cast := range casts {
+		if err := mode.skills().Use(ctx, cast.skill, "shortcut"); err != nil {
+			t.Fatal(err)
+		}
+		projection := clickGroundPoint(ctx, cast.wx, cast.wz)
+		mode.skills().HandleClick(ctx, projection, time.Now())
+		id, _, fx, fy := decodeGroundFinePacket(t, drainTestPackets(t, serverConn))
+		if id != cast.skill.ID {
+			t.Fatalf("cast %d sent skill %d, want %d", i, id, cast.skill.ID)
+		}
+		assertExactPoint(t, fx, fy, cast.wx, cast.wz)
+	}
+}
+
+func TestGroundSkillStrayPointIsClampedNotDropped(t *testing.T) {
+	skill := session.Skill{ID: db.SkillHTBlastmine, Level: 1, Type: skills.SkillTargetPlace, Range: 9}
+	for _, tc := range []struct {
+		name           string
+		fx, fy         int32
+		wantFX, wantFY int32
+	}{
+		{"inside", 30*256 + 99, 20*256 + 7, 30*256 + 99, 20*256 + 7},
+		{"x past the cell", 31*256 + 2, 20*256 + 201, 30*256 + 255, 20*256 + 201},
+		{"y before the cell", 30*256 + 9, 19*256 + 250, 30*256 + 9, 20 * 256},
+		{"both off", 29*256 + 255, 21*256 + 1, 30 * 256, 20*256 + 255},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, mode, serverConn := groundSkillTestContext(t)
+			fineSkillTestSession(ctx)
+			if err := mode.skills().UseGroundAt(ctx, skill, 30, 20, tc.fx, tc.fy, true, "", "test"); err != nil {
+				t.Fatal(err)
+			}
+			_, _, fx, fy := decodeGroundFinePacket(t, drainTestPackets(t, serverConn))
+			if fx != tc.wantFX || fy != tc.wantFY {
+				t.Fatalf("sent %d,%d, want %d,%d", fx, fy, tc.wantFX, tc.wantFY)
+			}
 		})
 	}
 }
