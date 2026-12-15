@@ -81,3 +81,16 @@ func TestSubcellLengthsRegistered(t *testing.T) {
 		t.Fatalf("lengths: move=%d pos=%d", turoranCustomLengths[PacketZCSubcellMove], turoranCustomLengths[PacketZCSubcellPos])
 	}
 }
+
+func TestBuildSubcellSkillGroundPacket(t *testing.T) {
+	b := BuildSubcellSkillGroundPacket(89, 10, 150*256+37, 99*256+250)
+	if len(b) != 14 || binary.LittleEndian.Uint16(b[0:2]) != 0x0EEE {
+		t.Fatalf("header = % x", b)
+	}
+	if binary.LittleEndian.Uint16(b[2:4]) != 10 || binary.LittleEndian.Uint16(b[4:6]) != 89 {
+		t.Fatalf("level/skill = % x", b)
+	}
+	if binary.LittleEndian.Uint32(b[6:10]) != 150*256+37 || binary.LittleEndian.Uint32(b[10:14]) != 99*256+250 {
+		t.Fatalf("point = % x", b)
+	}
+}
