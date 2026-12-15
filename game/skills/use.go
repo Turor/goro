@@ -330,9 +330,10 @@ func subcellSkillsActive(ctx client.Context) bool {
 
 // SendToGroundFine is SendToGround at an exact point (1/256 cell) in cell x, y.
 func (c *System) SendToGroundFine(ctx client.Context, skill session.Skill, x, y int, fx, fy int32, source string) error {
-	if int(fx>>8) != x || int(fy>>8) != y {
-		return c.SendToGround(ctx, skill, x, y, source)
-	}
+	// The server only honours a point inside the cell it is sent for, so a point
+	// that strayed (ray rounding, a stale chase) is pulled into that cell
+	// instead of being dropped for the cell centre.
+	fx, fy = maps.ClampFinePoint(fx, x), maps.ClampFinePoint(fy, y)
 	if err := CheckStealthSkill(ctx, skill.ID, 0); err != nil {
 		return err
 	}
@@ -440,7 +441,8 @@ func (c *System) HandleClick(ctx client.Context, projection scene.Projection, no
 		return
 	}
 	if IsGroundTargetSkill(skill) {
-		targetX, targetY, ok := maps.ClickedWalkTarget(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY)
+		// One ray march gives the cell and the exact point, so they always agree.
+		targetX, targetY, fx, fy, ok := maps.ClickedGroundPoint(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY)
 		if !ok {
 			glog.Debugf("skill ground target miss skill=%d mouse=%d,%d", skill.ID, ctx.Input.MouseX, ctx.Input.MouseY)
 			return
@@ -451,8 +453,7 @@ func (c *System) HandleClick(ctx client.Context, projection scene.Projection, no
 			glog.Debugf("skill ground text prompt opened skill=%d target=%d,%d", skill.ID, targetX, targetY)
 			return
 		}
-		fx, fy, fine := maps.ClickedWalkPoint(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, targetX, targetY)
-		if err := c.UseGroundAt(ctx, skill, targetX, targetY, fx, fy, fine, "", "target"); err != nil {
+		if err := c.UseGroundAt(ctx, skill, targetX, targetY, fx, fy, true, "", "target"); err != nil {
 			glog.Warnf("skill ground target failed skill=%d target=%d,%d: %v", skill.ID, targetX, targetY, err)
 			return
 		}
@@ -534,8 +535,9 @@ func (c *System) UseGroundAt(ctx client.Context, skill session.Skill, x, y int, 
 	}
 	c.beginPlayerAction(ctx, skill)
 	pending := PendingTarget{Skill: skill, Ground: true, X: x, Y: y, Text: text}
-	if fine && text == "" && int(fx>>8) == x && int(fy>>8) == y {
-		pending.Fine, pending.FX, pending.FY = true, fx, fy
+	if fine && text == "" {
+		pending.Fine = true
+		pending.FX, pending.FY = maps.ClampFinePoint(fx, x), maps.ClampFinePoint(fy, y)
 	}
 	if c.chaseSkillTargetIfNeeded(ctx, pending, x, y, source) {
 		return nil
