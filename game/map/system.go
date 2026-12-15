@@ -18,6 +18,7 @@ type System struct {
 	lightDebugAt        time.Time
 	WhitePixel          *render.Image
 	tileCursor          *render.Image
+	groundMarker        *render.Image
 	Textures            map[string]*render.Image
 	Images              Textures
 	UpscaleTextures     bool // Captured when loading the map; cached meshes keep matching UVs.

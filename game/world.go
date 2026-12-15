@@ -48,6 +48,7 @@ type WorldMode struct {
 	queuedWalk        *walkIntent
 	walkRequestAt     time.Time
 	walkAwaitingAck   bool
+	walkMarker        walkDestinationMarker
 	walkCooldownUntil time.Time
 	walkSequence      uint64
 	nextHeldWalkAt    time.Time
@@ -618,6 +619,7 @@ func (m *WorldMode) Update(ctx client.Context) (Mode, error) {
 	m.cleanupVanishedActors(ctx, now)
 	m.processScheduledActorStops(ctx, now)
 	m.processScheduledWalkResumes(ctx, now)
+	m.updateWalkMarker(ctx, now)
 	if ctx.Config.Headless {
 		m.playDueScheduledSounds(ctx, now)
 		if !progressBlocksActions && m.mapFade.Phase != maps.FadeHold && m.mapFade.Phase != maps.FadePrewarm {
