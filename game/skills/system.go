@@ -13,11 +13,14 @@ import (
 )
 
 type PendingTarget struct {
-	Skill       session.Skill
-	MaxLevel    int
-	TargetID    uint32
-	Ground      bool
-	X, Y        int
+	Skill    session.Skill
+	MaxLevel int
+	TargetID uint32
+	Ground   bool
+	X, Y     int
+	// FX, FY is the exact clicked ground point in 1/256 cell when Fine is set.
+	Fine        bool
+	FX, FY      int32
 	Text        string
 	Expires     time.Time
 	ReadyAt     time.Time

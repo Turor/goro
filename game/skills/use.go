@@ -322,6 +322,38 @@ func (c *System) SendToGround(ctx client.Context, skill session.Skill, x, y int,
 	return nil
 }
 
+// subcellSkillsActive reports a sub-cell server that takes 0x0EEE.
+func subcellSkillsActive(ctx client.Context) bool {
+	const want = network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills
+	return ctx.Session != nil && ctx.Session.TuroranFeatures&want == want
+}
+
+// SendToGroundFine is SendToGround at an exact point (1/256 cell) in cell x, y.
+func (c *System) SendToGroundFine(ctx client.Context, skill session.Skill, x, y int, fx, fy int32, source string) error {
+	if int(fx>>8) != x || int(fy>>8) != y {
+		return c.SendToGround(ctx, skill, x, y, source)
+	}
+	if err := CheckStealthSkill(ctx, skill.ID, 0); err != nil {
+		return err
+	}
+	if scene.PlayerIsDead(ctx) {
+		return fmt.Errorf("player is dead")
+	}
+	if ctx.Network == nil {
+		return fmt.Errorf("not connected")
+	}
+	if skill.ID == 0 || skill.Level <= 0 {
+		return fmt.Errorf("skill is not learned")
+	}
+	if !scene.WalkTargetInBounds(ctx, x, y) {
+		return fmt.Errorf("invalid ground target %d,%d", x, y)
+	}
+	c.beginPlayerAction(ctx, skill)
+	level := skillUseLevel(skill)
+	glog.Debugf("%s ground skill use skill=%d level=%d target=%d,%d fine=%d,%d", source, skill.ID, level, x, y, fx, fy)
+	return ctx.Network.SendUseSkillToGroundFine(skill.ID, level, fx, fy)
+}
+
 func (c *System) SendToGroundWithText(ctx client.Context, skill session.Skill, x, y int, text string, source string) error {
 	if err := CheckStealthSkill(ctx, skill.ID, 0); err != nil {
 		return err
@@ -419,7 +451,8 @@ func (c *System) HandleClick(ctx client.Context, projection scene.Projection, no
 			glog.Debugf("skill ground text prompt opened skill=%d target=%d,%d", skill.ID, targetX, targetY)
 			return
 		}
-		if err := c.UseGround(ctx, skill, targetX, targetY, "", "target"); err != nil {
+		fx, fy, fine := maps.ClickedWalkPoint(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY, targetX, targetY)
+		if err := c.UseGroundAt(ctx, skill, targetX, targetY, fx, fy, fine, "", "target"); err != nil {
 			glog.Warnf("skill ground target failed skill=%d target=%d,%d: %v", skill.ID, targetX, targetY, err)
 			return
 		}
@@ -474,6 +507,12 @@ func skillNeedsGroundText(skillID uint16) bool {
 }
 
 func (c *System) UseGround(ctx client.Context, skill session.Skill, x, y int, text, source string) error {
+	return c.UseGroundAt(ctx, skill, x, y, 0, 0, false, text, source)
+}
+
+// UseGroundAt is UseGround with the exact clicked point (fx, fy in 1/256 cell,
+// inside cell x, y) when fine is set. A sub-cell server centres the skill there.
+func (c *System) UseGroundAt(ctx client.Context, skill session.Skill, x, y int, fx, fy int32, fine bool, text, source string) error {
 	if err := CheckStealthSkill(ctx, skill.ID, 0); err != nil {
 		return err
 	}
@@ -495,6 +534,9 @@ func (c *System) UseGround(ctx client.Context, skill session.Skill, x, y int, te
 	}
 	c.beginPlayerAction(ctx, skill)
 	pending := PendingTarget{Skill: skill, Ground: true, X: x, Y: y, Text: text}
+	if fine && text == "" && int(fx>>8) == x && int(fy>>8) == y {
+		pending.Fine, pending.FX, pending.FY = true, fx, fy
+	}
 	if c.chaseSkillTargetIfNeeded(ctx, pending, x, y, source) {
 		return nil
 	}
@@ -532,6 +574,9 @@ func (c *System) sendTarget(ctx client.Context, pending PendingTarget, source st
 	if pending.Ground {
 		if skillNeedsGroundText(pending.Skill.ID) {
 			return c.SendToGroundWithText(ctx, pending.Skill, pending.X, pending.Y, pending.Text, source)
+		}
+		if pending.Fine && subcellSkillsActive(ctx) {
+			return c.SendToGroundFine(ctx, pending.Skill, pending.X, pending.Y, pending.FX, pending.FY, source)
 		}
 		return c.SendToGround(ctx, pending.Skill, pending.X, pending.Y, source)
 	}

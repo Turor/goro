@@ -11,14 +11,20 @@ import (
 //
 // The server announces it with bit 2 of ZC_TURORAN_FEATURES (0x0EF1). Without
 // that bit GoRO never sends 0x0EEA/0x0EEB and keeps the whole-cell protocol.
+// Bit 3 says the server also takes the exact ground point of a ground skill
+// (0x0EEE); without it ground skills use the legacy cell packet.
 const (
 	PacketCZSubcellHello uint16 = 0x0EEA // <version>.W
 	PacketCZSubcellWalk  uint16 = 0x0EEB // <fx>.L <fy>.L
 	PacketZCSubcellMove  uint16 = 0x0EEC // <len>.W <id>.L <start tick>.L <speed>.W <fx>.L <fy>.L <n>.B {<fx>.L <fy>.L}*n
 	PacketZCSubcellPos   uint16 = 0x0EED // <id>.L <tick>.L <fx>.L <fy>.L <dir>.B <reason>.B
 
+	PacketCZSubcellSkillGround uint16 = 0x0EEE // <skill lv>.W <skill id>.W <fx>.L <fy>.L
+
 	// TuroranFeatureSubcell is bit 2 of ZC_TURORAN_FEATURES.
 	TuroranFeatureSubcell uint32 = 1 << 2
+	// TuroranFeatureSubcellSkills is bit 3: the server accepts 0x0EEE.
+	TuroranFeatureSubcellSkills uint32 = 1 << 3
 
 	// SubcellOne is one cell in sub-cell fixed point.
 	SubcellOne = 256
@@ -139,4 +145,24 @@ func (c *Client) SendSubcellWalk(fx, fy int32) error {
 		return fmt.Errorf("invalid sub-cell walk destination %d,%d", fx, fy)
 	}
 	return c.Send(BuildSubcellWalkPacket(fx, fy))
+}
+
+// BuildSubcellSkillGroundPacket builds CZ_SUBCELL_SKILL_GROUND: a ground skill
+// aimed at a fixed-point ground point.
+func BuildSubcellSkillGroundPacket(skillID, level uint16, fx, fy int32) []byte {
+	b := make([]byte, 14)
+	binary.LittleEndian.PutUint16(b[0:2], PacketCZSubcellSkillGround)
+	binary.LittleEndian.PutUint16(b[2:4], level)
+	binary.LittleEndian.PutUint16(b[4:6], skillID)
+	binary.LittleEndian.PutUint32(b[6:10], uint32(fx))
+	binary.LittleEndian.PutUint32(b[10:14], uint32(fy))
+	return b
+}
+
+// SendUseSkillToGroundFine uses a ground skill at a fixed-point ground point.
+func (c *Client) SendUseSkillToGroundFine(skillID, level uint16, fx, fy int32) error {
+	if fx < 0 || fy < 0 || fx >= 1024*SubcellOne || fy >= 1024*SubcellOne {
+		return fmt.Errorf("invalid sub-cell ground target %d,%d", fx, fy)
+	}
+	return c.Send(BuildSubcellSkillGroundPacket(skillID, level, fx, fy))
 }

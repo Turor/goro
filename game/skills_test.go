@@ -6536,3 +6536,37 @@ func TestStarPlaceRequestOpensConfirmationAndAccepts(t *testing.T) {
 		t.Fatalf("star place reply = %x, want %x", got, want)
 	}
 }
+
+func TestGroundSkillSendsExactPointOnSubcellSkillServer(t *testing.T) {
+	skill := session.Skill{ID: db.SkillMGFirewall, Level: 1, Type: skills.SkillTargetPlace, Range: 9}
+	for _, tc := range []struct {
+		name     string
+		features uint32
+		fx, fy   int32
+		fine     bool
+		want     func() []byte
+	}{
+		{"skills bit", network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills, 30*256 + 37, 20*256 + 201, true,
+			func() []byte { return network.BuildSubcellSkillGroundPacket(skill.ID, 1, 30*256+37, 20*256+201) }},
+		{"movement bit only", network.TuroranFeatureSubcell, 30*256 + 37, 20*256 + 201, true,
+			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
+		{"no features", 0, 30*256 + 37, 20*256 + 201, true,
+			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
+		{"point outside cell", network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills, 31*256 + 2, 20*256 + 201, true,
+			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
+		{"no fine point", network.TuroranFeatureSubcell | network.TuroranFeatureSubcellSkills, 0, 0, false,
+			func() []byte { return network.BuildUseSkillToGroundPacketForClientDate(skill.ID, 1, 30, 20, 20080910) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, mode, serverConn := groundSkillTestContext(t)
+			if ctx.Session == nil {
+				ctx.Session = &session.Session{}
+			}
+			ctx.Session.TuroranFeatures = tc.features
+			if err := mode.skills().UseGroundAt(ctx, skill, 30, 20, tc.fx, tc.fy, tc.fine, "", "test"); err != nil {
+				t.Fatal(err)
+			}
+			readBotTestPackets(t, serverConn, tc.want())
+		})
+	}
+}
