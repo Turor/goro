@@ -201,12 +201,22 @@ func (s *Session) EstimatedServerTick(at time.Time) (uint32, bool) {
 	return s.ServerTick + uint32(elapsed/time.Millisecond), true
 }
 
+// ElapsedSinceServerTick is how long ago, by the estimated server clock, the
+// server tick start was. The estimate is calibrated once per map load and lags
+// the server by the one-way latency, so on a fast link a tick stamped a moment
+// ago can read slightly ahead of it. That is zero elapsed, never a negative
+// number: the unsigned difference used to wrap to about 49.7 days, which made
+// every walk that landed in that window draw as already finished.
 func (s *Session) ElapsedSinceServerTick(start uint32, at time.Time) (time.Duration, bool) {
 	current, ok := s.EstimatedServerTick(at)
 	if !ok {
 		return 0, false
 	}
-	elapsedMS := current - start
+	// A signed difference also survives the 2^32 ms (about 49.7 days) tick wrap.
+	elapsedMS := int32(current - start)
+	if elapsedMS < 0 {
+		elapsedMS = 0
+	}
 	return time.Duration(elapsedMS) * time.Millisecond, true
 }
 

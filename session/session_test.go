@@ -161,3 +161,36 @@ func TestServerTickEstimation(t *testing.T) {
 		t.Fatalf("elapsed = %s, want 150ms", elapsed)
 	}
 }
+
+func TestElapsedSinceServerTickNeverNegative(t *testing.T) {
+	s := New()
+	start := time.Unix(100, 0)
+	s.SyncServerTick(1000, start)
+
+	// A tick stamped just ahead of the estimate (the estimate lags by the one-way
+	// latency) is zero elapsed, not a wrapped 49.7 days.
+	for _, ahead := range []uint32{1, 2, 5, 40} {
+		elapsed, ok := s.ElapsedSinceServerTick(1000+ahead, start)
+		if !ok {
+			t.Fatal("server tick elapsed not estimated")
+		}
+		if elapsed != 0 {
+			t.Fatalf("tick %d ms ahead: elapsed = %s, want 0", ahead, elapsed)
+		}
+	}
+}
+
+func TestElapsedSinceServerTickAcrossTickWrap(t *testing.T) {
+	s := New()
+	start := time.Unix(100, 0)
+	s.SyncServerTick(0xFFFFFFF0, start)
+
+	// 0xFFFFFFF0 + 100 ms wraps to 84; a tick stamped at 0xFFFFFFF8 is 92 ms old.
+	elapsed, ok := s.ElapsedSinceServerTick(0xFFFFFFF8, start.Add(100*time.Millisecond))
+	if !ok {
+		t.Fatal("server tick elapsed not estimated")
+	}
+	if elapsed != 92*time.Millisecond {
+		t.Fatalf("elapsed across wrap = %s, want 92ms", elapsed)
+	}
+}
