@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kivutar/goro/client"
 	"github.com/kivutar/goro/game/scene"
+	"github.com/kivutar/goro/network"
+	"github.com/kivutar/goro/session"
 	worldstate "github.com/kivutar/goro/world"
 )
 
@@ -92,5 +95,71 @@ func TestSubcellBlendFadesOut(t *testing.T) {
 	setSubcellBlend(&actor, 5.0, 7.0, 7.2, 7.0, now)
 	if actor.BlendDuration != 0 {
 		t.Fatal("large correction must snap")
+	}
+}
+
+func subcellWalkCtx(now time.Time, estimateTick uint32) client.Context {
+	sess := session.New()
+	sess.AccountID = 100
+	sess.SyncServerTick(estimateTick, now)
+	w := &worldstate.World{Actors: map[uint32]worldstate.Actor{}}
+	w.Player = worldstate.Actor{ID: 100, X: 10, Y: 10}
+	return client.Context{World: w, Session: sess}
+}
+
+func subcellWalkPacket(startTick uint32) network.SubcellMove {
+	return network.SubcellMove{
+		ID:        100,
+		StartTick: startTick,
+		Speed:     150,
+		Start:     network.SubcellPoint{X: 10*256 + 128, Y: 10*256 + 128},
+		Waypoints: []network.SubcellPoint{{X: 16*256 + 128, Y: 10*256 + 128}},
+	}
+}
+
+// A walk whose start tick reads a few ms ahead of the client's estimate of the
+// server clock must start from its first point, not be drawn already finished.
+func TestApplySubcellMoveTickAheadOfEstimateStartsWalk(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for _, ahead := range []uint32{1, 3, 20} {
+		ctx := subcellWalkCtx(now, 5000)
+		if !ApplySubcellMove(ctx, subcellWalkPacket(5000+ahead), now) {
+			t.Fatal("move not applied")
+		}
+		p := ctx.World.Player
+		x, _ := scene.ActorRenderPosition(p, now)
+		if x > 10.2 {
+			t.Fatalf("tick %d ms ahead: drawn at x=%.2f, want the start (10)", ahead, x)
+		}
+		if !p.Moving || p.MoveDuration != 900*time.Millisecond {
+			t.Fatalf("tick %d ms ahead: moving=%v duration=%v", ahead, p.Moving, p.MoveDuration)
+		}
+	}
+}
+
+// A late packet fast-forwards the walk by how late it is.
+func TestApplySubcellMoveFastForwardsLatePacket(t *testing.T) {
+	now := time.Unix(1000, 0)
+	ctx := subcellWalkCtx(now, 5000)
+	if !ApplySubcellMove(ctx, subcellWalkPacket(4700), now) {
+		t.Fatal("move not applied")
+	}
+	x, _ := scene.ActorRenderPosition(ctx.World.Player, now)
+	if x < 12.0-0.05 || x > 12.0+0.05 {
+		t.Fatalf("300 ms late at 150 ms/cell: x = %.3f, want 12", x)
+	}
+}
+
+// A clock estimate that is wildly off (seconds ahead of a short walk) is not
+// taken as "the walk finished long ago".
+func TestApplySubcellMoveBogusElapsedIgnored(t *testing.T) {
+	now := time.Unix(1000, 0)
+	ctx := subcellWalkCtx(now, 60000)
+	if !ApplySubcellMove(ctx, subcellWalkPacket(1000), now) {
+		t.Fatal("move not applied")
+	}
+	x, _ := scene.ActorRenderPosition(ctx.World.Player, now)
+	if x > 10.2 {
+		t.Fatalf("bogus elapsed: drawn at x=%.2f, want the start (10)", x)
 	}
 }

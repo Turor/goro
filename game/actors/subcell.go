@@ -109,6 +109,11 @@ func ApplySubcellMove(ctx client.Context, mv network.SubcellMove, now time.Time)
 			elapsed = e
 		}
 	}
+	if total > 0 && elapsed > total*4 && elapsed > time.Second {
+		// A tick that far behind is a clock estimate gone wrong, not a walk
+		// that really finished long ago; whole-cell walks ignore it the same way.
+		elapsed = 0
+	}
 	if elapsed > total {
 		elapsed = total
 	}
