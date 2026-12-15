@@ -38,7 +38,9 @@ type hoveredWalkCellCache struct {
 	key   hoveredWalkCellKey
 	x     int
 	y     int
-	ok    bool
+	// fx, fy are the exact ground point under the mouse (1/256 cell).
+	fx, fy int32
+	ok     bool
 }
 
 type hoveredWalkCellKey struct {
@@ -188,6 +190,7 @@ func (m *WorldMode) requestMoveTo(ctx client.Context, x, y int, fx, fy int32, ha
 		return false
 	}
 	m.cancelPlayerAction(ctx)
+	m.walkMarker = walkDestinationMarker{}
 	m.queuedWalk = &walkIntent{x: x, y: y, source: source, chasing: m.playerChasing(), fine: true, fx: fx, fy: fy}
 	m.walkSequence++
 	return m.processQueuedWalk(ctx, time.Now())
@@ -239,7 +242,8 @@ func (m *WorldMode) processQueuedWalk(ctx client.Context, now time.Time) bool {
 		return false
 	}
 	send := func() error { return ctx.Network.SendWalkToXY(walk.x, walk.y) }
-	if walk.fine && subcellActive(ctx) {
+	fine := walk.fine && subcellActive(ctx)
+	if fine {
 		send = func() error { return ctx.Network.SendSubcellWalk(walk.fx, walk.fy) }
 	}
 	if err := send(); err != nil {
@@ -249,6 +253,12 @@ func (m *WorldMode) processQueuedWalk(ctx client.Context, now time.Time) bool {
 	}
 	m.walkAwaitingAck = true
 	m.walkRequestAt = now
+	// The destination marker belongs to the walk that was just sent. A cell walk
+	// replaces it with nothing.
+	m.walkMarker = walkDestinationMarker{}
+	if fine {
+		m.walkMarker = walkDestinationMarker{active: true, fx: walk.fx, fy: walk.fy, setAt: now}
+	}
 	m.setWalkCooldown(walkRequestCooldown)
 	return true
 }
@@ -263,6 +273,7 @@ func (m *WorldMode) requestWalk(ctx client.Context, targetX, targetY int, source
 	if !playerCanWalkTo(ctx, targetX, targetY) {
 		return false
 	}
+	m.walkMarker = walkDestinationMarker{}
 	m.queuedWalk = &walkIntent{x: targetX, y: targetY, source: source, chasing: m.playerChasing()}
 	// Ownership changes immediately, even if an animation or acknowledgement
 	// delays the packet. A previous input controller must not stop this walk.
@@ -609,9 +620,16 @@ func movementFinalDirection(path []worldstate.WalkStep, fromX, fromY, toX, toY i
 }
 
 func (m *WorldMode) hoveredWalkCell(ctx client.Context, projection scene.Projection, mouseX, mouseY int) (int, int, bool) {
+	x, y, _, _, ok := m.hoveredGroundPoint(ctx, projection, mouseX, mouseY)
+	return x, y, ok
+}
+
+// hoveredGroundPoint is hoveredWalkCell plus the exact ground point (1/256
+// cell) the mouse is over, from the same cached ray march.
+func (m *WorldMode) hoveredGroundPoint(ctx client.Context, projection scene.Projection, mouseX, mouseY int) (x, y int, fx, fy int32, ok bool) {
 	if ctx.World == nil || ctx.World.GAT == nil {
 		m.hoveredWalk.valid = false
-		return 0, 0, false
+		return 0, 0, 0, 0, false
 	}
 	key := hoveredWalkCellKey{
 		gat:        ctx.World.GAT,
@@ -628,15 +646,17 @@ func (m *WorldMode) hoveredWalkCell(ctx client.Context, projection scene.Project
 		screenH:    projection.ScreenH,
 	}
 	if m.hoveredWalk.valid && m.hoveredWalk.key == key {
-		return m.hoveredWalk.x, m.hoveredWalk.y, m.hoveredWalk.ok
+		return m.hoveredWalk.x, m.hoveredWalk.y, m.hoveredWalk.fx, m.hoveredWalk.fy, m.hoveredWalk.ok
 	}
-	x, y, ok := maps.HoveredWalkCell(ctx, projection, mouseX, mouseY)
+	x, y, fx, fy, ok = maps.ClickedGroundPoint(ctx, projection, mouseX, mouseY)
 	m.hoveredWalk = hoveredWalkCellCache{
 		valid: true,
 		key:   key,
 		x:     x,
 		y:     y,
+		fx:    fx,
+		fy:    fy,
 		ok:    ok,
 	}
-	return x, y, ok
+	return x, y, fx, fy, ok
 }

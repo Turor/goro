@@ -11,6 +11,7 @@ import (
 	"github.com/gogpu/ui/widget"
 	"github.com/kivutar/goro/client"
 	"github.com/kivutar/goro/game/actors"
+	maps "github.com/kivutar/goro/game/map"
 	"github.com/kivutar/goro/game/npc"
 	"github.com/kivutar/goro/game/scene"
 	"github.com/kivutar/goro/game/skills"
@@ -530,12 +531,25 @@ func (m *WorldMode) drawTileCursor(screen *render.Frame, ctx client.Context, pro
 	if ctx.Input == nil || ctx.World == nil || ctx.World.GAT == nil {
 		return
 	}
+	// Sub-cell movement targets an exact point, not a cell, so the target is a
+	// small marker instead of a highlighted cell. The destination of the last
+	// walk stays marked even while the mouse is over a window.
+	subcell := subcellActive(ctx)
+	if subcell {
+		m.drawWalkMarker(screen, ctx, projection)
+	}
 	if m.mapPointerBlocked(ctx) {
 		return
 	}
-	x, y, ok := m.hoveredWalkCell(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY)
+	x, y, fx, fy, ok := m.hoveredGroundPoint(ctx, projection, ctx.Input.MouseX, ctx.Input.MouseY)
 	if !ok {
 		return
 	}
-	m.mapScene.DrawTileCursor(screen, ctx.Resources, ctx.World.GAT, projection, x, y)
+	if !subcell {
+		// Whole-cell movement: the cell is the target, so highlight it.
+		m.mapScene.DrawTileCursor(screen, ctx.Resources, ctx.World.GAT, projection, x, y)
+		return
+	}
+	px, pz := maps.GroundMarkerPoint(fx, fy)
+	m.mapScene.DrawGroundMarker(screen, ctx.World, projection, px, pz, maps.GroundMarkerHoverAlpha)
 }
