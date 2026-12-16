@@ -234,11 +234,12 @@ func (m *WorldMode) updatePendingAttack(ctx client.Context, source string) {
 	m.requestWalk(ctx, chaseX, chaseY, source+" attack chase")
 }
 
-// attackTargetEscaped reports whether a requested attack's target has walked
-// out of reach while the character stands (or is clearly left behind), so the
-// chase must resume before the server's next swing fails on distance.
+// attackTargetEscaped reports whether a requested attack's target is out of
+// reach while the character stands (it walked on, or stopped a step too far),
+// or a walking target has clearly left a walking character behind. The chase
+// must resume before the server's next swing fails on distance.
 func (m *WorldMode) attackTargetEscaped(ctx client.Context, actor world.Actor, now time.Time) bool {
-	if !scene.ActorIsMovingAt(actor, now) || !m.playerCanAct(ctx, now) {
+	if !m.playerCanAct(ctx, now) {
 		return false
 	}
 	attackRange := scene.MaxInt(1, currentNormalAttackRange(ctx))
@@ -246,9 +247,9 @@ func (m *WorldMode) attackTargetEscaped(ctx client.Context, actor world.Actor, n
 	tx, ty := scene.ActorRenderPosition(actor, now)
 	d := math.Hypot(tx-px, ty-py)
 	if scene.ActorIsMovingAt(ctx.World.Player, now) {
-		// The server finishes a walk before a melee swing: only a target far
-		// past the walk's reach needs a new chase.
-		return d > float64(attackRange)+2
+		// The server finishes a walk before a melee swing: only a walking target
+		// far past the walk's reach needs a new chase.
+		return scene.ActorIsMovingAt(actor, now) && d > float64(attackRange)+2
 	}
 	playerX, playerY := scene.CurrentPlayerCell(ctx, now)
 	targetX, targetY := scene.ActorCurrentCell(actor, now)

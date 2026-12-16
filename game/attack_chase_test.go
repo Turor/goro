@@ -135,3 +135,18 @@ func readAnyMovementPacket(t *testing.T, server net.Conn) movementPacket {
 	t.Fatalf("not a walk request: % x", got)
 	return movementPacket{}
 }
+
+func TestRequestedAttackRechasesTargetThatStoppedOutOfReach(t *testing.T) {
+	ctx, server := movementControlContext(t)
+	now := time.Now()
+	// It walked two diagonal steps on after the swing and stopped there.
+	target := ctx.World.Actors[300]
+	target.X, target.Y = 12, 22
+	ctx.World.Actors[300] = target
+	m := &WorldMode{pendingAttack: attackIntent{targetID: 300, mode: attackRepeat, requested: true}, lastAttackAt: now}
+	m.updatePendingAttack(ctx, "test")
+	packet := readAnyMovementPacket(t, server)
+	if scene.MaxInt(scene.AbsInt(packet.X-12), scene.AbsInt(packet.Y-22)) > 1 {
+		t.Fatalf("re-chase walked to %d,%d, want next to the target at 12,22", packet.X, packet.Y)
+	}
+}
