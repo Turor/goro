@@ -61,6 +61,13 @@ func actorTable(L *lua.LState, actor worldstate.Actor, playerX, playerY int) *lu
 	row.RawSetString("y", lua.LNumber(actor.Y))
 	row.RawSetString("job", lua.LNumber(actor.Job))
 	row.RawSetString("distance", lua.LNumber(cellDistance(playerX, playerY, actor.X, actor.Y)))
+	now := time.Now()
+	fx, fy := scene.ActorRenderPosition(actor, now)
+	row.RawSetString("moving", lua.LBool(scene.ActorIsMovingAt(actor, now)))
+	row.RawSetString("fx", lua.LNumber(fx))
+	row.RawSetString("fy", lua.LNumber(fy))
+	row.RawSetString("to_x", lua.LNumber(actor.ToX))
+	row.RawSetString("to_y", lua.LNumber(actor.ToY))
 	return row
 }
 
