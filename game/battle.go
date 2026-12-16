@@ -190,6 +190,7 @@ func (m *WorldMode) updatePendingAttack(ctx client.Context, source string) {
 			return
 		}
 		m.queuedWalk = nil
+		glog.Debugf("%s attack in range player=%d,%d target=%d,%d range=%d player_moving=%v target_moving=%v", source, playerX, playerY, targetX, targetY, attackRange, scene.ActorIsMovingAt(ctx.World.Player, now), scene.ActorIsMovingAt(actor, now))
 		m.sendAttackAction(ctx, actor, source)
 		return
 	}
@@ -212,6 +213,7 @@ func (m *WorldMode) updatePendingAttack(ctx client.Context, source string) {
 		return
 	}
 	intent.lastChaseAt = now
+	glog.Debugf("%s attack chase player=%d,%d target=%d,%d target_moving=%v chase=%d,%d", source, playerX, playerY, targetX, targetY, scene.ActorIsMovingAt(actor, now), chaseX, chaseY)
 	m.requestWalk(ctx, chaseX, chaseY, source+" attack chase")
 }
 
