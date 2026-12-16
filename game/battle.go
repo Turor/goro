@@ -32,12 +32,18 @@ const (
 )
 
 type attackIntent struct {
-	targetID     uint32
-	mode         attackMode
-	requested    bool
-	lastChaseAt  time.Time
-	chaseCurrent bool
+	targetID    uint32
+	mode        attackMode
+	requested   bool
+	lastChaseAt time.Time
+	// chaseX, chaseY is the cell the last chase walk was sent to.
+	chaseX, chaseY int
+	hasChase       bool
 }
+
+// attackChaseRepathInterval limits how often a chase that is already walking
+// is re-aimed at a moved target. A standing chaser re-paths at once.
+const attackChaseRepathInterval = 150 * time.Millisecond
 
 func combatMotionDelayFromAction(action res.ACTAction, duration time.Duration, motion int) time.Duration {
 	if duration <= 0 {
@@ -100,10 +106,7 @@ func (m *WorldMode) beginAttack(ctx client.Context, actor world.Actor, mode atta
 	}
 	m.cancelPlayerAction(ctx)
 	m.lastAttackAt = time.Time{}
-	m.pendingAttack = attackIntent{
-		targetID: actor.ID, mode: mode,
-		chaseCurrent: scene.ActorMoveSpeed(actor) > scene.ActorMoveSpeed(ctx.World.Player)*4/3,
-	}
+	m.pendingAttack = attackIntent{targetID: actor.ID, mode: mode}
 	m.focusAttackTarget(actor.ID, time.Now())
 	m.updatePendingAttack(ctx, source)
 }
@@ -172,10 +175,22 @@ func (m *WorldMode) updatePendingAttack(ctx client.Context, source string) {
 		m.stopAttack(ctx)
 		return
 	}
-	if intent.requested {
-		return
-	}
 	now := time.Now()
+	if intent.requested {
+		if !m.attackTargetEscaped(ctx, actor, now) {
+			return
+		}
+		// The target walked out of reach after the request (or between swings).
+		// The server would only notice on its next swing and answer 0x0139, with
+		// the character standing still until then: chase again now instead.
+		playerX, playerY := scene.CurrentPlayerCell(ctx, now)
+		targetX, targetY := scene.ActorCurrentCell(actor, now)
+		glog.Debugf("%s attack target escaped player=%d,%d target=%d,%d", source, playerX, playerY, targetX, targetY)
+		intent.requested = false
+		intent.lastChaseAt = time.Time{}
+		intent.hasChase = false
+		m.lastAttackAt = time.Time{}
+	}
 	if !m.playerCanAct(ctx, now) {
 		anim, ok := m.playerAnimation(ctx, now)
 		if !ok || !anim.Casting || ctx.World.Player.Sitting || learnedSkillLevel(ctx.Session, db.SkillSAFreecast) == 0 {
@@ -194,27 +209,72 @@ func (m *WorldMode) updatePendingAttack(ctx client.Context, source string) {
 		m.sendAttackAction(ctx, actor, source)
 		return
 	}
-	interval := scene.ChaseRetryInterval
-	if intent.chaseCurrent {
-		interval = scene.AttackRetryInterval
-	}
-	if !intent.lastChaseAt.IsZero() && now.Sub(intent.lastChaseAt) < interval {
+	playerMoving := scene.ActorIsMovingAt(ctx.World.Player, now) || m.walkAwaitingAck
+	if playerMoving && !intent.lastChaseAt.IsZero() && now.Sub(intent.lastChaseAt) < attackChaseRepathInterval {
 		return
 	}
-	if !intent.chaseCurrent && scene.ActorIsMovingAt(actor, now) {
-		targetX, targetY = actor.ToX, actor.ToY
+	aimX, aimY := targetX, targetY
+	if scene.ActorIsMovingAt(actor, now) {
+		aimX, aimY = attackInterceptCell(ctx.World.Player, actor, now, attackRange)
 	}
-	if scene.MovingActorDestinationWithinRange(ctx.World.Player, targetX, targetY, attackRange, maps.NormalAttackTargetWithinRange) {
-		return
-	}
-	chaseX, chaseY, ok := maps.NormalAttackApproachCellFromTarget(ctx, playerX, playerY, targetX, targetY, attackRange)
+	chaseX, chaseY, ok := maps.NormalAttackApproachCellFromTarget(ctx, playerX, playerY, aimX, aimY, attackRange)
 	if !ok {
 		m.stopAttack(ctx)
 		return
 	}
+	if playerMoving && intent.hasChase && chaseX == intent.chaseX && chaseY == intent.chaseY {
+		return // already walking there
+	}
+	if !playerMoving && chaseX == playerX && chaseY == playerY {
+		return // standing on the approach cell: the target comes into range by itself
+	}
 	intent.lastChaseAt = now
-	glog.Debugf("%s attack chase player=%d,%d target=%d,%d target_moving=%v chase=%d,%d", source, playerX, playerY, targetX, targetY, scene.ActorIsMovingAt(actor, now), chaseX, chaseY)
+	intent.chaseX, intent.chaseY, intent.hasChase = chaseX, chaseY, true
+	glog.Debugf("%s attack chase player=%d,%d target=%d,%d target_moving=%v aim=%d,%d chase=%d,%d", source, playerX, playerY, targetX, targetY, scene.ActorIsMovingAt(actor, now), aimX, aimY, chaseX, chaseY)
 	m.requestWalk(ctx, chaseX, chaseY, source+" attack chase")
+}
+
+// attackTargetEscaped reports whether a requested attack's target has walked
+// out of reach while the character stands (or is clearly left behind), so the
+// chase must resume before the server's next swing fails on distance.
+func (m *WorldMode) attackTargetEscaped(ctx client.Context, actor world.Actor, now time.Time) bool {
+	if !scene.ActorIsMovingAt(actor, now) || !m.playerCanAct(ctx, now) {
+		return false
+	}
+	attackRange := scene.MaxInt(1, currentNormalAttackRange(ctx))
+	px, py := scene.ActorRenderPosition(ctx.World.Player, now)
+	tx, ty := scene.ActorRenderPosition(actor, now)
+	d := math.Hypot(tx-px, ty-py)
+	if scene.ActorIsMovingAt(ctx.World.Player, now) {
+		// The server finishes a walk before a melee swing: only a target far
+		// past the walk's reach needs a new chase.
+		return d > float64(attackRange)+2
+	}
+	playerX, playerY := scene.CurrentPlayerCell(ctx, now)
+	targetX, targetY := scene.ActorCurrentCell(actor, now)
+	return !maps.NormalAttackTargetWithinRange(playerX, playerY, targetX, targetY, attackRange)
+}
+
+// attackInterceptCell is where to meet a walking target: the first point on its
+// remaining path the player can reach, within attack reach, no later than the
+// target gets there; the end of its walk when the player cannot catch up.
+func attackInterceptCell(player, target world.Actor, now time.Time, attackRange int) (int, int) {
+	px, py := scene.ActorRenderPosition(player, now)
+	speed := time.Duration(scene.ActorWalkSpeed(player)) * time.Millisecond
+	reach := float64(scene.MaxInt(1, attackRange)) + 0.5
+	end := target.MoveStarted.Add(target.MoveDuration)
+	const step = 25 * time.Millisecond
+	for dt := time.Duration(0); ; dt += step {
+		at := now.Add(dt)
+		last := !at.Before(end)
+		if last {
+			at = end
+		}
+		tx, ty := scene.ActorRenderPosition(target, at)
+		if math.Hypot(tx-px, ty-py)-reach <= float64(dt)/float64(speed) || last {
+			return int(math.Round(tx)), int(math.Round(ty))
+		}
+	}
 }
 
 func normalAttackLockActive(ctx client.Context) bool {
@@ -1063,8 +1123,11 @@ func (m *WorldMode) applyAttackFailureForDistance(ctx client.Context, failure ne
 	applyAttackRange(ctx, attackRange)
 	playerX, playerY := scene.CurrentPlayerCell(ctx, time.Now())
 	glog.Debugf("attack distance failure target=%d server_player=%d,%d server_target=%d,%d range=%d client_player=%d,%d", failure.TargetID, failure.SourceX, failure.SourceY, failure.TargetX, failure.TargetY, attackRange, playerX, playerY)
-	ctx.World.SetPlayerPosition(failure.SourceX, failure.SourceY, ctx.World.Player.Dir)
-	if actor, ok := ctx.World.Actors[failure.TargetID]; ok {
+	if playerX != failure.SourceX || playerY != failure.SourceY {
+		ctx.World.SetPlayerPosition(failure.SourceX, failure.SourceY, ctx.World.Player.Dir)
+	}
+	now := time.Now()
+	if actor, ok := ctx.World.Actors[failure.TargetID]; ok && !attackFailureMatchesWalkingTarget(actor, failure.TargetX, failure.TargetY, now) {
 		actor.X = failure.TargetX
 		actor.Y = failure.TargetY
 		actor.Moving = false
@@ -1076,9 +1139,21 @@ func (m *WorldMode) applyAttackFailureForDistance(ctx client.Context, failure ne
 		actors.UpsertActor(ctx, actor)
 	}
 	m.pendingAttack.requested = false
-	m.pendingAttack.chaseCurrent = !m.pendingAttack.chaseCurrent
 	m.pendingAttack.lastChaseAt = time.Time{}
+	m.pendingAttack.hasChase = false
+	m.lastAttackAt = time.Time{}
 	m.updatePendingAttack(ctx, "attack failure")
+}
+
+// attackFailureMatchesWalkingTarget reports whether 0x0139's target cell agrees
+// with the target's drawn walk (within a cell). Such a target keeps walking:
+// freezing it on the reported cell made the next chase aim where it had been.
+func attackFailureMatchesWalkingTarget(actor world.Actor, x, y int, now time.Time) bool {
+	if !scene.ActorIsMovingAt(actor, now) {
+		return false
+	}
+	cx, cy := scene.ActorCurrentCell(actor, now)
+	return scene.AbsInt(cx-x) <= 1 && scene.AbsInt(cy-y) <= 1
 }
 
 func (m *WorldMode) applyRecovery(ctx client.Context, recovery network.Recovery) {
