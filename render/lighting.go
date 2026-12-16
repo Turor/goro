@@ -438,16 +438,26 @@ func cross3(a, b [3]float32) [3]float32 {
 	}
 }
 
-// ShadowSpriteAxes is the basis of the sun shadow-map sprite caster. Right is
-// the horizontal axis across the sun ray, aligned with the visible sprite's
-// camera right as in LightFacingAxes. Up is straight down in world space, so
-// the card stands upright on the ground: the feet anchor and the sole pixels
-// below it stay on the vertical line through the actor's ground point, and
-// the cast shadow starts at the feet for every sun elevation and camera yaw.
-func ShadowSpriteAxes(axisScale float32, sunRay, cameraRight [3]float32) (right, up [3]float32) {
-	right, up = LightFacingAxes(axisScale, sunRay, cameraRight)
-	if right == ([3]float32{}) && up == ([3]float32{}) {
-		return right, up
+// SunViewYaw is the camera yaw, in degrees, of a scene camera looking along
+// the horizontal part of the downward sun ray, with that camera's right axis
+// (scene.Projection.CameraBasis: forward (-sin yaw, 0, cos yaw), right
+// (cos yaw, 0, sin yaw)). Drawing an actor's sprite with this yaw gives the
+// frame the sun sees, and that right axis is the shadow_sprite.wgsl side
+// axis, cross(up, ray). ok is false for a zero ray or a sun within about 18
+// degrees of straight up or down, where the shader picks another basis and
+// the horizontal direction is meaningless.
+func SunViewYaw(sunRay [3]float32) (yawDeg float64, right [3]float32, ok bool) {
+	ray := normalize3(sunRay)
+	if ray == ([3]float32{}) || math.Abs(float64(ray[1])) > 0.95 {
+		return 0, [3]float32{}, false
 	}
-	return right, [3]float32{0, -axisScale, 0}
+	h := normalize3([3]float32{ray[0], 0, ray[2]})
+	if h == ([3]float32{}) {
+		return 0, [3]float32{}, false
+	}
+	yawDeg = math.Atan2(-float64(h[0]), float64(h[2])) * 180 / math.Pi
+	if yawDeg < 0 {
+		yawDeg += 360
+	}
+	return yawDeg, [3]float32{h[2], 0, -h[0]}, true
 }

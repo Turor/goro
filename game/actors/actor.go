@@ -658,10 +658,66 @@ func (m *System) CollectSceneActorEntries(screen *render.Frame, ctx client.Conte
 }
 
 func (m *System) DrawSceneActorEntry(screen *render.Frame, ctx client.Context, projection scene.Projection, entry scene.ActorDrawEntry) {
+	mark := screen.BillboardMark()
+	m.drawSceneActorEntry(screen, ctx, projection, entry, projection.CameraYaw, false)
+	m.drawSunViewCasters(screen, ctx, projection, entry, mark)
+}
+
+// drawSunViewCasters gives the actor drawn since mark a sun shadow caster
+// drawn with the sprite frame the sun sees. The visible sprite picks its
+// frame from the camera yaw, so reusing it for the shadow made the shadow
+// silhouette face the way the character faces from the camera, not from the
+// sun: with the sun beside or in front of the camera the shadow showed the
+// wrong side of the character and could flip as the camera turned. The actor
+// is drawn again into a scratch frame with the sun's view yaw, and only its
+// shadow casters are kept.
+func (m *System) drawSunViewCasters(screen *render.Frame, ctx client.Context, projection scene.Projection, entry scene.ActorDrawEntry, mark int) {
+	if screen == nil || screen.BillboardMark() == mark || !screen.EnhancedLighting() || screen.ShadowQuality() == render.ShadowQualityOff {
+		return
+	}
+	yaw, _, ok := render.SunViewYaw(screen.MapSunLight().Direction)
+	if !ok {
+		return
+	}
+	if m.sunCasterFrame == nil {
+		m.sunCasterFrame = render.NewFrame(1, 1)
+	}
+	m.sunCasterFrame.BeginFrame()
+	restoreBlurs := m.holdActorBlurs(entry.Actor.ID)
+	m.drawSceneActorEntry(m.sunCasterFrame, ctx, projection, entry, yaw, true)
+	restoreBlurs()
+	screen.ReplaceSunCastersFrom(mark, m.sunCasterFrame)
+	m.sunCasterFrame.BeginFrame()
+}
+
+// holdActorBlurs saves the actor's after-image trail and returns a func that
+// puts it back. The sun-view draw runs the body effects again, and a Quicken
+// or Bunsin trail could otherwise record a blur from the sun-view sprite frame.
+func (m *System) holdActorBlurs(id uint32) func() {
+	fx := m.bindings.Effects
+	if fx == nil {
+		return func() {}
+	}
+	saved, had := fx.ActorBlurs[id]
+	saved = append([]effects.ActorBlur(nil), saved...)
+	return func() {
+		if !had {
+			delete(fx.ActorBlurs, id)
+			return
+		}
+		if fx.ActorBlurs == nil {
+			fx.ActorBlurs = make(map[uint32][]effects.ActorBlur)
+		}
+		fx.ActorBlurs[id] = saved
+	}
+}
+
+// drawSceneActorEntry draws the actor with sprite frames picked for
+// cameraYaw. sunView draws only what can cast the sun shadow.
+func (m *System) drawSceneActorEntry(screen *render.Frame, ctx client.Context, projection scene.Projection, entry scene.ActorDrawEntry, cameraYaw float64, sunView bool) {
 	if entry.Stealth == scene.StealthHidden || entry.Stealth == scene.StealthShadow {
 		return
 	}
-	cameraYaw := projection.CameraYaw
 	alpha := m.actorVisualAlpha(entry.Actor.ID, time.Now())
 	if entry.IsPlayer {
 		if !cartDrawAfterActor(entry.Actor, cameraYaw) {
@@ -676,6 +732,9 @@ func (m *System) DrawSceneActorEntry(screen *render.Frame, ctx client.Context, p
 		return
 	}
 	if visual := npc.SpecialVisualForActor(entry.Actor); visual != npc.SpecialVisualNone {
+		if sunView {
+			return
+		}
 		if npc.DrawSpecialVisual(screen, ctx, projection, entry, visual, time.Now(), m.bindings.Effects) {
 			return
 		}

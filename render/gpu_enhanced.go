@@ -940,7 +940,7 @@ func (r *gpuRenderer) drawShadowSprites(pass *wgpu.RenderPassEncoder, screen *Fr
 	}
 	// Sprites cast the sun shadow, as Korangar entities do
 	// (passes/directional_shadow/entity.slang).
-	casters := shadowCasterBillboards(screen.worldBillboards)
+	casters := sunShadowCasters(screen)
 	if len(casters) == 0 {
 		return nil
 	}
