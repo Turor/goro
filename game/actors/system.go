@@ -23,6 +23,8 @@ type Bindings struct {
 }
 
 type System struct {
+	// sunCasterFrame is scratch for drawSunViewCasters.
+	sunCasterFrame    *render.Frame
 	PlayerView        *sprites.Humanoid
 	ShadowView        *scene.SpriteView
 	ShadowViewMiss    bool

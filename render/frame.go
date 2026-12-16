@@ -40,6 +40,11 @@ type Frame struct {
 	enhancedLight bool
 	lightDebug    bool
 	shadowQuality string
+
+	// sunViewCasters replace the sun shadow casters of the world billboards
+	// in sunViewSkip (half-open index ranges): see ReplaceSunCastersFrom.
+	sunViewCasters []WorldBillboardCommand
+	sunViewSkip    [][2]int
 }
 
 func NewFrame(width, height int) *Frame {
@@ -72,6 +77,8 @@ func (f *Frame) BeginFrame() {
 	f.worldCommands = f.worldCommands[:0]
 	f.worldMeshes = f.worldMeshes[:0]
 	f.worldBillboards = f.worldBillboards[:0]
+	f.sunViewCasters = f.sunViewCasters[:0]
+	f.sunViewSkip = f.sunViewSkip[:0]
 	f.uiTextBoxes = f.uiTextBoxes[:0]
 	f.uiTextLabels = f.uiTextLabels[:0]
 	f.uiActorLabels = f.uiActorLabels[:0]
@@ -316,6 +323,68 @@ func (f *Frame) DrawWorldBillboard(cmd WorldBillboardCommand) {
 		return
 	}
 	f.worldBillboards = append(f.worldBillboards, cmd)
+}
+
+// BillboardMark is the number of world billboards submitted so far. Pass it
+// to ReplaceSunCastersFrom after drawing an actor.
+func (f *Frame) BillboardMark() int {
+	if f == nil {
+		return 0
+	}
+	return len(f.worldBillboards)
+}
+
+// ReplaceSunCastersFrom makes the sun shadow casters drawn into scratch the
+// sun shadow casters of the world billboards submitted since mark. Those
+// billboards still draw and still cast lamp shadows, but the sun shadow map
+// uses the scratch casters instead. scratch holds the same actor drawn with
+// the sprite frame a camera looking along the sun ray would see (SunViewYaw),
+// so the shadow silhouette faces the way the character faces from the sun.
+// Each caster's right axis is set to that sun camera's right, which keeps the
+// silhouette unmirrored. It returns how many casters were taken; with none,
+// nothing changes.
+func (f *Frame) ReplaceSunCastersFrom(mark int, scratch *Frame) int {
+	if f == nil || scratch == nil || mark < 0 || mark >= len(f.worldBillboards) {
+		return 0
+	}
+	_, right, ok := SunViewYaw(f.sunLight.Direction)
+	if !ok {
+		return 0
+	}
+	casters := shadowCasterBillboards(scratch.worldBillboards)
+	if len(casters) == 0 {
+		return 0
+	}
+	for _, cmd := range casters {
+		cmd.RightAxis = scale3(right, length3(cmd.RightAxis))
+		f.sunViewCasters = append(f.sunViewCasters, cmd)
+	}
+	f.sunViewSkip = append(f.sunViewSkip, [2]int{mark, len(f.worldBillboards)})
+	return len(casters)
+}
+
+// sunShadowCasters is the sun shadow map's sprite casters: the frame's
+// casting billboards, with any replaced by ReplaceSunCastersFrom swapped for
+// their sun-view casters.
+func sunShadowCasters(screen *Frame) []WorldBillboardCommand {
+	if len(screen.sunViewSkip) == 0 {
+		return shadowCasterBillboards(screen.worldBillboards)
+	}
+	kept := make([]WorldBillboardCommand, 0, len(screen.worldBillboards))
+	next := 0
+	for _, r := range screen.sunViewSkip {
+		if r[0] > next {
+			kept = append(kept, screen.worldBillboards[next:r[0]]...)
+		}
+		if r[1] > next {
+			next = r[1]
+		}
+	}
+	if next < len(screen.worldBillboards) {
+		kept = append(kept, screen.worldBillboards[next:]...)
+	}
+	out := shadowCasterBillboards(kept)
+	return append(out, screen.sunViewCasters...)
 }
 
 // WorldCommands returns a copy of the immediate 3D triangle draws submitted

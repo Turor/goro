@@ -33,6 +33,8 @@ struct VertexOutput {
 // downward ray. A zero ray keeps the camera axes so the quad still has area.
 // The right axis is flipped to sit on the same side as the visible sprite's
 // right (camera_right), so a sun in front of the camera does not mirror the pose.
+// Actors pass the sun-view caster (Frame.ReplaceSunCastersFrom), whose right
+// axis is already this side axis, so their silhouette is never flipped.
 fn light_facing(axis_scale: f32, camera_right: vec3<f32>, camera_up: vec3<f32>) -> ShadowAxes {
 	var axes: ShadowAxes;
 	let ray = cam.sun_dir.xyz;

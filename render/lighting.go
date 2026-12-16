@@ -437,3 +437,27 @@ func cross3(a, b [3]float32) [3]float32 {
 		a[0]*b[1] - a[1]*b[0],
 	}
 }
+
+// SunViewYaw is the camera yaw, in degrees, of a scene camera looking along
+// the horizontal part of the downward sun ray, with that camera's right axis
+// (scene.Projection.CameraBasis: forward (-sin yaw, 0, cos yaw), right
+// (cos yaw, 0, sin yaw)). Drawing an actor's sprite with this yaw gives the
+// frame the sun sees, and that right axis is the shadow_sprite.wgsl side
+// axis, cross(up, ray). ok is false for a zero ray or a sun within about 18
+// degrees of straight up or down, where the shader picks another basis and
+// the horizontal direction is meaningless.
+func SunViewYaw(sunRay [3]float32) (yawDeg float64, right [3]float32, ok bool) {
+	ray := normalize3(sunRay)
+	if ray == ([3]float32{}) || math.Abs(float64(ray[1])) > 0.95 {
+		return 0, [3]float32{}, false
+	}
+	h := normalize3([3]float32{ray[0], 0, ray[2]})
+	if h == ([3]float32{}) {
+		return 0, [3]float32{}, false
+	}
+	yawDeg = math.Atan2(-float64(h[0]), float64(h[2])) * 180 / math.Pi
+	if yawDeg < 0 {
+		yawDeg += 360
+	}
+	return yawDeg, [3]float32{h[2], 0, -h[0]}, true
+}
