@@ -683,9 +683,33 @@ func (m *System) drawSunViewCasters(screen *render.Frame, ctx client.Context, pr
 		m.sunCasterFrame = render.NewFrame(1, 1)
 	}
 	m.sunCasterFrame.BeginFrame()
+	restoreBlurs := m.holdActorBlurs(entry.Actor.ID)
 	m.drawSceneActorEntry(m.sunCasterFrame, ctx, projection, entry, yaw, true)
+	restoreBlurs()
 	screen.ReplaceSunCastersFrom(mark, m.sunCasterFrame)
 	m.sunCasterFrame.BeginFrame()
+}
+
+// holdActorBlurs saves the actor's after-image trail and returns a func that
+// puts it back. The sun-view draw runs the body effects again, and a Quicken
+// or Bunsin trail could otherwise record a blur from the sun-view sprite frame.
+func (m *System) holdActorBlurs(id uint32) func() {
+	fx := m.bindings.Effects
+	if fx == nil {
+		return func() {}
+	}
+	saved, had := fx.ActorBlurs[id]
+	saved = append([]effects.ActorBlur(nil), saved...)
+	return func() {
+		if !had {
+			delete(fx.ActorBlurs, id)
+			return
+		}
+		if fx.ActorBlurs == nil {
+			fx.ActorBlurs = make(map[uint32][]effects.ActorBlur)
+		}
+		fx.ActorBlurs[id] = saved
+	}
 }
 
 // drawSceneActorEntry draws the actor with sprite frames picked for
