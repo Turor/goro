@@ -379,7 +379,7 @@ func (m *WorldMode) handleNetworkPacket(ctx client.Context, pkt network.Packet, 
 	if prop, ok, err := network.ParseMapPropertyR2(pkt); err != nil {
 		glog.Errorf("parse map property r2 0x%04X: %v", pkt.ID, err)
 	} else if ok {
-		applyMapPropertyNotify(ctx, network.MapPropertyNotify{Property: prop.Type})
+		applyMapPropertyR2(ctx, prop)
 		return nil, false
 	}
 	if slots, ok, err := network.ParseSwapEquipInfo(pkt); err != nil {

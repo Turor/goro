@@ -226,3 +226,35 @@ func TestApplyPvPInfoAddsClassicConsoleSummary(t *testing.T) {
 		t.Fatalf("console messages = %+v", messages)
 	}
 }
+
+func TestMapPropertyR2KeepsPvPZone(t *testing.T) {
+	world := worldstate.New()
+	ctx := client.Context{World: world}
+
+	// Hercules on a PvP map: 0x0199 FREEPVPZONE, then 0x099B type 0x28 with PvP flags.
+	applyMapPropertyNotify(ctx, network.MapPropertyNotify{Property: uint16(worldstate.MapPropertyFreePvPZone)})
+	applyMapPropertyR2(ctx, network.MapPropertyR2{Type: 0x28, Flag: 1<<0 | 1<<5 | 1<<9})
+	if !world.MapProperty.IsPvP() {
+		t.Fatalf("0x099B replaced the PvP zone with %d", world.MapProperty)
+	}
+
+	// PvP flags alone still mark the zone.
+	world.MapProperty = worldstate.MapPropertyNothing
+	applyMapPropertyR2(ctx, network.MapPropertyR2{Type: 0x28, Flag: 1 << 5})
+	if !world.MapProperty.IsPvP() {
+		t.Fatal("0x099B PvP flags did not mark a PvP zone")
+	}
+
+	// A town (only the cart flag) stays a plain map.
+	world.MapProperty = worldstate.MapPropertyNothing
+	applyMapPropertyR2(ctx, network.MapPropertyR2{Type: 0x28, Flag: 1 << 9})
+	if world.MapProperty != worldstate.MapPropertyNothing {
+		t.Fatalf("plain map became property %d", world.MapProperty)
+	}
+
+	// Siege maps are GvG.
+	applyMapPropertyR2(ctx, network.MapPropertyR2{Type: 0x28, Flag: 1<<1 | 1<<2})
+	if !world.MapProperty.IsGvG() {
+		t.Fatal("0x099B siege flag did not mark a GvG zone")
+	}
+}
