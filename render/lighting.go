@@ -437,3 +437,17 @@ func cross3(a, b [3]float32) [3]float32 {
 		a[0]*b[1] - a[1]*b[0],
 	}
 }
+
+// ShadowSpriteAxes is the basis of the sun shadow-map sprite caster. Right is
+// the horizontal axis across the sun ray, aligned with the visible sprite's
+// camera right as in LightFacingAxes. Up is straight down in world space, so
+// the card stands upright on the ground: the feet anchor and the sole pixels
+// below it stay on the vertical line through the actor's ground point, and
+// the cast shadow starts at the feet for every sun elevation and camera yaw.
+func ShadowSpriteAxes(axisScale float32, sunRay, cameraRight [3]float32) (right, up [3]float32) {
+	right, up = LightFacingAxes(axisScale, sunRay, cameraRight)
+	if right == ([3]float32{}) && up == ([3]float32{}) {
+		return right, up
+	}
+	return right, [3]float32{0, -axisScale, 0}
+}
